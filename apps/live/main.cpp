@@ -54,6 +54,8 @@ struct Options {
     bool control = false;
     bool open_browser = true;
     double autosave_minutes = 2.0;
+    std::string viewer_dir = VELDT_VIEWER_DIR;
+    bool exit_with_parent = false;
 };
 
 void usage() {
@@ -65,7 +67,8 @@ void usage() {
         "  --control           fresh world without heredity (baseline)\n"
         "  --port N            web port on 127.0.0.1 (default 8080)\n"
         "  --autosave M        minutes between autosaves (default 2)\n"
-        "  --no-open           do not open the browser\n";
+        "  --no-open           do not open the browser\n"
+        "  --viewer DIR        folder with live.html and veldt-view.js (default: the source tree)\n";
 }
 
 bool parse(int argc, char** argv, Options& o) {
@@ -82,6 +85,8 @@ bool parse(int argc, char** argv, Options& o) {
         else if (a == "--port") o.port = std::atoi(next());
         else if (a == "--autosave") o.autosave_minutes = std::strtod(next(), nullptr);
         else if (a == "--no-open") o.open_browser = false;
+        else if (a == "--viewer") o.viewer_dir = next();
+        else if (a == "--exit-with-parent") o.exit_with_parent = true;
         else if (a == "--help" || a == "-h") { usage(); return false; }
         else { std::cerr << "unknown option " << a << "\n"; usage(); std::exit(2); }
     }
@@ -451,7 +456,7 @@ void handle(int fd, Shared& sh, const Options& o) {
     const size_t qm = target.find('?');
     const std::string path = target.substr(0, qm);
     const std::string query = qm == std::string::npos ? "" : target.substr(qm + 1);
-    const std::string dir = VELDT_VIEWER_DIR;
+    const std::string& dir = o.viewer_dir;
 
     if (method == "GET" && (path == "/" || path == "/index.html")) {
         const std::string page = read_file(dir + "/live.html");
@@ -575,7 +580,10 @@ int main(int argc, char** argv) {
         if (std::system(cmd.c_str()) != 0) std::printf("open %s in your browser\n", url.c_str());
     }
 
+    const pid_t parent = ::getppid();
     while (!g_stop) {
+        // Started by Veldt.app: if the app goes away without stopping us, save and stop.
+        if (o.exit_with_parent && ::getppid() != parent) break;
         pollfd p{srv, POLLIN, 0};
         if (::poll(&p, 1, 250) <= 0) continue;
         const int fd = ::accept(srv, nullptr, nullptr);
@@ -586,6 +594,7 @@ int main(int argc, char** argv) {
         ::close(fd);
     }
     ::close(srv);
+    g_stop = true;
     std::printf("\nstopping, saving the world...\n");
     sim.join();
     std::printf("saved %s at day %.1f\n", o.world_path.c_str(), static_cast<double>(world->day()));

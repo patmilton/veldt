@@ -30,6 +30,14 @@ The world is `out/world.veldt`. It saves itself every 2 minutes and when you pre
 
 At 1× it uses about 2% of one core. One simulated day is 2 minutes at 1×.
 
+## Mac app
+
+```sh
+tools/mac/build_app.sh
+```
+
+builds `Veldt.app` and puts it in `~/Applications`, so you can open Veldt from Launchpad or Spotlight. It needs only the Command Line Tools (`swiftc`), not Xcode. The app runs `veldt_live` on your world (`out/world.veldt` in this folder) in its own window, and quitting the app saves the world. If `veldt_live` is already running from Terminal, the app shows that one instead. Run the script again after pulling changes.
+
 ## Extinction, new worlds and saved families
 
 - **Allow extinction** (checkbox under the map). Normally a world that falls below 30 creatures is refilled from its best past creatures. Tick this and it never is, so your creatures can die out. When they do, the world pauses and says on which day.
