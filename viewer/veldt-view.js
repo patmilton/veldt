@@ -680,6 +680,7 @@ const VV = (() => {
         { name: 'soil fertility %', values: s.fertility.map(v => v * 100), color: '#4f9a7d', fmt: Math.round },
         { name: 'trees', values: s.trees, color: '#2f6b2f', fmt: Math.round },
         { name: 'trees sprouted / d', values: perDay(s.sprouted), color: '#9ac46a', fmt: Math.round },
+        ...(s.trees_died ? [{ name: 'trees died / d', values: perDay(s.trees_died), color: '#8a5a3a', fmt: Math.round }] : []),
         { name: 'nut shell hardness ×100', values: s.nut_hardness.map(v => v * 100), color: '#7a5a2e', fmt: Math.round },
         { name: 'wind %', values: smooth(s.wind.map(v => v * 100)), color: '#8a8fa8', fmt: Math.round },
       ] : [];
