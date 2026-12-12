@@ -3,6 +3,7 @@
 #include <fstream>
 
 #include "snapshot_v2.hpp"
+#include "snapshot_v4.hpp"
 #include "test.hpp"
 #include "veldt/world.hpp"
 
@@ -81,7 +82,7 @@ TEST(snapshot_v2_world_converts_and_gets_new_breeding_balance) {
         auto put = [&](const auto& v) { f.write(reinterpret_cast<const char*>(&v), sizeof v); };
         f.write("VELDTSNP", 8);
         put(uint32_t{2});
-        put(static_cast<uint32_t>(sizeof(v2::Config) * 31u + sizeof(v2::Creature) * 7u + sizeof(Wolf) * 3u +
+        put(static_cast<uint32_t>(sizeof(v2::Config) * 31u + sizeof(v2::Creature) * 7u + sizeof(v4::Wolf) * 3u +
                                   sizeof(v2::StatsSample)));
         put(ocfg);
         put(uint64_t{11}); put(uint64_t{13});         // rng

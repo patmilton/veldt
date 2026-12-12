@@ -102,6 +102,13 @@ In the day-90 world, bodies grew from 0.68 to 0.86 within 25 days (a bigger body
 
 First results after 40 to 60 days in fresh worlds and 30 more days in the day-112 world: calls have not come to mean "wolf". Creatures near a wolf call about as often as everyone else. In some worlds calling dies out because it costs energy; in others most creatures call all the time. A useful alarm call needs both sides to evolve together, so it is expected to be slow; the chart "Calls and family" shows it if it happens. Relatives do stay close: the nearest neighbour is typically a close relative (closeness about 0.5), because children are born next to their parents.
 
+## Mate choice and better wolf senses (Phase 1, step 3)
+
+- **Mates.** When two creatures that both want to breed touch, they have one child together. Each pays half the usual cost, and the child takes each brain neuron (with its links) and each body gene whole from one parent or the other; its family scent is the average of both. Breeding alone still works at full cost. Creatures sense the nearest creature that is ready to mate and how well fed it is, so choosing a mate can evolve.
+- **Wolves.** Wolves could only see prey 16 units ahead in a 170° cone and had no sense of walls: in a day-400 world prey was within 40 units of a wolf 91% of the time, but in sight only half of that, and wolves spent 15% of their time against a wall. Now they smell prey within 40 units from any direction (left and right nostril), sense a wall ahead, and bounce off walls. Wolves already in a saved world get these instincts when it loads. After the change, in the same world, wolves had prey in sight 53% of the time (from 47%), spent 10% of their time at walls, and caught 127 creatures in 10 days instead of 77.
+
+First results: in the day-400 world, 5 to 17% of births had two parents within 20 days. In fresh worlds it stays under about 10% so far.
+
 ## What's in the core
 
 | Part | Where |

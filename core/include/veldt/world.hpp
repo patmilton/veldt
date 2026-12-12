@@ -35,6 +35,7 @@ struct FoodPatch {
 struct Creature {
     uint64_t id = 0;
     uint64_t parent_id = 0;
+    uint64_t parent2_id = 0;   // the other parent, 0 if bred alone
     uint32_t generation = 0;
     Genome genome;
     Brain brain;
@@ -64,6 +65,7 @@ struct Creature {
     // Lifetime record.
     uint32_t food_eaten = 0;
     uint32_t children = 0;
+    uint32_t mates = 0;        // children had with a partner
     bool alive = true;
     bool killed_by_wolf = false;
 };
@@ -105,6 +107,8 @@ struct StatsSample {
     float calling_near_wolf_share = 0.0f;
     // How related each creature is to its nearest neighbour, on average.
     float mean_neighbor_kinship = 0.0f;
+    // Share of births in the window that had two parents.
+    float two_parent_share = 0.0f;
 };
 
 class World {
@@ -156,6 +160,9 @@ private:
     void think(Creature& c);
     void act(Creature& c, float dt);
     void try_reproduce(Creature& c);
+    bool ready_to_breed(const Creature& c) const;
+    bool can_mate(const Creature& c) const;
+    Creature* find_mate(const Creature& c);
     void drop_carcass(Vec2 at);
     void resolve_collisions();
     void metabolize(Creature& c, float dt);
@@ -177,7 +184,8 @@ private:
 
     std::vector<Creature> creatures_;
     std::vector<Creature> births_;  // appended after the act phase
-    std::vector<float> call_loud_;  // loudness of each creature's call at the start of the tick (derived, not saved)
+    std::vector<float> call_loud_;
+    std::vector<uint8_t> willing_;  // ready and wanting to breed at the start of the tick (derived, not saved)  // loudness of each creature's call at the start of the tick (derived, not saved)
     std::vector<Food> food_;
     std::vector<FoodPatch> patches_;
     std::vector<HallOfFameEntry> hall_of_fame_;
@@ -195,6 +203,7 @@ private:
     uint64_t win_eaten_ = 0;
     uint64_t win_creature_ticks_ = 0;
     int win_births_ = 0;
+    int win_two_parent_births_ = 0;
     int win_deaths_ = 0;
     int win_reseeds_ = 0;
     uint64_t total_births_ = 0;

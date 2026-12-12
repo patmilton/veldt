@@ -177,3 +177,36 @@ TEST(world_records_stats) {
     CHECK(w.stats().size() == 3);
     CHECK(w.stats().back().population > 0);
 }
+
+TEST(two_willing_creatures_that_touch_have_a_child_together) {
+    Config cfg = empty_config();
+    cfg.repro_energy_fraction = 0.3f;
+    World w(cfg);
+    const Genome g = scripted(0.0f, 0, 1, 1);
+    w.add_creature(g, {80, 80}, 0.0f, 1.0f);
+    w.add_creature(g, {81.8f, 80}, 3.14159f, 1.0f);
+    w.run_ticks(static_cast<uint64_t>(cfg.maturity_days * cfg.ticks_per_day()) + 30);
+    CHECK(w.creatures().size() == 3);  // one shared child, not two
+    if (w.creatures().size() == 3) {
+        const Creature& child = w.creatures()[2];
+        CHECK(child.parent2_id != 0);
+        CHECK(child.parent_id != child.parent2_id);
+        CHECK(w.creatures()[0].mates == 1 && w.creatures()[1].mates == 1);
+    }
+}
+
+TEST(crossover_takes_each_neuron_from_one_parent) {
+    Rng rng(5);
+    Genome a = Genome::random(rng), b = Genome::random(rng);
+    const Genome c = Genome::cross(a, b, rng);
+    int from_a = 0, from_b = 0;
+    for (int j = 0; j < kMaxHidden; ++j) {
+        const bool fa = c.b_hidden[j] == a.b_hidden[j] && c.w_in[j * kInputs] == a.w_in[j * kInputs];
+        const bool fb = c.b_hidden[j] == b.b_hidden[j] && c.w_in[j * kInputs] == b.w_in[j * kInputs];
+        CHECK(fa || fb);
+        from_a += fa;
+        from_b += fb;
+    }
+    CHECK(from_a > 0 && from_b > 0);
+    CHECK(std::fabs(c.kin_tag[0] - 0.5f * (a.kin_tag[0] + b.kin_tag[0])) < 1e-5f);
+}

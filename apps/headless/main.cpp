@@ -251,13 +251,14 @@ int main(int argc, char** argv) {
             std::printf("Veldt Phase 0  seed=%llu  days=%.1f  %s\n", static_cast<unsigned long long>(cfg.seed),
                         static_cast<double>(o.days), control ? "CONTROL (no heredity)" : "evolution");
         }
-        std::printf("%5s %5s %5s %6s %6s %6s %9s %7s %6s %6s %5s %5s %6s %6s %6s %6s %6s %6s %6s %5s\n", "day", "pop", "food", "births",
+        std::printf("%5s %5s %5s %6s %6s %6s %9s %7s %6s %6s %5s %5s %6s %6s %6s %6s %6s %6s %6s %5s %5s\n", "day", "pop", "food", "births",
                     "deaths", "reseed", "food/min", "meanGen", "maxGen", "hidden", "size", "speed", "vision", "wolves",
-                    "eaten", "killed", "nnDist", "call%", "callW%", "kin");
+                    "eaten", "killed", "nnDist", "call%", "callW%", "kin", "2par%");
     }
 
     const auto t0 = std::chrono::steady_clock::now();
     const auto ticks_per_day = static_cast<uint64_t>(cfg.ticks_per_day());
+    double day_two_parent = 0;
     int day_births = 0, day_deaths = 0, day_reseeds = 0, day_wolf_kills = 0, day_wolves_killed = 0;
     size_t seen_samples = world.stats().size();
     while (world.tick() < total_ticks) {
@@ -268,13 +269,14 @@ int main(int argc, char** argv) {
             day_births += st[seen_samples].births;
             day_deaths += st[seen_samples].deaths;
             day_reseeds += st[seen_samples].reseeds;
+            day_two_parent += static_cast<double>(st[seen_samples].two_parent_share) * st[seen_samples].births;
             day_wolf_kills += st[seen_samples].wolf_kills;
             day_wolves_killed += st[seen_samples].wolves_killed;
         }
         if (world.tick() % ticks_per_day == 0 && !st.empty() && !o.quiet) {
             const auto& s = st.back();
             const float d = world.day();
-            std::printf("%5.0f %5d %5d %6d %6d %6d %9.2f %7.1f %6u %6.2f %5.2f %5.2f %6.2f %6d %6d %6d %6.2f %6.0f %6.0f %5.2f\n",
+            std::printf("%5.0f %5d %5d %6d %6d %6d %9.2f %7.1f %6u %6.2f %5.2f %5.2f %6.2f %6d %6d %6d %6.2f %6.0f %6.0f %5.2f %5.0f\n",
                         static_cast<double>(d), s.population, s.food, day_births, day_deaths, day_reseeds,
                         static_cast<double>(mean_food_rate(world, d - 1.0f, d)),
                         static_cast<double>(s.mean_generation), s.max_generation,
@@ -282,9 +284,10 @@ int main(int argc, char** argv) {
                         static_cast<double>(s.mean_speed), static_cast<double>(s.mean_vision), s.wolves, day_wolf_kills,
                         day_wolves_killed, static_cast<double>(s.mean_neighbor_dist),
                         100.0 * static_cast<double>(s.calling_share), 100.0 * static_cast<double>(s.calling_near_wolf_share),
-                        static_cast<double>(s.mean_neighbor_kinship));
+                        static_cast<double>(s.mean_neighbor_kinship), 100.0 * day_two_parent / std::max(1, day_births));
             std::fflush(stdout);
             day_births = day_deaths = day_reseeds = day_wolf_kills = day_wolves_killed = 0;
+            day_two_parent = 0;
         }
     }
     const double secs = std::max(1e-9, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

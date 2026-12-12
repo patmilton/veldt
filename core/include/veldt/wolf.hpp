@@ -14,7 +14,11 @@
 namespace veldt {
 
 constexpr int kWolfSectors = 5;
-constexpr int kWolfInputs = 12;
+// Laid out for kWolfInputs senses, kWolfUsedInputs in use; spare columns
+// stay zero so a later sense needs no save-format change.
+constexpr int kWolfInputs = 20;
+constexpr int kWolfUsedInputs = 15;
+constexpr float kWolfScentRange = 40.0f;  // prey scent carries further than sight
 constexpr int kWolfHidden = 8;
 constexpr int kWolfOutputs = 3;
 
@@ -27,6 +31,9 @@ constexpr int kHurt = 8;
 constexpr int kSpeed = 9;
 constexpr int kNoise = 10;
 constexpr int kBias = 11;
+constexpr int kScentLeft = 12;   // smell of prey on the left / right, from any
+constexpr int kScentRight = 13;  // direction within kWolfScentRange
+constexpr int kWall = 14;        // 1 when a wall is right ahead, 0 when none within 8 units
 }  // namespace win
 
 namespace wout {
@@ -49,6 +56,8 @@ struct WolfGenome {
     // Evolution can reshape all of it. Wolves are background wildlife, so
     // unlike the main creatures they are allowed to start with a hunting prior.
     static WolfGenome instinct(Rng& rng);
+    // Adds the scent-following and wall-avoiding part of the instinct.
+    static void add_scent_instinct(WolfGenome& g);
     WolfGenome mutated(Rng& rng, const Config& cfg) const;
 };
 

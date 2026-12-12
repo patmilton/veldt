@@ -112,6 +112,13 @@ struct Config {
     float child_energy_share = 0.6f;     // share of parent's energy given away
     float repro_efficiency = 0.85f;      // share of that which reaches the child
     float repro_cooldown_s = 40.0f;
+    // Mate choice: two creatures that both want to breed and touch have a
+    // child together. Each pays half the usual cost, and the child mixes both
+    // brains. Breeding alone still works, at full cost. Who to court, and
+    // whether to bother, is up to each creature's brain.
+    bool  sexual = true;
+    float mate_reach = 2.5f;            // gap between bodies that still counts as touching
+    float mate_energy_fraction = 0.5f;  // a partner pays half, so it needs only this share of capacity
 
     // --- Mutation ---------------------------------------------------------
     float mut_weight_prob = 0.05f;    // chance each weight is nudged

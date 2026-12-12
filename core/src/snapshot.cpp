@@ -13,6 +13,7 @@
 
 #include "snapshot_v1.hpp"
 #include "snapshot_v2.hpp"
+#include "snapshot_v4.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -22,7 +23,8 @@ namespace {
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
 // v3 has the same layout as v2; loading a v2 file applies the v3 balance.
 // v4 adds calls and family scent (see the converter below).
-constexpr uint32_t kVersion = 4;
+// v5 adds mate choice and wolf scent (see its converter).
+constexpr uint32_t kVersion = 5;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
@@ -70,11 +72,15 @@ void set_error(std::string* error, const std::string& msg) {
 
 // Layout fingerprint: guards against loading a file written by a build whose
 // structs differ without a version bump.
-uint32_t layout_v4() {
+uint32_t layout_v5() {
     return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample));
 }
+uint32_t layout_v4() {
+    return static_cast<uint32_t>(sizeof(v4::Config) * 31u + sizeof(v4::Creature) * 7u + sizeof(v4::Wolf) * 3u +
+                                 sizeof(v4::StatsSample));
+}
 uint32_t layout_v2() {
-    return static_cast<uint32_t>(sizeof(v2::Config) * 31u + sizeof(v2::Creature) * 7u + sizeof(Wolf) * 3u +
+    return static_cast<uint32_t>(sizeof(v2::Config) * 31u + sizeof(v2::Creature) * 7u + sizeof(v4::Wolf) * 3u +
                                  sizeof(v2::StatsSample));
 }
 // v2 -> v3: slower, better-fed breeding. Only values still at the old
@@ -373,6 +379,202 @@ StatsSample convert(const v2::StatsSample& o) {
     return s;
 }
 
+
+// ---- v4 -> v5 conversion ----------------------------------------------------
+// v5: mate choice (two-parent births, two new senses in spare slots) and
+// wolves that smell prey and sense walls. Creature brains are unchanged in
+// layout. Wolves get the new scent and wall instincts that new wolves are
+// born with, so the wolves already in a world stop wandering blind.
+
+Config convert(const v4::Config& o) {
+    Config c;  // new fields keep their defaults
+    c.seed = o.seed;
+    c.ticks_per_second = o.ticks_per_second;
+    c.seconds_per_day = o.seconds_per_day;
+    c.world_size = o.world_size;
+    c.patch_count = o.patch_count;
+    c.patch_radius = o.patch_radius;
+    c.patch_drift = o.patch_drift;
+    c.season_days = o.season_days;
+    c.background_food_share = o.background_food_share;
+    c.food_rate_start = o.food_rate_start;
+    c.food_rate_end = o.food_rate_end;
+    c.curriculum_days = o.curriculum_days;
+    c.food_energy = o.food_energy;
+    c.food_lifetime_days = o.food_lifetime_days;
+    c.initial_food = o.initial_food;
+    c.max_food = o.max_food;
+    c.initial_creatures = o.initial_creatures;
+    c.min_creatures = o.min_creatures;
+    c.max_creatures = o.max_creatures;
+    c.heredity = o.heredity;
+    c.hall_of_fame_size = o.hall_of_fame_size;
+    c.max_speed = o.max_speed;
+    c.turn_rate = o.turn_rate;
+    c.base_radius = o.base_radius;
+    c.energy_capacity = o.energy_capacity;
+    c.base_metabolism = o.base_metabolism;
+    c.neuron_cost = o.neuron_cost;
+    c.vision_cost = o.vision_cost;
+    c.move_cost = o.move_cost;
+    c.bite_cost = o.bite_cost;
+    c.rest_factor = o.rest_factor;
+    c.lifespan_days = o.lifespan_days;
+    c.maturity_days = o.maturity_days;
+    c.fov = o.fov;
+    c.scent_range = o.scent_range;
+    c.health_capacity = o.health_capacity;
+    c.health_regen = o.health_regen;
+    c.regen_energy_cost = o.regen_energy_cost;
+    c.creature_bite_dps = o.creature_bite_dps;
+    c.call_cost = o.call_cost;
+    c.hearing_range = o.hearing_range;
+    c.wolves_enabled = o.wolves_enabled;
+    c.wolves_from_day = o.wolves_from_day;
+    c.min_wolves = o.min_wolves;
+    c.max_wolves = o.max_wolves;
+    c.wolf_reseed_interval_s = o.wolf_reseed_interval_s;
+    c.wolf_radius = o.wolf_radius;
+    c.wolf_max_speed = o.wolf_max_speed;
+    c.wolf_turn_rate = o.wolf_turn_rate;
+    c.wolf_vision = o.wolf_vision;
+    c.wolf_fov = o.wolf_fov;
+    c.wolf_capacity = o.wolf_capacity;
+    c.wolf_start_energy = o.wolf_start_energy;
+    c.wolf_metabolism = o.wolf_metabolism;
+    c.wolf_move_cost = o.wolf_move_cost;
+    c.wolf_health = o.wolf_health;
+    c.wolf_regen = o.wolf_regen;
+    c.wolf_bite_damage = o.wolf_bite_damage;
+    c.wolf_bite_cooldown_s = o.wolf_bite_cooldown_s;
+    c.wolf_bite_cost = o.wolf_bite_cost;
+    c.wolf_kill_energy = o.wolf_kill_energy;
+    c.wolf_repro_energy = o.wolf_repro_energy;
+    c.wolf_child_energy = o.wolf_child_energy;
+    c.wolf_repro_cooldown_days = o.wolf_repro_cooldown_days;
+    c.wolf_maturity_days = o.wolf_maturity_days;
+    c.wolf_lifespan_days = o.wolf_lifespan_days;
+    c.wolf_mutation_scale = o.wolf_mutation_scale;
+    c.wolf_think_every = o.wolf_think_every;
+    c.wolf_hall_of_fame_size = o.wolf_hall_of_fame_size;
+    c.repro_energy_fraction = o.repro_energy_fraction;
+    c.child_energy_share = o.child_energy_share;
+    c.repro_efficiency = o.repro_efficiency;
+    c.repro_cooldown_s = o.repro_cooldown_s;
+    c.mut_weight_prob = o.mut_weight_prob;
+    c.mut_weight_sigma = o.mut_weight_sigma;
+    c.mut_weight_reset_prob = o.mut_weight_reset_prob;
+    c.mut_hidden_prob = o.mut_hidden_prob;
+    c.mut_body_sigma = o.mut_body_sigma;
+    c.stats_interval_ticks = o.stats_interval_ticks;
+    return c;
+}
+
+Genome convert(const v4::Genome& o) {
+    static_assert(sizeof(v4::Genome) == sizeof(Genome));
+    Genome g;
+    std::memcpy(&g, &o, sizeof g);
+    return g;
+}
+
+Creature convert(const v4::Creature& o) {
+    Creature c;
+    c.id = o.id;
+    c.parent_id = o.parent_id;
+    c.generation = o.generation;
+    c.pos = o.pos;
+    c.heading = o.heading;
+    c.speed = o.speed;
+    c.energy = o.energy;
+    c.age_s = o.age_s;
+    c.repro_cooldown_s = o.repro_cooldown_s;
+    c.radius = o.radius;
+    c.capacity = o.capacity;
+    c.max_health = o.max_health;
+    c.health = o.health;
+    c.pain = o.pain;
+    c.bumped = o.bumped;
+    c.ate = o.ate;
+    c.act = o.act;
+    c.food_eaten = o.food_eaten;
+    c.children = o.children;
+    c.alive = o.alive;
+    c.killed_by_wolf = o.killed_by_wolf;
+    c.genome = convert(o.genome);
+    c.brain.h = o.brain.h;
+    c.brain.raw = o.brain.raw;
+    return c;
+}
+
+StatsSample convert(const v4::StatsSample& o) {
+    StatsSample s;
+    s.tick = o.tick;
+    s.day = o.day;
+    s.population = o.population;
+    s.food = o.food;
+    s.births = o.births;
+    s.deaths = o.deaths;
+    s.reseeds = o.reseeds;
+    s.food_per_creature_min = o.food_per_creature_min;
+    s.mean_generation = o.mean_generation;
+    s.max_generation = o.max_generation;
+    s.mean_hidden = o.mean_hidden;
+    s.mean_size = o.mean_size;
+    s.mean_speed = o.mean_speed;
+    s.mean_vision = o.mean_vision;
+    s.mean_energy_frac = o.mean_energy_frac;
+    s.wolves = o.wolves;
+    s.wolf_kills = o.wolf_kills;
+    s.wolves_killed = o.wolves_killed;
+    s.wolf_mean_generation = o.wolf_mean_generation;
+    s.mean_neighbor_dist = o.mean_neighbor_dist;
+    s.calling_share = o.calling_share;
+    s.calling_near_wolf_share = o.calling_near_wolf_share;
+    s.mean_neighbor_kinship = o.mean_neighbor_kinship;
+    return s;
+}
+
+WolfGenome convert(const v4::WolfGenome& o) {
+    WolfGenome g;
+    for (int j = 0; j < kWolfHidden; ++j)
+        for (int i = 0; i < v4::kWolfInputs; ++i)
+            g.w_in[static_cast<size_t>(j * kWolfInputs + i)] = o.w_in[static_cast<size_t>(j * v4::kWolfInputs + i)];
+    g.w_rec = o.w_rec;
+    g.b_hidden = o.b_hidden;
+    g.w_out = o.w_out;
+    for (int k = 0; k < kWolfOutputs; ++k)
+        for (int i = 0; i < v4::kWolfInputs; ++i)
+            g.w_direct[static_cast<size_t>(k * kWolfInputs + i)] = o.w_direct[static_cast<size_t>(k * v4::kWolfInputs + i)];
+    g.b_out = o.b_out;
+    WolfGenome::add_scent_instinct(g);
+    return g;
+}
+
+Wolf convert(const v4::Wolf& o) {
+    Wolf w;
+    w.id = o.id;
+    w.parent_id = o.parent_id;
+    w.generation = o.generation;
+    w.pos = o.pos;
+    w.heading = o.heading;
+    w.speed = o.speed;
+    w.energy = o.energy;
+    w.health = o.health;
+    w.age_s = o.age_s;
+    w.bite_cooldown_s = o.bite_cooldown_s;
+    w.repro_cooldown_s = o.repro_cooldown_s;
+    w.pain = o.pain;
+    w.act = o.act;
+    w.bit = o.bit;
+    w.kills = o.kills;
+    w.children = o.children;
+    w.alive = o.alive;
+    w.genome = convert(o.genome);
+    w.brain.h = o.brain.h;
+    w.brain.raw = o.brain.raw;
+    return w;
+}
+
 }  // namespace
 
 World::World(const Config& cfg, NoInit)
@@ -384,7 +586,7 @@ bool World::save(const std::string& path, std::string* error) const {
     Writer w(f);
     f.write(kMagic, sizeof kMagic);
     w.value(kVersion);
-    w.value(layout_v4());
+    w.value(layout_v5());
     w.value(cfg_);
     w.value(rng_.state());
     w.value(rng_.increment());
@@ -394,6 +596,7 @@ bool World::save(const std::string& path, std::string* error) const {
     w.value(win_eaten_);
     w.value(win_creature_ticks_);
     w.value(win_births_);
+    w.value(win_two_parent_births_);
     w.value(win_deaths_);
     w.value(win_reseeds_);
     w.value(total_births_);
@@ -423,7 +626,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     if (!f || std::memcmp(magic, kMagic, sizeof kMagic) != 0) { set_error(error, path + " is not a Veldt snapshot"); return std::nullopt; }
     uint32_t version = 0, layout = 0;
     if (!r.value(version) || version < 1 || version > kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
-    if (!r.value(layout) || layout != (version == 1 ? layout_v1() : version <= 3 ? layout_v2() : layout_v4())) {
+    if (!r.value(layout) || layout != (version == 1 ? layout_v1() : version <= 3 ? layout_v2() : version == 4 ? layout_v4() : layout_v5())) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
     }
@@ -455,30 +658,39 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
         return w;
     }
 
-    if (version <= 3) {
-        v2::Config old_cfg;
+    // v2 to v4: same file order as today, older struct layouts.
+    auto read_old = [&](auto old_cfg, auto creature_tag, auto hof_tag, auto stats_tag) -> std::optional<World> {
+        using OldCreature = decltype(creature_tag);
+        using OldHof = decltype(hof_tag);
+        using OldStats = decltype(stats_tag);
         if (!r.value(old_cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
         Config cfg = convert(old_cfg);
         if (version == 2) apply_v3_balance(cfg);
         World w(cfg, NoInit{});
         uint64_t rng_state = 0, rng_inc = 0;
-        std::vector<v2::Creature> cs;
-        std::vector<v2::HallOfFameEntry> hof;
-        std::vector<v2::StatsSample> st;
+        std::vector<OldCreature> cs;
+        std::vector<OldHof> hof;
+        std::vector<OldStats> st;
+        std::vector<v4::Wolf> ws;
+        std::vector<v4::WolfHallOfFameEntry> whof;
         const bool ok = r.value(rng_state) && r.value(rng_inc) && r.value(w.tick_) && r.value(w.next_id_) &&
                         r.value(w.food_accumulator_) && r.value(w.win_eaten_) && r.value(w.win_creature_ticks_) &&
                         r.value(w.win_births_) && r.value(w.win_deaths_) && r.value(w.win_reseeds_) &&
                         r.value(w.total_births_) && r.value(w.total_reseeds_) && r.value(w.wolf_reseed_timer_) &&
                         r.value(w.win_wolf_kills_) && r.value(w.win_wolves_killed_) && r.value(w.total_wolf_kills_) &&
                         r.value(w.total_wolves_killed_) && r.vec(cs) && r.vec(w.food_) && r.vec(w.patches_) &&
-                        r.vec(hof) && r.vec(st) && r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_);
+                        r.vec(hof) && r.vec(st) && r.vec(ws) && r.vec(whof);
         if (!ok) { set_error(error, "truncated or corrupt snapshot"); return std::nullopt; }
         w.rng_.restore(rng_state, rng_inc);
         for (const auto& c : cs) w.creatures_.push_back(convert(c));
         for (const auto& e : hof) w.hall_of_fame_.push_back({e.score, e.generation, convert(e.genome)});
         for (const auto& x : st) w.stats_.push_back(convert(x));
+        for (const auto& x : ws) w.wolves_.push_back(convert(x));
+        for (const auto& e : whof) w.wolf_hall_of_fame_.push_back({e.score, e.generation, convert(e.genome)});
         return w;
-    }
+    };
+    if (version <= 3) return read_old(v2::Config{}, v2::Creature{}, v2::HallOfFameEntry{}, v2::StatsSample{});
+    if (version == 4) return read_old(v4::Config{}, v4::Creature{}, v4::HallOfFameEntry{}, v4::StatsSample{});
 
     Config cfg;
     if (!r.value(cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
@@ -486,10 +698,10 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     uint64_t rng_state = 0, rng_inc = 0;
     const bool ok = r.value(rng_state) && r.value(rng_inc) && r.value(w.tick_) && r.value(w.next_id_) &&
                     r.value(w.food_accumulator_) && r.value(w.win_eaten_) && r.value(w.win_creature_ticks_) &&
-                    r.value(w.win_births_) && r.value(w.win_deaths_) && r.value(w.win_reseeds_) &&
-                    r.value(w.total_births_) && r.value(w.total_reseeds_) && r.value(w.wolf_reseed_timer_) &&
-                    r.value(w.win_wolf_kills_) && r.value(w.win_wolves_killed_) && r.value(w.total_wolf_kills_) &&
-                    r.value(w.total_wolves_killed_) && r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) &&
+                    r.value(w.win_births_) && r.value(w.win_two_parent_births_) && r.value(w.win_deaths_) &&
+                    r.value(w.win_reseeds_) && r.value(w.total_births_) && r.value(w.total_reseeds_) &&
+                    r.value(w.wolf_reseed_timer_) && r.value(w.win_wolf_kills_) && r.value(w.win_wolves_killed_) &&
+                    r.value(w.total_wolf_kills_) && r.value(w.total_wolves_killed_) && r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) &&
                     r.vec(w.hall_of_fame_) && r.vec(w.stats_) && r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_);
     if (!ok) { set_error(error, "truncated or corrupt snapshot"); return std::nullopt; }
     w.rng_.restore(rng_state, rng_inc);

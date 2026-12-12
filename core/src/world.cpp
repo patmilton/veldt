@@ -121,9 +121,11 @@ void World::step() {
     //    think less often and hold their last decision in between. Calls are
     //    read from last tick's decisions before anyone decides again.
     call_loud_.resize(creatures_.size());
+    willing_.resize(creatures_.size());
     for (size_t i = 0; i < creatures_.size(); ++i) {
         const float a = creatures_[i].act[out::kSignal];
         call_loud_[i] = a > 0.5f ? a : 0.0f;
+        willing_[i] = creatures_[i].act[out::kReproduce] > 0.5f && can_mate(creatures_[i]);
     }
     for (auto& c : creatures_) think(c);
     const bool wolves_think = cfg_.wolf_think_every <= 1 || tick_ % static_cast<uint64_t>(cfg_.wolf_think_every) == 0;
@@ -279,6 +281,13 @@ void World::think(Creature& c) {
         if (o.id == c.id) return;
         const float od2 = (o.pos - c.pos).len2();
         if (od2 < nearest_d2) { nearest_d2 = od2; nearest = &o; }
+        if (willing_[idx] && od2 < vision2) {
+            const float close = 1.0f - std::sqrt(od2) / vision;
+            if (close > x[in::kMateNear]) {
+                x[in::kMateNear] = close;
+                x[in::kMateCondition] = o.energy / o.capacity;
+            }
+        }
         float dist = 0.0f;
         const int s = sector_of(o.pos - c.pos, &dist);
         if (s >= 0) {
@@ -436,6 +445,38 @@ void World::think_wolf(Wolf& w) {
         slot = std::max(slot, 1.0f - std::sqrt(d2) / vision);
     });
     x[win::kCrowd] = std::min(1.0f, static_cast<float>(crowd) / 6.0f);
+
+    // Scent: prey within kWolfScentRange in any direction, split by side,
+    // nearer prey smelling stronger, so a wolf can track prey it cannot see.
+    {
+        float sl = 0.0f, sr = 0.0f;
+        const float r = kWolfScentRange;
+        creature_hash_.query(w.pos, r, [&](uint32_t idx) {
+            const Vec2 d = creatures_[idx].pos - w.pos;
+            const float dist = std::sqrt(d.len2());
+            if (dist >= r || dist < 1e-4f) return;
+            const float strength = 1.0f - dist / r;
+            const float side = d.dot(left) / dist;   // +1 left, -1 right
+            const float ahead = d.dot(fwd) / dist;
+            // Prey dead ahead counts on both sides equally; prey behind counts
+            // fully on its side so the wolf turns round.
+            const float lean = ahead > 0.0f ? side : (side >= 0.0f ? 1.0f : -1.0f);
+            sl += strength * std::max(0.0f, lean);
+            sr += strength * std::max(0.0f, -lean);
+        });
+        x[win::kScentLeft] = std::tanh(0.5f * sl);
+        x[win::kScentRight] = std::tanh(0.5f * sr);
+    }
+    // Wall ahead: distance along the heading to the arena edge.
+    {
+        const float s = cfg_.world_size;
+        float t = 1e9f;
+        if (fwd.x > 1e-4f) t = std::min(t, (s - w.pos.x) / fwd.x);
+        if (fwd.x < -1e-4f) t = std::min(t, -w.pos.x / fwd.x);
+        if (fwd.y > 1e-4f) t = std::min(t, (s - w.pos.y) / fwd.y);
+        if (fwd.y < -1e-4f) t = std::min(t, -w.pos.y / fwd.y);
+        x[win::kWall] = std::max(0.0f, 1.0f - t / 8.0f);
+    }
     x[win::kEnergy] = w.energy / cfg_.wolf_capacity;
     x[win::kHealth] = w.health / cfg_.wolf_health;
     x[win::kHurt] = w.pain;
@@ -455,8 +496,20 @@ void World::act_wolf(Wolf& w, float dt) {
     w.speed += (target - w.speed) * std::min(1.0f, 4.0f * dt);
     const Vec2 fwd = Vec2::from_angle(w.heading);
     bool hit = false;
+    const Vec2 before = w.pos;
     w.pos = clamp_to_world(w.pos + fwd * (w.speed * dt), cfg_.wolf_radius, &hit);
-    if (hit) w.speed *= 0.5f;
+    if (hit) {
+        // Bounce off the wall like a ball (mirror the heading), instead of
+        // pushing into it. Without this a wolf could sit in a corner
+        // turning on the spot.
+        Vec2 f = fwd;
+        const float lo = cfg_.wolf_radius, hi = cfg_.world_size - cfg_.wolf_radius;
+        if ((w.pos.x <= lo && f.x < 0.0f) || (w.pos.x >= hi && f.x > 0.0f)) f.x = -f.x;
+        if ((w.pos.y <= lo && f.y < 0.0f) || (w.pos.y >= hi && f.y > 0.0f)) f.y = -f.y;
+        w.heading = std::atan2(f.y, f.x);
+        (void)before;
+        w.speed *= 0.7f;
+    }
 
     w.bit = false;
     if (w.act[wout::kBite] > 0.5f && w.bite_cooldown_s <= 0.0f) {
@@ -587,22 +640,65 @@ void World::drop_carcass(Vec2 at) {
     }
 }
 
+bool World::ready_to_breed(const Creature& c) const {
+    return c.alive && c.age_s >= cfg_.maturity_days * cfg_.seconds_per_day && c.repro_cooldown_s <= 0.0f &&
+           c.energy >= cfg_.repro_energy_fraction * c.capacity;
+}
+
+// Partners pay half the cost, so they need to be less well fed.
+bool World::can_mate(const Creature& c) const {
+    return c.alive && c.age_s >= cfg_.maturity_days * cfg_.seconds_per_day && c.repro_cooldown_s <= 0.0f &&
+           c.energy >= cfg_.mate_energy_fraction * c.capacity;
+}
+
+// A partner: touching, also wanting to breed this tick, and ready. The
+// closest one wins.
+Creature* World::find_mate(const Creature& c) {
+    Creature* best = nullptr;
+    float best_d2 = 1e30f;
+    const float max_r = cfg_.base_radius * 2.0f;
+    creature_hash_.query(c.pos, c.radius + max_r + cfg_.mate_reach + 1.0f, [&](uint32_t idx) {
+        Creature& o = creatures_[idx];
+        if (o.id == c.id || o.act[out::kReproduce] <= 0.5f || !can_mate(o)) return;
+        const float reach = c.radius + o.radius + cfg_.mate_reach;
+        const float d2 = (o.pos - c.pos).len2();
+        if (d2 < reach * reach && d2 < best_d2) { best_d2 = d2; best = &o; }
+    });
+    return best;
+}
+
 void World::try_reproduce(Creature& c) {
-    const float maturity_s = cfg_.maturity_days * cfg_.seconds_per_day;
-    if (c.age_s < maturity_s || c.repro_cooldown_s > 0.0f) return;
-    if (c.energy < cfg_.repro_energy_fraction * c.capacity) return;
+    if (!ready_to_breed(c)) return;
     if (static_cast<int>(creatures_.size() + births_.size()) >= cfg_.max_creatures) return;
 
-    const float gift = c.energy * cfg_.child_energy_share;
-    c.energy -= gift;
+    Creature* mate = cfg_.sexual && cfg_.heredity ? find_mate(c) : nullptr;
+    float gift = 0.0f;
+    if (mate) {
+        // Each parent pays half the usual share.
+        const float g1 = c.energy * cfg_.child_energy_share * 0.5f, g2 = mate->energy * cfg_.child_energy_share * 0.5f;
+        c.energy -= g1;
+        mate->energy -= g2;
+        gift = g1 + g2;
+        mate->repro_cooldown_s = cfg_.repro_cooldown_s;
+        ++mate->children;
+        ++mate->mates;
+        ++c.mates;
+        ++win_two_parent_births_;
+    } else {
+        gift = c.energy * cfg_.child_energy_share;
+        c.energy -= gift;
+    }
     c.repro_cooldown_s = cfg_.repro_cooldown_s;
     ++c.children;
 
-    Genome child_genome = cfg_.heredity ? c.genome.mutated(rng_, cfg_) : Genome::random(rng_);
+    Genome child_genome = !cfg_.heredity ? Genome::random(rng_)
+                          : mate        ? Genome::cross(c.genome, mate->genome, rng_).mutated(rng_, cfg_)
+                                        : c.genome.mutated(rng_, cfg_);
     Creature child;
     child.id = next_id_++;
     child.parent_id = c.id;
-    child.generation = c.generation + 1;
+    child.parent2_id = mate ? mate->id : 0;
+    child.generation = (mate ? std::max(c.generation, mate->generation) : c.generation) + 1;
     child.radius = cfg_.base_radius * child_genome.size;
     child.capacity = cfg_.energy_capacity * child_genome.size * child_genome.size;
     child.energy = std::min(child.capacity, gift * cfg_.repro_efficiency);
@@ -740,6 +836,7 @@ void World::record_stats() {
     s.population = static_cast<int>(creatures_.size());
     s.food = static_cast<int>(food_.size());
     s.births = win_births_;
+    s.two_parent_share = win_births_ ? static_cast<float>(win_two_parent_births_) / static_cast<float>(win_births_) : 0.0f;
     s.deaths = win_deaths_;
     s.reseeds = win_reseeds_;
     if (win_creature_ticks_ > 0) {
@@ -806,7 +903,7 @@ void World::record_stats() {
     stats_.push_back(s);
     win_eaten_ = 0;
     win_creature_ticks_ = 0;
-    win_births_ = win_deaths_ = win_reseeds_ = 0;
+    win_births_ = win_deaths_ = win_reseeds_ = win_two_parent_births_ = 0;
 }
 
 uint64_t World::hash() const {

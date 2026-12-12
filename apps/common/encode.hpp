@@ -20,7 +20,7 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 // Names of the per-creature numbers in each frame, in order.
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
-           "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\"]";
+           "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\"]";
 }
 
 inline const char* wolf_fields() {
@@ -44,7 +44,7 @@ inline std::string frame(const World& w) {
           << c.generation << ',' << flags << ',' << q(c.age_s / cfg.seconds_per_day, 100) << ',' << c.food_eaten
           << ',' << c.children << ',' << c.genome.hidden << ',' << q(c.genome.vision, 10) << ',' << q(c.speed, 10)
           << ',' << q(c.act[out::kTurn], 100) << ',' << c.parent_id << ',' << q(c.health / c.max_health, 100) << ','
-          << q(c.pain, 100);
+          << q(c.pain, 100) << ',' << c.parent2_id << ',' << c.mates;
     }
     s << "],\"f\":[";
     first = true;
@@ -106,6 +106,7 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("neighbor_dist", [](const StatsSample& x) { return std::round(x.mean_neighbor_dist * 100) / 100; });
     series("calling", [](const StatsSample& x) { return std::round(x.calling_share * 1000) / 10; });
     series("calling_near_wolf", [](const StatsSample& x) { return std::round(x.calling_near_wolf_share * 1000) / 10; });
+    series("two_parent", [](const StatsSample& x) { return std::round(x.two_parent_share * 1000) / 10; });
     series("neighbor_kinship", [](const StatsSample& x) { return std::round(x.mean_neighbor_kinship * 100) / 100; });
     series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
     s << '}';

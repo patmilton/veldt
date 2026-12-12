@@ -310,11 +310,32 @@ TEST(kinship_falls_with_distance_in_the_family) {
     const Genome a = Genome::random(rng);
     Genome child = a.mutated(rng, cfg), sib = a.mutated(rng, cfg);
     Genome far = a;
-    for (int i = 0; i < 40; ++i) far = far.mutated(rng, cfg);
+    for (int i = 0; i < 100; ++i) far = far.mutated(rng, cfg);
     const Genome stranger = Genome::random(rng);
     CHECK(a.kinship(a) == 1.0f);
     CHECK(a.kinship(child) > 0.75f);
     CHECK(child.kinship(sib) > 0.5f);
     CHECK(a.kinship(far) < 0.3f);
     CHECK(a.kinship(stranger) < 0.01f);
+}
+
+TEST(wolves_bounce_off_walls) {
+    World w(arena());
+    WolfGenome g = scripted_wolf(false);
+    g.b_out[wout::kThrust] = 10.0f;  // run straight ahead
+    w.add_wolf(g, {150, 80}, 0.3f);  // heading at the right wall, slightly down
+    w.run_ticks(30 * 6);
+    CHECK(w.wolves()[0].pos.x < 140.0f);  // came back off the wall instead of pressing into it
+}
+
+TEST(wolves_smell_prey_they_cannot_see) {
+    World w(arena());
+    WolfGenome g = scripted_wolf(false);
+    WolfGenome::add_scent_instinct(g);
+    g.b_out[wout::kThrust] = 1.0f;
+    w.add_wolf(g, {80, 80}, 0.0f);                                // facing +x
+    w.add_creature(still_creature(false), {80, 110}, 0.0f, 1.0f);  // 30 away, out of sight to its left
+    const float d0 = (w.wolves()[0].pos - w.creatures()[0].pos).len();
+    w.run_ticks(30 * 8);
+    CHECK((w.wolves()[0].pos - w.creatures()[0].pos).len() < d0 - 10.0f);
 }

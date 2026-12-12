@@ -62,6 +62,29 @@ Genome Genome::random(Rng& rng, int hidden_count) {
     return g;
 }
 
+Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
+    Genome c = a;
+    for (int j = 0; j < kMaxHidden; ++j) {
+        if (!rng.chance(0.5f)) continue;
+        for (int i = 0; i < kInputs; ++i) c.w_in[static_cast<size_t>(j * kInputs + i)] = b.w_in[static_cast<size_t>(j * kInputs + i)];
+        for (int k = 0; k < kMaxHidden; ++k) c.w_rec[static_cast<size_t>(j * kMaxHidden + k)] = b.w_rec[static_cast<size_t>(j * kMaxHidden + k)];
+        c.b_hidden[static_cast<size_t>(j)] = b.b_hidden[static_cast<size_t>(j)];
+        for (int o = 0; o < kOutputs; ++o) c.w_out[static_cast<size_t>(o * kMaxHidden + j)] = b.w_out[static_cast<size_t>(o * kMaxHidden + j)];
+    }
+    for (int o = 0; o < kOutputs; ++o) {
+        if (!rng.chance(0.5f)) continue;
+        for (int i = 0; i < kInputs; ++i) c.w_direct[static_cast<size_t>(o * kInputs + i)] = b.w_direct[static_cast<size_t>(o * kInputs + i)];
+        c.b_out[static_cast<size_t>(o)] = b.b_out[static_cast<size_t>(o)];
+    }
+    if (rng.chance(0.5f)) c.hidden = b.hidden;
+    if (rng.chance(0.5f)) c.size = b.size;
+    if (rng.chance(0.5f)) c.speed = b.speed;
+    if (rng.chance(0.5f)) c.vision = b.vision;
+    if (rng.chance(0.5f)) c.hue = b.hue;
+    for (size_t i = 0; i < c.kin_tag.size(); ++i) c.kin_tag[i] = 0.5f * (a.kin_tag[i] + b.kin_tag[i]);
+    return c;
+}
+
 Genome Genome::mutated(Rng& rng, const Config& cfg) const {
     Genome c = *this;
     mutate_input_rows(c.w_in, rng, cfg);

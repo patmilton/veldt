@@ -12,13 +12,28 @@ void fill_normal(std::array<float, N>& a, Rng& rng, float scale) {
     for (auto& w : a) w = rng.normal() * scale;
 }
 
+void mutate_one(float& w, Rng& rng, float prob, float sigma, float reset_prob) {
+    if (rng.chance(prob)) w += rng.normal() * sigma;
+    if (rng.chance(reset_prob)) w = rng.normal() * 0.5f;
+    w = std::clamp(w, -8.0f, 8.0f);
+}
+
 template <size_t N>
 void mutate(std::array<float, N>& a, Rng& rng, float prob, float sigma, float reset_prob) {
-    for (auto& w : a) {
-        if (rng.chance(prob)) w += rng.normal() * sigma;
-        if (rng.chance(reset_prob)) w = rng.normal() * 0.5f;
-        w = std::clamp(w, -8.0f, 8.0f);
-    }
+    for (auto& w : a) mutate_one(w, rng, prob, sigma, reset_prob);
+}
+
+// [row][kWolfInputs] arrays: only senses in use mutate; spare columns stay zero.
+template <size_t N>
+void mutate_inputs(std::array<float, N>& a, Rng& rng, float prob, float sigma, float reset_prob) {
+    for (size_t r = 0; r < N / kWolfInputs; ++r)
+        for (int i = 0; i < kWolfUsedInputs; ++i) mutate_one(a[r * kWolfInputs + static_cast<size_t>(i)], rng, prob, sigma, reset_prob);
+}
+
+template <size_t N>
+void zero_spare(std::array<float, N>& a) {
+    for (size_t r = 0; r < N / kWolfInputs; ++r)
+        for (int i = kWolfUsedInputs; i < kWolfInputs; ++i) a[r * kWolfInputs + static_cast<size_t>(i)] = 0.0f;
 }
 
 }  // namespace
@@ -31,6 +46,8 @@ WolfGenome WolfGenome::random(Rng& rng) {
     fill_normal(g.w_out, rng, 0.6f);
     fill_normal(g.w_direct, rng, 0.8f);
     fill_normal(g.b_out, rng, 0.3f);
+    zero_spare(g.w_in);
+    zero_spare(g.w_direct);
     return g;
 }
 
@@ -55,7 +72,18 @@ WolfGenome WolfGenome::instinct(Rng& rng) {
     direct(wout::kBite, win::kPreySector0 + 1) += 2.0f;
     direct(wout::kBite, win::kPreySector0 + 3) += 2.0f;
     g.b_out[wout::kBite] -= 3.0f;
+    add_scent_instinct(g);
+    zero_spare(g.w_in);
+    zero_spare(g.w_direct);
     return g;
+}
+
+void WolfGenome::add_scent_instinct(WolfGenome& g) {
+    // Follow the scent when nothing is in sight, and veer off walls.
+    auto direct = [&](int o, int i) -> float& { return g.w_direct[static_cast<size_t>(o * kWolfInputs + i)]; };
+    direct(wout::kTurn, win::kScentLeft) += 3.0f;
+    direct(wout::kTurn, win::kScentRight) -= 3.0f;
+    direct(wout::kTurn, win::kWall) += 2.0f;
 }
 
 WolfGenome WolfGenome::mutated(Rng& rng, const Config& cfg) const {
@@ -63,11 +91,11 @@ WolfGenome WolfGenome::mutated(Rng& rng, const Config& cfg) const {
     const float s = cfg.wolf_mutation_scale;
     const float p = cfg.mut_weight_prob, sigma = cfg.mut_weight_sigma * s, reset = cfg.mut_weight_reset_prob * s;
     WolfGenome c = *this;
-    mutate(c.w_in, rng, p, sigma, reset);
+    mutate_inputs(c.w_in, rng, p, sigma, reset);
     mutate(c.w_rec, rng, p, sigma, reset);
     mutate(c.b_hidden, rng, p, sigma, reset);
     mutate(c.w_out, rng, p, sigma, reset);
-    mutate(c.w_direct, rng, p, sigma, reset);
+    mutate_inputs(c.w_direct, rng, p, sigma, reset);
     mutate(c.b_out, rng, p, sigma, reset);
     return c;
 }
@@ -76,7 +104,7 @@ const std::array<float, kWolfOutputs>& WolfBrain::step(const WolfGenome& g, cons
     std::array<float, kWolfHidden> next{};
     for (int j = 0; j < kWolfHidden; ++j) {
         float a = g.b_hidden[static_cast<size_t>(j)];
-        for (int i = 0; i < kWolfInputs; ++i) a += g.w_in[static_cast<size_t>(j * kWolfInputs + i)] * x[static_cast<size_t>(i)];
+        for (int i = 0; i < kWolfUsedInputs; ++i) a += g.w_in[static_cast<size_t>(j * kWolfInputs + i)] * x[static_cast<size_t>(i)];
         for (int k = 0; k < kWolfHidden; ++k) a += g.w_rec[static_cast<size_t>(j * kWolfHidden + k)] * h[static_cast<size_t>(k)];
         next[static_cast<size_t>(j)] = std::tanh(a);
     }
@@ -84,7 +112,7 @@ const std::array<float, kWolfOutputs>& WolfBrain::step(const WolfGenome& g, cons
     for (int o = 0; o < kWolfOutputs; ++o) {
         float a = g.b_out[static_cast<size_t>(o)];
         for (int j = 0; j < kWolfHidden; ++j) a += g.w_out[static_cast<size_t>(o * kWolfHidden + j)] * h[static_cast<size_t>(j)];
-        for (int i = 0; i < kWolfInputs; ++i) a += g.w_direct[static_cast<size_t>(o * kWolfInputs + i)] * x[static_cast<size_t>(i)];
+        for (int i = 0; i < kWolfUsedInputs; ++i) a += g.w_direct[static_cast<size_t>(o * kWolfInputs + i)] * x[static_cast<size_t>(i)];
         raw[static_cast<size_t>(o)] = a;
     }
     return raw;

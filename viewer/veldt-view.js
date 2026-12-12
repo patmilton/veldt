@@ -22,7 +22,7 @@ const VV = (() => {
         id: g('id'), x: g('x10') / 10, y: g('y10') / 10, h: g('heading100') / 100, r: g('radius100') / 100,
         hue: g('hue'), energy: g('energy_pct') / 100, gen: g('generation'), flags: g('flags'),
         age: g('age_days100') / 100, eaten: g('food_eaten'), children: g('children'), hidden: g('hidden'),
-        vision: g('vision10') / 10, speed: g('speed10') / 10, turn: g('turn100') / 100, parent: g('parent'),
+        vision: g('vision10') / 10, speed: g('speed10') / 10, turn: g('turn100') / 100, parent: g('parent'), parent2: F.parent2 != null ? g('parent2') : 0, mates: F.mates != null ? g('mates') : 0,
         health: F.health_pct != null ? g('health_pct') / 100 : 1, pain: F.pain100 != null ? g('pain100') / 100 : 0,
       });
     }
@@ -217,7 +217,8 @@ const VV = (() => {
         <span>Brain</span><span>${c.hidden} neurons</span>
         <span>Sight range</span><span>${c.vision.toFixed(1)} units</span>
         <span>Body size</span><span>${(c.r / 0.8).toFixed(2)}× the original</span>
-        <span>Parent</span><span>${c.parent ? '#' + c.parent : 'none (started the world)'}</span>
+        <span>Parents</span><span>${!c.parent ? 'none (started the world)' : c.parent2 ? '#' + c.parent + ' and #' + c.parent2 : '#' + c.parent + ' (bred alone)'}</span>
+        <span>Children with a mate</span><span>${c.mates}</span>
       </div>`;
   }
 
@@ -309,6 +310,7 @@ const VV = (() => {
       defs[ids.calls] = s => s.calling ? [
         { name: '% of all creatures calling', values: smooth(s.calling), color: '#8a5fa8', fmt: Math.round },
         { name: '% calling among those near a wolf', values: smooth(s.calling_near_wolf), color: '#c0492f', fmt: Math.round },
+        { name: '% of births with two parents', values: smooth(s.two_parent || s.calling.map(() => 0)), color: '#3d6b8f', fmt: Math.round },
         { name: 'family closeness of nearest neighbour (x100)', values: smooth(s.neighbor_kinship.map(v => v * 100)), color: '#4f9a7d', fmt: Math.round },
       ] : [];
     }

@@ -16,7 +16,7 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // The spare columns stay zero and are skipped, so a future sense can be
 // added without changing the save format.
 constexpr int kInputs = 40;
-constexpr int kUsedInputs = 31;
+constexpr int kUsedInputs = 33;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -42,6 +42,8 @@ constexpr int kHearLeft = 27;                 // calls heard by the left ear
 constexpr int kHearRight = 28;                // calls heard by the right ear
 constexpr int kKin = 29;                      // how related the nearest creature is (0..1)
 constexpr int kKinCall = 30;                  // loudest call heard from a relative
+constexpr int kMateNear = 31;                 // closeness of the nearest creature ready and willing to breed
+constexpr int kMateCondition = 32;            // how well fed that creature is
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.
@@ -73,6 +75,10 @@ struct Genome {
     std::array<float, 3> kin_tag{};
 
     static Genome random(Rng& rng, int hidden = 8);
+    // A child of two parents: each hidden neuron (with all its links), each
+    // output's direct links, and each body gene comes whole from one parent
+    // or the other. The family scent is the average of both. Not mutated.
+    static Genome cross(const Genome& a, const Genome& b, Rng& rng);
     Genome mutated(Rng& rng, const Config& cfg) const;
     // Mean absolute difference over active weights and body genes.
     float distance(const Genome& other) const;
