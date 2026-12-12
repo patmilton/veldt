@@ -19,7 +19,8 @@ namespace veldt {
 namespace {
 
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
-constexpr uint32_t kVersion = 2;
+// v3 has the same layout as v2; loading a v2 file applies the v3 balance.
+constexpr uint32_t kVersion = 3;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
@@ -70,6 +71,18 @@ void set_error(std::string* error, const std::string& msg) {
 uint32_t layout_v2() {
     return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample));
 }
+// v2 -> v3: slower, better-fed breeding. Only values still at the old
+// defaults are changed, so a world someone tuned by hand keeps its numbers.
+void apply_v3_balance(Config& c) {
+    auto upd = [](float& v, float old_default, float new_default) {
+        if (v == old_default) v = new_default;
+    };
+    upd(c.repro_energy_fraction, 0.5f, 0.85f);
+    upd(c.child_energy_share, 0.4f, 0.6f);
+    upd(c.repro_cooldown_s, 10.0f, 40.0f);
+    upd(c.maturity_days, 0.25f, 0.5f);
+}
+
 uint32_t layout_v1() { return static_cast<uint32_t>(sizeof(v1::Creature)); }
 
 // ---- v1 -> v2 conversion -----------------------------------------------------
@@ -240,7 +253,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     f.read(magic, sizeof magic);
     if (!f || std::memcmp(magic, kMagic, sizeof kMagic) != 0) { set_error(error, path + " is not a Veldt snapshot"); return std::nullopt; }
     uint32_t version = 0, layout = 0;
-    if (!r.value(version) || (version != 1 && version != 2)) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
+    if (!r.value(version) || version < 1 || version > kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
     if (!r.value(layout) || layout != (version == 1 ? layout_v1() : layout_v2())) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
@@ -249,7 +262,9 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     if (version == 1) {
         v1::Config old_cfg;
         if (!r.value(old_cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
-        World w(convert(old_cfg), NoInit{});
+        Config new_cfg = convert(old_cfg);
+        apply_v3_balance(new_cfg);
+        World w(new_cfg, NoInit{});
         uint64_t rng_state = 0, rng_inc = 0;
         std::vector<v1::Creature> cs;
         std::vector<v1::Food> fs;
@@ -273,6 +288,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
 
     Config cfg;
     if (!r.value(cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+    if (version == 2) apply_v3_balance(cfg);
     World w(cfg, NoInit{});
     uint64_t rng_state = 0, rng_inc = 0;
     const bool ok = r.value(rng_state) && r.value(rng_inc) && r.value(w.tick_) && r.value(w.next_id_) &&

@@ -141,7 +141,11 @@ void World::step() {
         }
     }
     std::erase_if(creatures_, [](const Creature& c) { return !c.alive; });
-    for (const auto& w : wolves_) if (!w.alive) consider_wolf_hall_of_fame(w);
+    for (const auto& w : wolves_) {
+        if (w.alive) continue;
+        consider_wolf_hall_of_fame(w);
+        drop_carcass(w.pos);
+    }
     std::erase_if(wolves_, [](const Wolf& w) { return !w.alive; });
 
     // 6. Newborns join at the end, keeping iteration order stable.
@@ -452,7 +456,10 @@ void World::act_wolf(Wolf& w, float dt) {
     // Reproduce when well fed: asexual, with the gentler wolf mutation.
     const float day_s = cfg_.seconds_per_day;
     if (w.energy >= cfg_.wolf_repro_energy && w.age_s >= cfg_.wolf_maturity_days * day_s && w.repro_cooldown_s <= 0.0f &&
-        static_cast<int>(wolves_.size() + wolf_births_.size()) < cfg_.max_wolves) {
+        static_cast<int>(wolves_.size() + wolf_births_.size()) < cfg_.max_wolves &&
+        // Guardrail: at most one wolf per 12 creatures, so a wolf boom cannot
+        // wipe out prey that now breed slowly.
+        (wolves_.size() + wolf_births_.size() + 1) * 12 <= creatures_.size()) {
         w.energy -= cfg_.wolf_child_energy;
         w.repro_cooldown_s = cfg_.wolf_repro_cooldown_days * day_s;
         ++w.children;
@@ -527,6 +534,22 @@ void World::reseed_wolves(float dt) {
     const Vec2 centre{s * 0.5f, s * 0.5f};
     const Vec2 d = centre - p;
     add_wolf(g, p, std::atan2(d.y, d.x), gen);
+}
+
+// A dead wolf leaves meat: a pile of food pellets that rots in about half a
+// day. Whoever killed it is standing right there, so fighting back pays the
+// fighters, not just the group.
+void World::drop_carcass(Vec2 at) {
+    constexpr int kMeatPellets = 20;
+    const float food_life = cfg_.food_lifetime_days * cfg_.seconds_per_day;
+    const float rot_after = 0.5f * cfg_.seconds_per_day;
+    for (int i = 0; i < kMeatPellets; ++i) {
+        const float a = rng_.range(-kPi, kPi), r = 2.0f * std::sqrt(rng_.uniform());
+        Food f;
+        f.pos = clamp_to_world(at + Vec2::from_angle(a) * r, 0.2f, nullptr);
+        f.age_s = std::max(0.0f, food_life - rot_after);
+        food_.push_back(f);
+    }
 }
 
 void World::try_reproduce(Creature& c) {

@@ -103,6 +103,7 @@ TEST(world_not_biting_eats_nothing) {
 
 TEST(world_reproduction_makes_mutated_child) {
     Config cfg = empty_config();
+    cfg.repro_energy_fraction = 0.3f;  // still fed enough after waiting to mature
     World w(cfg);
     w.add_creature(scripted(0.0f, 0, 1, 1), {80, 80}, 0.0f, 1.0f);
     // Too young to breed at first.

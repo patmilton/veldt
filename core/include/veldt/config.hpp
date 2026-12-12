@@ -53,7 +53,7 @@ struct Config {
     float bite_cost = 0.1f;           // energy/s while biting
     float rest_factor = 0.5f;         // metabolism multiplier while resting
     float lifespan_days = 5.0f;
-    float maturity_days = 0.25f;
+    float maturity_days = 0.5f;
     float fov = 2.4f;                 // radians, split into kSectors vision sectors
     float scent_range = 20.0f;
 
@@ -97,10 +97,14 @@ struct Config {
     int   wolf_hall_of_fame_size = 16;
 
     // --- Reproduction -----------------------------------------------------
-    float repro_energy_fraction = 0.5f;  // need this share of capacity to breed
-    float child_energy_share = 0.4f;     // share of parent's energy given away
+    // Fewer, better-fed children: a parent must be well fed, gives most of
+    // its energy away, and waits between litters. This makes each life last
+    // longer (about 2 minutes on average instead of 40 s), so dangers met
+    // during a life, like wolves, matter to who gets to breed.
+    float repro_energy_fraction = 0.85f; // need this share of capacity to breed
+    float child_energy_share = 0.6f;     // share of parent's energy given away
     float repro_efficiency = 0.85f;      // share of that which reaches the child
-    float repro_cooldown_s = 10.0f;
+    float repro_cooldown_s = 40.0f;
 
     // --- Mutation ---------------------------------------------------------
     float mut_weight_prob = 0.05f;    // chance each weight is nudged

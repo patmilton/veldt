@@ -150,6 +150,7 @@ private:
     void think(Creature& c);
     void act(Creature& c, float dt);
     void try_reproduce(Creature& c);
+    void drop_carcass(Vec2 at);
     void resolve_collisions();
     void metabolize(Creature& c, float dt);
     void consider_hall_of_fame(const Creature& c);

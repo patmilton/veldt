@@ -126,6 +126,7 @@ TEST(wolves_never_exceed_cap) {
     cfg.wolf_child_energy = 1.0f;
     World w(cfg);
     w.add_wolf(scripted_wolf(false), {80, 80}, 0.0f);
+    for (int i = 0; i < 60; ++i) w.add_creature(still_creature(false), {10.0f + 2.0f * static_cast<float>(i), 150}, 0.0f, 1.0f);  // prey to allow breeding
     w.run_ticks(100);
     CHECK(static_cast<int>(w.wolves().size()) <= cfg.max_wolves);
     CHECK(w.wolves().size() >= 2);
@@ -244,4 +245,34 @@ TEST(creatures_sense_wolves_behind_them) {
     w.add_wolf(scripted_wolf(false), {74, 79}, 0.0f);     // behind it
     w.run_ticks(30);
     CHECK(w.creatures()[0].pos.x > 81.0f);
+}
+
+TEST(dead_wolf_leaves_meat) {
+    World w(arena());
+    w.add_wolf(scripted_wolf(false), {80, 80}, 0.0f);
+    const float d = arena().wolf_radius + 1.0f;
+    w.add_creature(still_creature(true), {80 + d, 80}, 3.14159f, 1.0f);
+    w.add_creature(still_creature(true), {80 - d, 80}, 0.0f, 1.0f);
+    w.add_creature(still_creature(true), {80, 80 + d}, -1.5708f, 1.0f);
+    w.add_creature(still_creature(true), {80, 80 - d}, 1.5708f, 1.0f);
+    CHECK(w.food().empty());
+    for (int t = 0; t < 30 * 10 && !w.wolves().empty(); ++t) w.step();
+    CHECK(w.wolves().empty());
+    CHECK(w.food().size() >= 10);  // some may already be eaten by the biters
+    // The meat rots: it is gone a day later.
+    w.run_ticks(static_cast<uint64_t>(arena().ticks_per_day()));
+    CHECK(w.food().empty());
+}
+
+TEST(wolves_do_not_outbreed_their_prey) {
+    Config cfg = arena();
+    cfg.wolf_maturity_days = 0.0f;
+    cfg.wolf_repro_cooldown_days = 0.0f;
+    cfg.wolf_repro_energy = 10.0f;
+    cfg.wolf_child_energy = 1.0f;
+    World w(cfg);
+    w.add_wolf(scripted_wolf(false), {80, 80}, 0.0f);
+    for (int i = 0; i < 30; ++i) w.add_creature(still_creature(false), {10.0f + 2.0f * static_cast<float>(i), 150}, 0.0f, 1.0f);
+    w.run_ticks(100);
+    CHECK(w.wolves().size() == 2);  // 30 creatures support 2 wolves
 }
