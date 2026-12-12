@@ -79,6 +79,8 @@ Patrick preferred watching the world in real time over picking moments from a re
 
 ## Phase 2 — Shelter, fire, tools and learning
 
+- **Soil and wind grid (done, v11):** a 32 x 32 grid of soil moisture (wet by ponds, dry on hills, in summers and droughts) and fertility (spent by plants, returned by dung and rot). Plants grow best on wet, fertile ground. Wind wanders, carries scent downwind and chills hilltops.
+- **Plant evolution, first step (done, v11):** an uneaten nut on good ground can sprout into a new nut tree with its seed genes slightly mutated (food value, shell hardness, growth, hardiness). Next: fruit seeds, trees that age and die in drought, seeds carried and dropped by creatures, and less food overall so plants are worth tending.
 - Wind attenuation by piled objects and terrain. Trapped body heat. Shelter becomes a warm, calm spot, with no build rule.
 - Heat and fire: ignition, spread, radiant warmth, cooking meat, wolves avoid heat.
 - **Lifetime plasticity** as reward-modulated Hebbian learning with eligibility traces, driven by drops in homeostatic need. (Done, save format v9: learners try small random variations on their actions; food, water and children reward them, getting hurt punishes them; a plasticity gene sets how much. Learned changes are not inherited.)

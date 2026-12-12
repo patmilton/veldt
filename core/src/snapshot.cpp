@@ -20,6 +20,7 @@
 #include "snapshot_v7.hpp"
 #include "snapshot_v8.hpp"
 #include "snapshot_v9.hpp"
+#include "snapshot_v10.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -31,8 +32,8 @@ constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
 // v4 adds calls and family scent (see the converter below).
 // v5 adds mate choice and wolf scent (see its converter).
 // v6 adds seasons, v7 grazers, v8 water, body state, objects and species,
-// v9 lifetime learning, v10 trees and nuts.
-constexpr uint32_t kVersion = 10;
+// v9 lifetime learning, v10 trees and nuts, v11 soil and wind.
+constexpr uint32_t kVersion = 11;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
@@ -85,10 +86,15 @@ void set_error(std::string* error, const std::string& msg) {
 
 // Layout fingerprint: guards against loading a file written by a build whose
 // structs differ without a version bump.
-uint32_t layout_v10() {
+uint32_t layout_v11() {
     return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample) +
                                  sizeof(Grazer) * 5u + sizeof(Object) * 11u + sizeof(Species) * 13u + sizeof(Food) * 17u +
                                  sizeof(Tree) * 19u);
+}
+uint32_t layout_v10() {
+    return static_cast<uint32_t>(sizeof(v10::Config) * 31u + sizeof(v10::Creature) * 7u + sizeof(v10::Wolf) * 3u +
+                                 sizeof(v10::StatsSample) + sizeof(v10::Grazer) * 5u + sizeof(v10::Object) * 11u +
+                                 sizeof(v10::Species) * 13u + sizeof(v10::Food) * 17u + sizeof(v10::Tree) * 19u);
 }
 uint32_t layout_v9() {
     return static_cast<uint32_t>(sizeof(v9::Config) * 31u + sizeof(v9::Creature) * 7u + sizeof(v9::Wolf) * 3u +
@@ -1163,6 +1169,19 @@ Object convert(const v9::Object& o) {
     return n;
 }
 
+// ---- v10 -> v11: soil and wind. Only new fields at the end of Config and
+// StatsSample.
+Config convert(const v10::Config& o) {
+    Config c;
+    prefix_copy(c, o, offsetof(Config, soil));
+    return c;
+}
+StatsSample convert(const v10::StatsSample& o) {
+    StatsSample s;
+    prefix_copy(s, o, offsetof(StatsSample, mean_moisture));
+    return s;
+}
+
 Food convert(const v7::Food& o) {
     Food f;
     f.pos = o.pos;
@@ -1185,7 +1204,7 @@ bool World::save(const std::string& path, std::string* error) const {
     Writer w(f);
     f.write(kMagic, sizeof kMagic);
     w.value(kVersion);
-    w.value(layout_v10());
+    w.value(layout_v11());
     w.value(cfg_);
     w.value(rng_.state());
     w.value(rng_.increment());
@@ -1235,6 +1254,13 @@ bool World::save(const std::string& path, std::string* error) const {
     w.value(win_nuts_cracked_);
     w.value(win_nuts_smashed_);
     w.value(win_fruit_knocked_);
+    w.value(soil_n_);
+    w.vec(moisture_);
+    w.vec(fertility_);
+    w.value(soil_timer_);
+    w.value(wind_angle_);
+    w.value(wind_strength_);
+    w.value(win_sprouted_);
     if (!f) { set_error(error, "write failed for " + path); return false; }
     return true;
 }
@@ -1248,7 +1274,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     if (!f || std::memcmp(magic, kMagic, sizeof kMagic) != 0) { set_error(error, path + " is not a Veldt snapshot"); return std::nullopt; }
     uint32_t version = 0, layout = 0;
     if (!r.value(version) || version < 1 || version > kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
-    if (!r.value(layout) || layout != (version == 1 ? layout_v1() : version <= 3 ? layout_v2() : version == 4 ? layout_v4() : version == 5 ? layout_v5() : version == 6 ? layout_v6() : version == 7 ? layout_v7() : version == 8 ? layout_v8() : version == 9 ? layout_v9() : layout_v10())) {
+    if (!r.value(layout) || layout != (version == 1 ? layout_v1() : version <= 3 ? layout_v2() : version == 4 ? layout_v4() : version == 5 ? layout_v5() : version == 6 ? layout_v6() : version == 7 ? layout_v7() : version == 8 ? layout_v8() : version == 9 ? layout_v9() : version == 10 ? layout_v10() : layout_v11())) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
     }
@@ -1339,6 +1365,9 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     static_assert(sizeof(v8::Object) == sizeof(v9::Object) && sizeof(v9::Creature) == sizeof(Creature) &&
                   sizeof(v9::Species) == sizeof(Species));
     const bool no_trees = version < 10;
+    std::vector<v10::StatsSample> stats10;
+    static_assert(sizeof(v10::Object) == sizeof(Object) && sizeof(v10::Tree) == sizeof(Tree) &&
+                  sizeof(v10::Creature) == sizeof(Creature));
     const bool old = version < 8, v8file = version == 8;
     if (version == 5) {
         v5::Config old_cfg;
@@ -1360,6 +1389,10 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
         v9::Config old_cfg;
         if (!r.value(old_cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
         cfg = convert(old_cfg);
+    } else if (version == 10) {
+        v10::Config old_cfg;
+        if (!r.value(old_cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+        cfg = convert(old_cfg);
     } else if (!r.value(cfg)) {
         set_error(error, "truncated snapshot");
         return std::nullopt;
@@ -1376,7 +1409,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
          (old ? r.vec(old_creatures) : v8file ? r.vec(creatures8) : r.vec(w.creatures_)) &&
          (old ? r.vec(old_food) : r.vec(w.food_)) && r.vec(w.patches_) &&
          (old ? r.vec(old_hof) : v8file ? r.vec(hof8) : r.vec(w.hall_of_fame_)) &&
-         (version == 5 ? r.vec(stats5) : version == 6 ? r.vec(stats6) : version == 7 ? r.vec(stats7) : v8file ? r.vec(stats8) : version == 9 ? r.vec(stats9) : r.vec(w.stats_)) &&
+         (version == 5 ? r.vec(stats5) : version == 6 ? r.vec(stats6) : version == 7 ? r.vec(stats7) : v8file ? r.vec(stats8) : version == 9 ? r.vec(stats9) : version == 10 ? r.vec(stats10) : r.vec(w.stats_)) &&
          r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_);
     if (ok && version >= 7)
         ok = r.value(w.grazer_reseed_timer_) && r.value(w.win_grazers_caught_) && r.value(w.win_grazers_hunted_) &&
@@ -1388,6 +1421,12 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
              r.value(w.win_throws_) && r.value(w.win_stone_hits_) && r.value(w.win_meat_eaten_);
     if (ok && version >= 10)
         ok = r.vec(w.trees_) && r.value(w.win_nuts_cracked_) && r.value(w.win_nuts_smashed_) && r.value(w.win_fruit_knocked_);
+    if (ok && version >= 11) {
+        ok = r.value(w.soil_n_) && r.vec(w.moisture_) && r.vec(w.fertility_) && r.value(w.soil_timer_) &&
+             r.value(w.wind_angle_) && r.value(w.wind_strength_) && r.value(w.win_sprouted_);
+        const size_t cells = static_cast<size_t>(std::max(0, w.soil_n_) * std::max(0, w.soil_n_));
+        if (ok && (w.moisture_.size() != cells || w.fertility_.size() != cells)) ok = false;
+    }
     if (!ok) { set_error(error, "truncated or corrupt snapshot"); return std::nullopt; }
     for (const auto& x : stats5) w.stats_.push_back(convert(x));
     for (const auto& x : stats6) w.stats_.push_back(convert(x));
@@ -1398,12 +1437,14 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     for (const auto& x : species8) w.species_.push_back(convert(x));
     for (const auto& x : stats9) w.stats_.push_back(convert(x));
     for (const auto& x : objects9) w.objects_.push_back(convert(x));
+    for (const auto& x : stats10) w.stats_.push_back(convert(x));
     for (const auto& x : old_creatures) w.creatures_.push_back(convert(x));
     for (const auto& x : old_food) w.food_.push_back(convert(x));
     for (const auto& e : old_hof) w.hall_of_fame_.push_back({e.score, e.generation, convert(e.genome)});
     w.rng_.restore(rng_state, rng_inc);
     if (old) w.add_new_features();
     else if (no_trees) w.place_trees();
+    if (version < 11 && w.moisture_.empty()) w.init_soil();
     return w;
 }
 

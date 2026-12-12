@@ -88,7 +88,22 @@ inline std::string frame(const World& w) {
         s << static_cast<int>(t.kind) << ',' << q(t.pos.x, 10) << ',' << q(t.pos.y, 10) << ',' << q(t.radius, 10) << ','
           << static_cast<int>(t.hanging);
     }
-    s << "],\"wp\":[";  // ponds: x10, y10, r10
+    s << "]";
+    if (w.soil_cells() > 0) {
+        // Soil, one digit per cell (0 dry/poor .. 9 wet/rich), rows from the top.
+        auto digits = [&](const std::vector<float>& g) {
+            std::string d(g.size(), '0');
+            for (size_t i = 0; i < g.size(); ++i) d[i] = static_cast<char>('0' + std::clamp(static_cast<int>(g[i] * 10.0f), 0, 9));
+            return d;
+        };
+        s << ",\"sn\":" << w.soil_cells() << ",\"sm\":\"" << digits(w.moisture_grid()) << "\",\"sf\":\""
+          << digits(w.fertility_grid()) << '"';
+    }
+    {
+        const Vec2 wd = w.wind();
+        s << ",\"wd\":[" << q(wd.x, 100) << ',' << q(wd.y, 100) << ']';
+    }
+    s << ",\"wp\":[";  // ponds: x10, y10, r10
     first = true;
     for (const auto& p : w.ponds()) {
         if (!first) s << ',';
@@ -185,6 +200,12 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("nuts_cracked", [](const StatsSample& x) { return x.nuts_cracked; });
     series("nuts_smashed", [](const StatsSample& x) { return x.nuts_smashed; });
     series("fruit_knocked", [](const StatsSample& x) { return x.fruit_knocked; });
+    series("moisture", [](const StatsSample& x) { return std::round(x.mean_moisture * 100) / 100; });
+    series("fertility", [](const StatsSample& x) { return std::round(x.mean_fertility * 100) / 100; });
+    series("trees", [](const StatsSample& x) { return x.trees; });
+    series("sprouted", [](const StatsSample& x) { return x.sprouted; });
+    series("wind", [](const StatsSample& x) { return std::round(x.wind * 100) / 100; });
+    series("nut_hardness", [](const StatsSample& x) { return std::round(x.mean_nut_hardness * 1000) / 1000; });
     series("plasticity", [](const StatsSample& x) { return std::round(x.mean_plasticity * 1000) / 1000; });
     series("learned", [](const StatsSample& x) { return std::round(x.mean_learned * 100) / 100; });
     for (int k = 0; k < 4; ++k)

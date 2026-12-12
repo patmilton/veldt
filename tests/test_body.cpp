@@ -338,3 +338,52 @@ TEST(creatures_can_tell_a_stone_from_a_nut) {
     const auto b2 = w.inspect_brain(id);
     CHECK(b2->inputs[in::kFruitTree] > 0.0f && b2->inputs[in::kNutTree] == 0.0f);
 }
+
+TEST(soil_is_wetter_by_water_and_nuts_can_sprout) {
+    Config cfg;
+    cfg.seed = 12;
+    cfg.terrain = false;
+    World w(cfg);
+    CHECK(w.soil_cells() > 0 && !w.ponds().empty());
+    const Pond& p = w.ponds()[0];
+    const Vec2 shore = p.center + Vec2{p.radius + 1.0f, 0.0f};
+    // Find the spot on the map farthest from any pond.
+    Vec2 far;
+    float best = 0.0f;
+    for (float y = 5; y < cfg.world_size; y += 5)
+        for (float x = 5; x < cfg.world_size; x += 5) {
+            float d = 1e9f;
+            for (const auto& q : w.ponds()) d = std::min(d, (q.center - Vec2{x, y}).len() - q.radius);
+            if (d > best) { best = d; far = {x, y}; }
+        }
+    CHECK(w.moisture(shore) > w.moisture(far) + 0.2f);
+
+    // An uneaten nut on good ground grows into a nut tree like its parent.
+    Config c2 = body_arena();
+    c2.nut_life_days = 0.01f;
+    c2.sprout_chance = 1.0f;
+    World w2(c2);
+    w2.add_object(obj::kNut, {80, 80});
+    w2.run_ticks(60);
+    CHECK(w2.trees().size() == 1);
+    CHECK(w2.trees()[0].kind == tree::kNutTree);
+    CHECK(std::fabs(w2.trees()[0].plant[plant::kHardness] - c2.nut_hardness) < 0.2f);
+}
+
+TEST(wind_carries_scent_downwind) {
+    // Far from food, upwind sees nothing; downwind smells it.
+    Config cfg = body_arena();
+    World w(cfg);
+    for (int i = 0; i < 400 && w.wind().len() < 0.2f; ++i) w.run_ticks(30);
+    const Vec2 wd = w.wind();
+    CHECK(wd.len() >= 0.2f);
+    const Vec2 dir = wd * (1.0f / wd.len());
+    w.add_food({80, 80}, 0);
+    const float r = cfg.scent_range - 0.5f;
+    const uint64_t down = w.add_creature(doing(0, false, false), Vec2{80, 80} + dir * r, 0.0f, 0.5f);
+    const uint64_t up = w.add_creature(doing(0, false, false), Vec2{80, 80} - dir * r, 0.0f, 0.5f);
+    const auto bd = w.inspect_brain(down), bu = w.inspect_brain(up);
+    const float sd = bd->inputs[in::kScentLeft] + bd->inputs[in::kScentRight];
+    const float su = bu->inputs[in::kScentLeft] + bu->inputs[in::kScentRight];
+    CHECK(sd > su);
+}

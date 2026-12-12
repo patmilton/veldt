@@ -63,7 +63,9 @@ const VV = (() => {
       const phase = ((days / meta.year_days) % 1 + 1) % 1;
       season = { warmth: raw.s[0] / 100, event: raw.s[1], year: raw.s[2], rate: raw.s[3] / 10, phase };
     }
-    return { t: raw.t, creatures, wolves, grazers, food, meat, objects, trees, ponds, light, species, patches, season };
+    const soil = raw.sn ? { n: raw.sn, m: raw.sm, f: raw.sf } : null;
+    const wind = raw.wd ? [raw.wd[0] / 100, raw.wd[1] / 100] : null;
+    return { t: raw.t, soil, wind, creatures, wolves, grazers, food, meat, objects, trees, ponds, light, species, patches, season };
   }
 
   // Blend two decoded frames for smooth motion. Creatures present in both
@@ -116,6 +118,26 @@ const VV = (() => {
     }
     ctx.putImageData(img, 0, 0);
     meta._relief = cv;
+    return cv;
+  }
+
+  // Soil: green where the ground is wet and rich, tan where it is dry.
+  let soilCache = { key: null, cv: null };
+  function soilImage(soil) {
+    const key = soil.m + soil.f;
+    if (soilCache.key === key) return soilCache.cv;
+    const n = soil.n, cv = soilCache.cv || document.createElement('canvas');
+    cv.width = cv.height = n;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(n, n);
+    for (let i = 0; i < n * n; i++) {
+      const m = (soil.m.charCodeAt(i) - 48 + 0.5) / 10, f = (soil.f.charCodeAt(i) - 48 + 0.5) / 10;
+      const lush = Math.max(0, Math.min(1, 4 * Math.min(m, 0.6) * Math.min(f, 0.6)));
+      const k = i * 4;
+      if (m < 0.3) { img.data[k] = 170; img.data[k + 1] = 135; img.data[k + 2] = 70; img.data[k + 3] = Math.round(255 * (0.3 - m) * 1.2); }
+      else { img.data[k] = 70; img.data[k + 1] = 150; img.data[k + 2] = 70; img.data[k + 3] = Math.round(255 * 0.22 * lush); }
+    }
+    ctx.putImageData(img, 0, 0);
+    soilCache = { key, cv };
     return cv;
   }
 
@@ -224,6 +246,10 @@ const VV = (() => {
     const X = v => ox + v * S, Y = v => oy + v * S;
 
     ctx.fillStyle = css('--ground'); ctx.fillRect(0, 0, cv.width, cv.height);
+    if (fr.soil && opts.soil !== false) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(soilImage(fr.soil), X(0), Y(0), meta.world_size * S, meta.world_size * S);
+    }
     if (meta.terrain) {
       const relief = reliefImage(meta);
       ctx.imageSmoothingEnabled = true;
@@ -306,6 +332,23 @@ const VV = (() => {
     // Night: the map darkens.
     if (fr.light != null && fr.light < 1) {
       ctx.fillStyle = `rgba(12, 18, 48, ${0.5 * (1 - fr.light)})`; ctx.fillRect(0, 0, cv.width, cv.height);
+    }
+    // Wind: an arrow in the top right corner, longer when stronger.
+    if (fr.wind) {
+      const [wx, wy] = fr.wind, len = Math.hypot(wx, wy);
+      const u = cv.width / 480, R = 22 * u, cx = cv.width - R - 10 * u, cy = R + 10 * u;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0, 0, 0, 0.35)'; ctx.fill();
+      if (len > 0.02) {
+        const ux = wx / len, uy = wy / len, L = (6 + 14 * Math.min(1, len)) * u;
+        ctx.beginPath(); ctx.moveTo(cx - ux * L, cy - uy * L); ctx.lineTo(cx + ux * L, cy + uy * L);
+        ctx.strokeStyle = 'rgba(235, 240, 255, 0.9)'; ctx.lineWidth = 2.5 * u; ctx.lineCap = 'round'; ctx.stroke();
+        const h = 7 * u, w = 5 * u;
+        ctx.beginPath(); ctx.moveTo(cx + ux * L, cy + uy * L);
+        ctx.lineTo(cx + ux * (L - h) - uy * w, cy + uy * (L - h) + ux * w); ctx.lineTo(cx + ux * (L - h) + uy * w, cy + uy * (L - h) - ux * w);
+        ctx.closePath(); ctx.fillStyle = 'rgba(235, 240, 255, 0.9)'; ctx.fill();
+      }
+      ctx.font = `600 ${Math.round(9 * u)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(235, 240, 255, 0.85)';
+      ctx.fillText('wind', cx, cy + R - 4 * u);
     }
     // Creatures that are hurt get a small red health bar.
     for (const c of fr.creatures) {
@@ -617,11 +660,22 @@ const VV = (() => {
         ] : []),
       ] : [];
     }
+    if (ids.land) {
+      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
+      defs[ids.land] = s => s.moisture ? [
+        { name: 'soil moisture %', values: s.moisture.map(v => v * 100), color: '#3d6b8f', fmt: Math.round },
+        { name: 'soil fertility %', values: s.fertility.map(v => v * 100), color: '#4f9a7d', fmt: Math.round },
+        { name: 'trees', values: s.trees, color: '#2f6b2f', fmt: Math.round },
+        { name: 'trees sprouted / d', values: perDay(s.sprouted), color: '#9ac46a', fmt: Math.round },
+        { name: 'nut shell hardness ×100', values: s.nut_hardness.map(v => v * 100), color: '#7a5a2e', fmt: Math.round },
+        { name: 'wind %', values: smooth(s.wind.map(v => v * 100)), color: '#8a8fa8', fmt: Math.round },
+      ] : [];
+    }
     if (ids.families) {
       defs[ids.families] = s => (opts.families || []).map((name, k) => s['family' + (k + 1)] ?
         { name, values: s['family' + (k + 1)], color: FAMILY_COLORS[k], fmt: Math.round } : null).filter(Boolean);
     }
-    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families]);
+    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families, ids.land]);
     const hover = {}, hidden = {}, legKey = {};
 
     const syncLegend = (id, all) => {
@@ -697,6 +751,7 @@ const VV = (() => {
     k('k-hill', c => { for (const [r, a] of [[22, 0.12], [15, 0.2], [8, 0.3]]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.fillStyle = `rgba(255,255,245,${a})`; c.fill(); c.strokeStyle = 'rgba(255,255,245,0.35)'; c.lineWidth = 1; c.stroke(); } });
     k('k-pond', c => { c.beginPath(); c.arc(26, 26, 20, 0, Math.PI * 2); c.fillStyle = 'hsl(200, 50%, 40%)'; c.fill(); });
     k('k-objects', c => { drawObject(c, 14, 16, 0, 5); drawObject(c, 30, 34, 1, 5, 0.4); drawObject(c, 40, 14, 2, 5); drawObject(c, 14, 38, 3, 5); });
+    k('k-soil', c => { c.fillStyle = 'rgba(70,150,70,0.35)'; c.fillRect(0, 0, 26, 52); c.fillStyle = 'rgba(170,135,70,0.35)'; c.fillRect(26, 0, 26, 52); });
     k('k-trees', c => { drawTree(c, 17, 18, 13, 0, 4, 5); drawTree(c, 36, 36, 12, 1, 0, 5); });
     k('k-meat', c => { c.fillStyle = 'hsl(355, 60%, 42%)'; for (const [x, y] of [[16, 20], [28, 16], [24, 32], [36, 30]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
     k('k-night', c => { drawBody(c, 26, 26, 0, 10, 150, { energy: 0.8 }); c.fillStyle = 'rgba(12, 18, 48, 0.45)'; c.fillRect(0, 0, 52, 52); });

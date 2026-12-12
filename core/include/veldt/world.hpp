@@ -209,6 +209,13 @@ struct StatsSample {
     int nuts_cracked = 0;          // with a held stone
     int nuts_smashed = 0;          // by a thrown stone
     int fruit_knocked = 0;         // knocked down with a branch
+    // Save format v11.
+    float mean_moisture = 0.0f;
+    float mean_fertility = 0.0f;
+    int trees = 0;
+    int sprouted = 0;
+    float wind = 0.0f;
+    float mean_nut_hardness = 0.0f;  // of nut trees
 };
 
 struct BrainSnapshot {
@@ -259,6 +266,13 @@ public:
     const std::vector<Pond>& ponds() const { return ponds_; }
     const std::vector<Object>& objects() const { return objects_; }
     const std::vector<Tree>& trees() const { return trees_; }
+    // Soil: 0..1, bilinear between grid points. Without soil both are 0.5.
+    float moisture(Vec2 p) const;
+    float fertility(Vec2 p) const;
+    int soil_cells() const { return soil_n_; }
+    const std::vector<float>& moisture_grid() const { return moisture_; }
+    const std::vector<float>& fertility_grid() const { return fertility_; }
+    Vec2 wind() const;  // direction the wind blows toward, length 0..1
     // For tests and tools: plant a tree (it starts full of fruit or nuts).
     void add_tree(Vec2 pos, uint8_t kind);
     const std::vector<Species>& species() const { return species_; }
@@ -350,6 +364,11 @@ private:
     void build_terrain();
     void scatter_objects();
     void place_trees();
+    void init_soil();
+    void update_soil(float dt);
+    void enrich(Vec2 p, float amount);  // adds fertility to the cell at p
+    float lushness(Vec2 p) const;       // how well a plant grows here, 0..1
+    float exposure(Vec2 p) const;       // how windy it is here, 0..1
     void update_trees(float dt);
     // A stone that cracks a nut: the kernel falls out as food.
     void smash_nut(Object& nut);
@@ -400,6 +419,11 @@ private:
     int height_n_ = 0;
     std::vector<Object> objects_;
     std::vector<Tree> trees_;
+    std::vector<float> moisture_, fertility_;
+    int soil_n_ = 0;
+    float soil_timer_ = 0.0f;
+    float wind_angle_ = 0.0f, wind_strength_ = 0.3f;
+    int win_sprouted_ = 0;
     std::vector<Species> species_;
     uint32_t next_species_ = 1;
     float features_from_day_ = 0.0f;

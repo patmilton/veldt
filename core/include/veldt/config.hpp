@@ -278,6 +278,32 @@ struct Config {
     float soft_shell = 0.35f;         // shells below this crack with a plain bite
     float nut_life_days = 6.0f;
 
+    // --- Soil and wind (save format v11) ------------------------------------
+    // A coarse grid of soil moisture and fertility. Ground near water is
+    // wet, hilltops and summers dry it, droughts more so. Fertility is spent
+    // by plants growing and returned by dung (where creatures eat) and by
+    // food rotting. Plants grow best on wet, fertile ground. A nut that lies
+    // uneaten long enough may sprout into a new nut tree with its seed genes,
+    // slightly changed: plants evolve too. Wind blows scent downwind and
+    // chills exposed ground (hilltops most).
+    bool  soil = true;
+    int   soil_cells = 32;            // per side
+    float soil_update_s = 1.0f;
+    float moisture_rate = 0.02f;      // how fast moisture follows the weather, per second
+    float pond_wetting = 12.0f;       // how far from a pond the ground stays wet
+    float fertility_base = 0.5f;
+    float fertility_return = 0.003f;  // drift back toward the base, per second
+    float growth_drain = 0.004f;      // fertility a new pellet takes from its cell
+    float dung_fertility = 0.003f;    // fertility a meal returns where it is eaten
+    float rot_fertility = 0.006f;     // fertility a rotting pellet returns
+    int   soil_tries = 3;             // places a plant tries before it gives up
+    float sprout_chance = 0.5f;       // for an uneaten nut on ideal ground
+    int   max_trees = 40;
+    float plant_mutation = 0.05f;
+    bool  wind = true;
+    float wind_chill = 0.25f;         // body cooling at full wind on a hilltop
+    float wind_scent = 4.0f;          // how far scent is carried downwind at full wind
+
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
 };

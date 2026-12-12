@@ -24,6 +24,7 @@ add_library(veldt_core
   core/src/body.cpp
   core/src/terrain.cpp
   core/src/family.cpp
+  core/src/soil.cpp
 )
 target_include_directories(veldt_core PUBLIC core/include)
 target_compile_options(veldt_core PRIVATE ${VELDT_WARNINGS})

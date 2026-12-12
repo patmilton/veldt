@@ -39,6 +39,7 @@ float World::ambient_temp(Vec2 at) const {
     if (year_event_ == 2 && warmth() < 0.0f) t -= 0.3f;
     if (in_water(at)) t -= 0.2f;
     t -= cfg_.altitude_cold * altitude(at);
+    if (cfg_.wind) t -= cfg_.wind_chill * wind_strength_ * exposure(at);
     return std::clamp(t, -1.2f, 1.2f);
 }
 
@@ -190,6 +191,7 @@ void World::add_new_features() {
     if (ponds_.empty()) place_ponds();
     if (objects_.empty()) scatter_objects();
     if (trees_.empty()) place_trees();
+    if (moisture_.empty()) init_soil();
     for (auto& c : creatures_) {
         c.hydration = 1.0f;
         c.body_temp = 0.0f;
@@ -237,7 +239,26 @@ void World::update_objects(float dt) {
     for (auto& o : objects_) {
         o.age_s += dt;
         if (o.kind == obj::kFruit && o.age_s > fruit_life && o.held_by == 0) o.alive = false;
-        if (o.kind == obj::kNut && o.age_s > cfg_.nut_life_days * cfg_.seconds_per_day && o.held_by == 0) o.alive = false;
+        if (o.kind == obj::kNut && o.age_s > cfg_.nut_life_days * cfg_.seconds_per_day && o.held_by == 0) {
+            o.alive = false;
+            // An uneaten nut on good ground may grow into a tree like its
+            // parent, give or take a little.
+            bool room = static_cast<int>(trees_.size()) < cfg_.max_trees && !in_water(o.pos);
+            for (const auto& t : trees_) room &= (t.pos - o.pos).len2() > 36.0f;
+            if (room && rng_.chance(cfg_.sprout_chance * lushness(o.pos))) {
+                Tree t;
+                t.pos = o.pos;
+                t.kind = tree::kNutTree;
+                t.plant = o.plant;
+                for (auto& gene : t.plant) gene += rng_.normal() * cfg_.plant_mutation * std::max(0.1f, std::fabs(gene));
+                t.plant[plant::kHardness] = std::clamp(t.plant[plant::kHardness], 0.0f, 1.0f);
+                t.plant[plant::kGrowth] = std::clamp(t.plant[plant::kGrowth], 0.2f, 2.0f);
+                t.plant[plant::kHardiness] = std::clamp(t.plant[plant::kHardiness], 0.0f, 1.0f);
+                t.plant[plant::kCalories] = std::clamp(t.plant[plant::kCalories], 5.0f, 120.0f);
+                trees_.push_back(t);
+                ++win_sprouted_;
+            }
+        }
         if (o.held_by != 0) continue;
         if (o.vel.len2() < 1e-4f) { o.vel = {}; continue; }
         bool hit = false;

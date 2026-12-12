@@ -54,6 +54,7 @@ World::World(const Config& cfg)
     place_ponds();
     scatter_objects();
     place_trees();
+    init_soil();
     for (int i = 0; i < cfg_.initial_food; ++i) add_food(random_food_position());
     for (int i = 0; i < cfg_.initial_creatures; ++i) {
         const Genome g = Genome::random(rng_);
@@ -190,7 +191,15 @@ void World::step() {
     const float food_life = cfg_.food_lifetime_days * cfg_.seconds_per_day;
     for (auto& f : food_) {
         f.age_s += dt;
-        if (f.age_s > food_life) f.alive = false;
+        if (f.age_s > food_life) {
+            f.alive = false;
+            enrich(f.pos, cfg_.rot_fertility * (f.kind == 1 ? 2.0f : 1.0f));
+        }
+    }
+    soil_timer_ += dt;
+    if (soil_timer_ >= cfg_.soil_update_s) {
+        update_soil(soil_timer_);
+        soil_timer_ = 0.0f;
     }
     std::erase_if(food_, [](const Food& f) { return !f.alive; });
 
@@ -283,11 +292,23 @@ void World::spawn_food(float dt) {
     while (food_accumulator_ >= 1.0f) {
         food_accumulator_ -= 1.0f;
         const Vec2 p = random_food_position();
-        if (static_cast<int>(food_.size()) >= cfg_.max_food || in_water(p)) continue;
-        // Hilltops are poor ground.
-        const float h = altitude(p);
-        if (h > 0.0f && rng_.chance(cfg_.altitude_barren * h * h)) continue;
-        add_food(p);
+        if (static_cast<int>(food_.size()) >= cfg_.max_food) continue;
+        // A plant takes root where the ground suits it: a few places are
+        // tried, and wet, fertile soil is likelier to take.
+        Vec2 at = p;
+        bool rooted = false;
+        for (int tries = 0; tries < std::max(1, soil_n_ ? cfg_.soil_tries : 1) && !rooted; ++tries) {
+            if (tries > 0) at = random_food_position();
+            if (in_water(at)) continue;
+            // Hilltops are poor ground.
+            const float h = altitude(at);
+            if (h > 0.0f && rng_.chance(cfg_.altitude_barren * h * h)) continue;
+            if (soil_n_ && !rng_.chance(lushness(at))) continue;
+            rooted = true;
+        }
+        if (!rooted) continue;
+        add_food(at);
+        enrich(at, -cfg_.growth_drain);
     }
 }
 
@@ -319,12 +340,15 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     const Vec2 nose_l = c.pos + fwd * (c.radius * 0.5f) + left * (c.radius * 0.7f);
     const Vec2 nose_r = c.pos + fwd * (c.radius * 0.5f) - left * (c.radius * 0.7f);
     float scent_l = 0.0f, scent_r = 0.0f, meat_l = 0.0f, meat_r = 0.0f;
+    // Scent is carried downwind: smelled as if from a little downwind of its source.
+    const Vec2 drift = wind() * cfg_.wind_scent;
     auto check_food = [&](const Food& f) {
         if (!f.alive) return;
         const Vec2 d = f.pos - c.pos;
-        if (d.len2() < scent2) {
-            const float l = 1.0f / (1.0f + 0.25f * (f.pos - nose_l).len2());
-            const float r = 1.0f / (1.0f + 0.25f * (f.pos - nose_r).len2());
+        if ((d + drift).len2() < scent2) {
+            const Vec2 src = f.pos + drift;
+            const float l = 1.0f / (1.0f + 0.25f * (src - nose_l).len2());
+            const float r = 1.0f / (1.0f + 0.25f * (src - nose_r).len2());
             if (f.kind == 1) { meat_l += l; meat_r += r; }
             else { scent_l += l; scent_r += r; }
         }
@@ -335,7 +359,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
             slot = std::max(slot, 1.0f - dist / vision);
         }
     };
-    if (use_hashes) food_hash_.query(c.pos, std::max(vision, cfg_.scent_range), [&](uint32_t idx) { check_food(food_[idx]); });
+    if (use_hashes) food_hash_.query(c.pos, std::max(vision, cfg_.scent_range + drift.len()), [&](uint32_t idx) { check_food(food_[idx]); });
     else for (const auto& f : food_) check_food(f);
 
     // Other creatures: sight sectors, plus the family scent of the nearest one
@@ -587,6 +611,7 @@ void World::act(Creature& c, float dt) {
             const float before = c.energy;
             c.energy = std::min(c.capacity, c.energy + food_energy_for(c, fd.kind));
             c.brain.feel((c.energy - before) / c.capacity);
+            enrich(c.pos, cfg_.dung_fertility);
             c.ate = true;
             ++c.food_eaten;
             ++win_eaten_;
@@ -1172,6 +1197,23 @@ void World::record_stats() {
     s.stone_hits = win_stone_hits_;
     s.meat_eaten = win_meat_eaten_;
     win_thirst_deaths_ = win_throws_ = win_stone_hits_ = win_meat_eaten_ = 0;
+    s.sprouted = win_sprouted_;
+    win_sprouted_ = 0;
+    s.trees = static_cast<int>(trees_.size());
+    s.wind = wind_strength_;
+    if (soil_n_) {
+        double m = 0, f = 0;
+        for (size_t i = 0; i < moisture_.size(); ++i) { m += moisture_[i]; f += fertility_[i]; }
+        s.mean_moisture = static_cast<float>(m / static_cast<double>(moisture_.size()));
+        s.mean_fertility = static_cast<float>(f / static_cast<double>(fertility_.size()));
+    }
+    {
+        double h = 0;
+        int n = 0;
+        for (const auto& t : trees_)
+            if (t.kind == tree::kNutTree) { h += t.plant[plant::kHardness]; ++n; }
+        s.mean_nut_hardness = n ? static_cast<float>(h / n) : 0.0f;
+    }
     s.nuts_cracked = win_nuts_cracked_;
     s.nuts_smashed = win_nuts_smashed_;
     s.fruit_knocked = win_fruit_knocked_;
@@ -1314,6 +1356,8 @@ uint64_t World::hash() const {
         f.add(o.pos.y);
     }
     for (const auto& t : trees_) f.add(t.hanging);
+    for (float v : fertility_) f.add(v);
+    f.add(wind_angle_);
     return f.h;
 }
 

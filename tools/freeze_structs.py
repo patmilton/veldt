@@ -20,7 +20,7 @@ root = 'core/include/veldt/'
 src = {f: open(root + f).read() for f in ['config.hpp', 'genome.hpp', 'brain.hpp', 'world.hpp', 'wolf.hpp', 'grazer.hpp']}
 plan = [('world.hpp', 'Food'), ('world.hpp', 'FoodPatch'), ('config.hpp', 'Config'), ('genome.hpp', 'Genome'), ('brain.hpp', 'Brain'), ('world.hpp', 'Creature'),
         ('world.hpp', 'HallOfFameEntry'), ('world.hpp', 'StatsSample'), ('wolf.hpp', 'WolfGenome'),
-        ('wolf.hpp', 'WolfBrain'), ('wolf.hpp', 'Wolf'), ('wolf.hpp', 'WolfHallOfFameEntry'), ('grazer.hpp', 'Grazer'), ('world.hpp', 'Pond'), ('world.hpp', 'Object'), ('world.hpp', 'Species')]
+        ('wolf.hpp', 'WolfBrain'), ('wolf.hpp', 'Wolf'), ('wolf.hpp', 'WolfHallOfFameEntry'), ('grazer.hpp', 'Grazer'), ('world.hpp', 'Pond'), ('world.hpp', 'Object'), ('world.hpp', 'Species'), ('world.hpp', 'Tree')]
 
 
 def struct(text, name):

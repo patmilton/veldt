@@ -57,6 +57,13 @@ Each creature's brain now changes during its life. A learner adds small random v
 - The *Tools* chart counts nuts cracked with a stone, nuts hit by a thrown stone and fruit knocked down. So far these happen by accident a few times a day; they will show up more if creatures evolve or learn them.
 - Save format is now v10. Older worlds load and get trees.
 
+## Soil, wind and plants that evolve (Phase 2, step 3)
+
+- **Soil.** A coarse grid of moisture and fertility (greener ground on the map is wet and rich, tan is dry). Ground near ponds stays wet; hills, summers and droughts dry it. Plants spend fertility as they grow; dung (where creatures eat) and rotting food put it back. Plants take root best on wet, fertile ground, so food follows the soil.
+- **Wind** wanders in direction and strength (arrow in the map's top right, stronger in winter). It carries scent downwind, so a creature downwind of food smells it from further away, and it chills exposed hilltops.
+- **Plants evolve.** A nut nobody eats can sprout into a new nut tree where the soil is good. The tree inherits the nut's genes (food value, shell hardness, growth, hardiness), slightly changed. If creatures learn to crack soft nuts, harder shells should spread over time. The *Land* chart tracks soil, trees, sprouting, average shell hardness and wind.
+- Save format is now v11. Older worlds load and get soil.
+
 ## Extinction, new worlds and saved families
 
 - **Allow extinction** (checkbox under the map). Normally a world that falls below 30 creatures is refilled from its best past creatures. Tick this and it never is, so your creatures can die out. When they do, the world pauses and says on which day.
