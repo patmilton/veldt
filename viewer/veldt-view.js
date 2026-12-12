@@ -39,13 +39,17 @@ const VV = (() => {
     for (let i = 0; i < raw.f.length; i += 2) food.push([raw.f[i] / 10, raw.f[i + 1] / 10]);
     const patches = [];
     for (let i = 0; i < raw.p.length; i += 3) patches.push([raw.p[i] / 10, raw.p[i + 1] / 10, raw.p[i + 2] / 100]);
+    const grazers = [];
+    for (let o = 0; raw.g && o < raw.g.length; o += 6) {
+      grazers.push({ id: raw.g[o], x: raw.g[o + 1] / 10, y: raw.g[o + 2] / 10, h: raw.g[o + 3] / 100, energy: raw.g[o + 4] / 100, flags: raw.g[o + 5] });
+    }
     let season = null;
     if (raw.s && meta.seasons) {
       const days = raw.t / (meta.ticks_per_second * meta.seconds_per_day);
       const phase = ((days / meta.year_days) % 1 + 1) % 1;
       season = { warmth: raw.s[0] / 100, event: raw.s[1], year: raw.s[2], rate: raw.s[3] / 10, phase };
     }
-    return { t: raw.t, creatures, wolves, food, patches, season };
+    return { t: raw.t, creatures, wolves, grazers, food, patches, season };
   }
 
   // Blend two decoded frames for smooth motion. Creatures present in both
@@ -64,7 +68,24 @@ const VV = (() => {
       let dh = w.h - p.h; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
       return { ...w, x: p.x + (w.x - p.x) * k, y: p.y + (w.y - p.y) * k, h: p.h + dh * k };
     });
-    return { ...b, creatures, wolves };
+    const prevG = new Map((a.grazers || []).map(z => [z.id, z]));
+    const grazers = (b.grazers || []).map(z => {
+      const p = prevG.get(z.id); if (!p) return z;
+      let dh = z.h - p.h; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
+      return { ...z, x: p.x + (z.x - p.x) * k, y: p.y + (z.y - p.y) * k, h: p.h + dh * k };
+    });
+    return { ...b, creatures, wolves, grazers };
+  }
+
+  // A grazer: small tan oval with a darker head and a white tail tuft.
+  function drawGrazer(ctx, x, y, h, r, opts = {}) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(h);
+    ctx.beginPath(); ctx.ellipse(0, 0, r * 1.3, r * 0.8, 0, 0, Math.PI * 2);
+    ctx.fillStyle = opts.hurt ? 'hsl(8, 60%, 55%)' : 'hsl(32, 55%, 62%)'; ctx.fill();
+    ctx.lineWidth = Math.max(1, r * 0.15); ctx.strokeStyle = 'hsl(30, 35%, 30%)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(r * 1.25, 0, r * 0.5, 0, Math.PI * 2); ctx.fillStyle = 'hsl(30, 40%, 40%)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(-r * 1.35, 0, r * 0.35, 0, Math.PI * 2); ctx.fillStyle = 'hsl(40, 30%, 95%)'; ctx.fill();
+    ctx.restore();
   }
 
   // A wolf: long grey body, pointed snout, two ears. Red flash when it bites,
@@ -166,6 +187,9 @@ const VV = (() => {
     for (const c of fr.creatures) {
       drawBody(ctx, X(c.x), Y(c.y), c.h, Math.max(5, c.r * S * scale), c.hue,
         { energy: c.energy, biting: c.flags & 2, resting: c.flags & 4, ate: c.flags & 1 });
+    }
+    for (const z of fr.grazers || []) {
+      drawGrazer(ctx, X(z.x), Y(z.y), z.h, Math.max(4, (meta.grazer_radius || 0.6) * S * scale), { hurt: z.flags & 2 });
     }
     for (const w of fr.wolves || []) {
       drawWolf(ctx, X(w.x), Y(w.y), w.h, Math.max(7, (meta.wolf_radius || 1.1) * S * scale), { bit: w.bit, pain: w.pain, health: w.health });
@@ -317,6 +341,11 @@ const VV = (() => {
         { name: 'wolves alive', values: s.wolves, color: '#6b625a', fmt: Math.round },
         { name: 'creatures caught per day', values: perDay(s.wolf_kills, s), color: '#c0492f', fmt: Math.round },
         { name: 'wolves killed per day', values: perDay(s.wolves_killed, s), color: css('--accent'), fmt: Math.round },
+        ...(s.grazers ? [
+          { name: 'grazers alive', values: s.grazers, color: '#c9955a', fmt: Math.round },
+          { name: 'grazers caught by wolves per day', values: perDay(s.grazers_caught, s), color: '#8a5a3c', fmt: Math.round },
+          { name: 'grazers hunted by creatures per day', values: perDay(s.grazers_hunted, s), color: '#4f9a7d', fmt: Math.round },
+        ] : []),
       ] : [];
     }
     if (ids.calls) {
@@ -359,6 +388,7 @@ const VV = (() => {
     k('k-rest', c => drawBody(c, 22, 26, 0, 12, 210, { energy: 0.8, resting: true }));
     k('k-food', c => { c.fillStyle = css('--food'); for (const [x, y] of [[14, 18], [30, 14], [24, 32], [38, 36]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
     k('k-patch', c => { c.beginPath(); c.arc(26, 26, 22, 0, Math.PI * 2); c.fillStyle = css('--patch'); c.globalAlpha = 0.7; c.fill(); c.globalAlpha = 1; });
+    k('k-grazer', c => drawGrazer(c, 26, 26, 0, 8));
     k('k-wolf', c => drawWolf(c, 28, 26, 0, 9, { health: 1 }));
     k('k-call', c => { drawBody(c, 26, 26, 0, 8, 200, { energy: 0.8 }); for (const r of [13, 20]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.strokeStyle = 'hsla(200, 70%, 45%, 0.6)'; c.lineWidth = 1.5; c.stroke(); } });
     k('k-hurt', c => { drawBody(c, 22, 30, 0, 11, 150, { energy: 0.8 }); c.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; c.fillRect(11, 8, 22, 4); c.fillStyle = 'hsl(5, 75%, 48%)'; c.fillRect(11, 8, 11, 4); });
@@ -374,5 +404,5 @@ const VV = (() => {
     return `${n}, year ${s.year + 1}${ev}`;
   }
 
-  return { css, hsl, decode, blend, seasonName, drawBody, drawWolf, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
+  return { css, hsl, decode, blend, seasonName, drawBody, drawWolf, drawGrazer, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
 })();

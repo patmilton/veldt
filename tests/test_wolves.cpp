@@ -21,6 +21,7 @@ Config arena() {
     cfg.wolves_enabled = true;
     cfg.wolves_from_day = 0.0f;
     cfg.min_wolves = 0;  // only the wolves a test adds
+    cfg.grazers_enabled = false;
     return cfg;
 }
 

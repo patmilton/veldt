@@ -14,6 +14,7 @@ Config empty_config() {
     cfg.food_rate_start = 0.0f;
     cfg.food_rate_end = 0.0f;
     cfg.wolves_enabled = false;
+    cfg.grazers_enabled = false;
     return cfg;
 }
 

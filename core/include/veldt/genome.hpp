@@ -16,7 +16,7 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // The spare columns stay zero and are skipped, so a future sense can be
 // added without changing the save format.
 constexpr int kInputs = 40;
-constexpr int kUsedInputs = 34;
+constexpr int kUsedInputs = 39;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -45,6 +45,7 @@ constexpr int kKinCall = 30;                  // loudest call heard from a relat
 constexpr int kMateNear = 31;                 // closeness of the nearest creature ready and willing to breed
 constexpr int kMateCondition = 32;            // how well fed that creature is
 constexpr int kSeason = 33;                   // +1 midsummer, -1 midwinter
+constexpr int kGrazerSector0 = 34;            // 34..38: closeness of nearest grazer per sector
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.

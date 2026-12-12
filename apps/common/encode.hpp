@@ -63,6 +63,15 @@ inline std::string frame(const World& w) {
           << q(wf.energy / cfg.wolf_capacity, 100) << ',' << q(wf.health / cfg.wolf_health, 100) << ',' << wf.generation
           << ',' << wf.kills << ',' << (wf.bit ? 1 : 0) << ',' << q(wf.pain, 100) << ',' << q(wf.age_s / cfg.seconds_per_day, 100);
     }
+    s << "],\"g\":[";
+    first = true;
+    for (const auto& z : w.grazers()) {
+        if (!first) s << ',';
+        first = false;
+        // id, x10, y10, heading100, energy_pct, flags (1 ate, 2 hurt)
+        s << z.id << ',' << q(z.pos.x, 10) << ',' << q(z.pos.y, 10) << ',' << q(z.heading, 100) << ','
+          << q(z.energy / cfg.grazer_capacity, 100) << ',' << ((z.ate ? 1 : 0) | (z.pain > 0.3f ? 2 : 0));
+    }
     s << "],\"p\":[";
     first = true;
     for (const auto& p : w.patches()) {
@@ -112,6 +121,9 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("food_rate", [](const StatsSample& x) { return std::round(x.food_rate * 10) / 10; });
     series("warmth", [](const StatsSample& x) { return std::round(x.warmth * 100) / 100; });
     series("year_event", [](const StatsSample& x) { return x.year_event; });
+    series("grazers", [](const StatsSample& x) { return x.grazers; });
+    series("grazers_caught", [](const StatsSample& x) { return x.grazers_caught; });
+    series("grazers_hunted", [](const StatsSample& x) { return x.grazers_hunted; });
     series("two_parent", [](const StatsSample& x) { return std::round(x.two_parent_share * 1000) / 10; });
     series("neighbor_kinship", [](const StatsSample& x) { return std::round(x.mean_neighbor_kinship * 100) / 100; });
     series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
@@ -132,6 +144,7 @@ inline std::string world_meta(const World& w) {
       << ",\"fov\":" << c.fov << ",\"patch_radius\":" << c.patch_radius
       << ",\"wolf_radius\":" << c.wolf_radius << ",\"wolf_fov\":" << c.wolf_fov << ",\"wolf_vision\":" << c.wolf_vision
       << ",\"seasons\":" << (c.seasons ? "true" : "false") << ",\"year_days\":" << c.year_days
+      << ",\"grazer_radius\":" << c.grazer_radius
       << ",\"wolves_from_day\":" << c.wolves_from_day << ",\"wolves_enabled\":" << (c.wolves_enabled ? "true" : "false")
       << ",\"creature_fields\":" << creature_fields() << ",\"wolf_fields\":" << wolf_fields();
     return s.str();

@@ -116,6 +116,33 @@ struct Config {
     int   wolf_think_every = 6;       // ticks between wolf brain updates (5 per second)
     int   wolf_hall_of_fame_size = 16;
 
+    // --- Grazers -------------------------------------------------------------
+    // Herds of small plant eaters on wolf-sized brains. They compete with the
+    // creatures for food, wolves hunt them, and creatures can hunt them for
+    // meat. The world keeps between min and max of them.
+    bool  grazers_enabled = true;
+    float grazers_from_day = 2.0f;
+    int   min_grazers = 8;
+    int   max_grazers = 12;
+    float grazer_radius = 0.6f;
+    float grazer_max_speed = 3.6f;
+    float grazer_turn_rate = 3.0f;
+    float grazer_vision = 10.0f;
+    float grazer_fov = 3.0f;
+    float grazer_capacity = 60.0f;
+    float grazer_start_energy = 40.0f;
+    float grazer_metabolism = 0.12f;  // energy/s; they need little
+    float grazer_move_cost = 0.08f;   // energy/s at full thrust
+    float grazer_health = 25.0f;
+    float grazer_repro_energy = 48.0f;
+    float grazer_child_energy = 22.0f;
+    float grazer_repro_cooldown_s = 60.0f;
+    float grazer_maturity_days = 0.5f;
+    float grazer_lifespan_days = 6.0f;
+    float grazer_kill_energy = 45.0f;  // what a wolf gets from one
+    int   grazer_meat_pellets = 6;     // what creatures get from one
+    int   grazer_hall_of_fame_size = 16;
+
     // --- Reproduction -----------------------------------------------------
     // Fewer, better-fed children: a parent must be well fed, gives most of
     // its energy away, and waits between litters. This makes each life last

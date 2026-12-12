@@ -12,6 +12,7 @@
 #include "veldt/brain.hpp"
 #include "veldt/config.hpp"
 #include "veldt/genome.hpp"
+#include "veldt/grazer.hpp"
 #include "veldt/rng.hpp"
 #include "veldt/spatial_hash.hpp"
 #include "veldt/vec2.hpp"
@@ -109,6 +110,10 @@ struct StatsSample {
     float mean_neighbor_kinship = 0.0f;
     // Seasons.
     float food_rate = 0.0f;   // pellets grown per second at this moment
+    // Grazers.
+    int grazers = 0;
+    int grazers_caught = 0;   // by wolves, in the window
+    int grazers_hunted = 0;   // by creatures, in the window
     float warmth = 0.0f;      // +1 midsummer, -1 midwinter
     int year_event = 0;       // 0 none, 1 drought, 2 hard winter
     // Share of births in the window that had two parents.
@@ -144,6 +149,9 @@ public:
     const std::vector<StatsSample>& stats() const { return stats_; }
     const std::vector<HallOfFameEntry>& hall_of_fame() const { return hall_of_fame_; }
     const std::vector<Wolf>& wolves() const { return wolves_; }
+    const std::vector<Grazer>& grazers() const { return grazers_; }
+    uint64_t total_grazers_caught() const { return total_grazers_caught_; }
+    uint64_t total_grazers_hunted() const { return total_grazers_hunted_; }
     uint64_t total_wolf_kills() const { return total_wolf_kills_; }
     uint64_t total_wolves_killed() const { return total_wolves_killed_; }
     uint64_t total_births() const { return total_births_; }
@@ -164,6 +172,7 @@ public:
                           uint32_t generation = 0, uint64_t parent_id = 0);
     void add_food(Vec2 pos);
     uint64_t add_wolf(const WolfGenome& g, Vec2 pos, float heading, uint32_t generation = 0, uint64_t parent_id = 0);
+    uint64_t add_grazer(const WolfGenome& g, Vec2 pos, float heading, uint32_t generation = 0, uint64_t parent_id = 0);
 
 private:
     struct NoInit {};
@@ -188,6 +197,13 @@ private:
     void consider_wolf_hall_of_fame(const Wolf& w);
     void reseed_wolves(float dt);
     bool wolves_active() const;
+    bool grazers_active() const;
+    void think_grazer(Grazer& g);
+    void act_grazer(Grazer& g, float dt);
+    void metabolize_grazer(Grazer& g, float dt);
+    void consider_grazer_hall_of_fame(const Grazer& g);
+    void reseed_grazers(float dt);
+    void drop_meat(Vec2 at, int pellets);
     void reseed_if_needed();
     void record_stats();
     Vec2 clamp_to_world(Vec2 p, float r, bool* hit) const;
@@ -208,10 +224,17 @@ private:
     std::vector<Wolf> wolves_;
     std::vector<Wolf> wolf_births_;
     std::vector<WolfHallOfFameEntry> wolf_hall_of_fame_;
+    std::vector<Grazer> grazers_;
+    std::vector<Grazer> grazer_births_;
+    std::vector<WolfHallOfFameEntry> grazer_hall_of_fame_;
+    float grazer_reseed_timer_ = 0.0f;
+    int win_grazers_caught_ = 0, win_grazers_hunted_ = 0;
+    uint64_t total_grazers_caught_ = 0, total_grazers_hunted_ = 0;
     float wolf_reseed_timer_ = 0.0f;
 
     SpatialHash food_hash_;
     SpatialHash creature_hash_;
+    SpatialHash grazer_hash_;
     float food_accumulator_ = 0.0f;
     int year_event_ = 0;
     int year_event_for_ = -1;  // the year year_event_ was rolled for

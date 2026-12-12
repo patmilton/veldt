@@ -119,6 +119,14 @@ First results: in the day-400 world, 5 to 17% of births had two parents within 2
 
 In the day-400 world, the population now swings between about 60 in winter and 140 in summer, with no reseeding. Fresh worlds swing between about 30 and 110 and sometimes hit the reseed floor in a hard winter.
 
+## Grazers (Phase 1, step 5)
+
+- Up to 12 grazers live in the world from day 2: small tan herd animals with a white tail, on the same small brain as wolves. They eat the same food as the creatures, keep near the herd, run from wolves (and from creatures that are biting), and calve only in summer, so herds thin out over winter.
+- Wolves see, smell and catch grazers as well as creatures.
+- Creatures can see grazers (5 new sight inputs) and bite them. A grazer killed by creatures leaves 6 meat pellets. Whether creatures learn to hunt is up to evolution; so far they rarely do.
+- Over 8 new worlds, grazers cost the creatures about 5% of their numbers.
+- The live page draws grazers and charts how many are alive, caught by wolves and hunted by creatures.
+
 ## What's in the core
 
 | Part | Where |

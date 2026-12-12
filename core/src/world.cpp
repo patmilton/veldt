@@ -39,7 +39,8 @@ World::World(const Config& cfg)
     : cfg_(cfg),
       rng_(cfg.seed),
       food_hash_(cfg.world_size, 10.0f),
-      creature_hash_(cfg.world_size, 10.0f) {
+      creature_hash_(cfg.world_size, 10.0f),
+      grazer_hash_(cfg.world_size, 10.0f) {
     const float s = cfg_.world_size;
     for (int i = 0; i < cfg_.patch_count; ++i) {
         FoodPatch p;
@@ -116,6 +117,7 @@ void World::step() {
     // 1. Index the world as it stands at the start of the tick.
     food_hash_.build(food_.size(), [&](size_t i) { return food_[i].pos; });
     creature_hash_.build(creatures_.size(), [&](size_t i) { return creatures_[i].pos; });
+    grazer_hash_.build(grazers_.size(), [&](size_t i) { return grazers_[i].pos; });
 
     // 2. Every animal senses and decides from the same snapshot. Wolves
     //    think less often and hold their last decision in between. Calls are
@@ -130,10 +132,12 @@ void World::step() {
     for (auto& c : creatures_) think(c);
     const bool wolves_think = cfg_.wolf_think_every <= 1 || tick_ % static_cast<uint64_t>(cfg_.wolf_think_every) == 0;
     if (wolves_think) for (auto& w : wolves_) think_wolf(w);
+    if (wolves_think) for (auto& z : grazers_) think_grazer(z);
 
     // 3. Act in a fixed order (eating and biting conflicts resolve by order).
     for (auto& c : creatures_) act(c, dt);
     for (auto& w : wolves_) act_wolf(w, dt);
+    for (auto& z : grazers_) act_grazer(z, dt);
 
     // 4. Bodies push each other apart.
     resolve_collisions();
@@ -141,6 +145,7 @@ void World::step() {
     // 5. Metabolism, ageing, death.
     for (auto& c : creatures_) metabolize(c, dt);
     for (auto& w : wolves_) metabolize_wolf(w, dt);
+    for (auto& z : grazers_) metabolize_grazer(z, dt);
     win_creature_ticks_ += creatures_.size();
     for (const auto& c : creatures_) {
         if (!c.alive) {
@@ -155,12 +160,20 @@ void World::step() {
         drop_carcass(w.pos);
     }
     std::erase_if(wolves_, [](const Wolf& w) { return !w.alive; });
+    for (const auto& z : grazers_) {
+        if (z.alive) continue;
+        consider_grazer_hall_of_fame(z);
+        if (z.killed_by_creature) drop_meat(z.pos, cfg_.grazer_meat_pellets);
+    }
+    std::erase_if(grazers_, [](const Grazer& z) { return !z.alive; });
 
     // 6. Newborns join at the end, keeping iteration order stable.
     for (auto& b : births_) creatures_.push_back(std::move(b));
     births_.clear();
     for (auto& b : wolf_births_) wolves_.push_back(std::move(b));
     wolf_births_.clear();
+    for (auto& b : grazer_births_) grazers_.push_back(std::move(b));
+    grazer_births_.clear();
 
     // 7. Food.
     update_patches(dt);
@@ -175,6 +188,7 @@ void World::step() {
     // 8. Never let the world go empty.
     reseed_if_needed();
     reseed_wolves(dt);
+    reseed_grazers(dt);
 
     ++tick_;
     if (cfg_.stats_interval_ticks > 0 && tick_ % static_cast<uint64_t>(cfg_.stats_interval_ticks) == 0) {
@@ -344,6 +358,15 @@ void World::think(Creature& c) {
         float& slot = x[static_cast<size_t>(in::kWolfSector0 + s)];
         slot = std::max(slot, 1.0f - std::sqrt(d2) / vision);
     }
+    // Grazers: sight sectors.
+    grazer_hash_.query(c.pos, vision, [&](uint32_t idx) {
+        float dist = 0.0f;
+        const int s = sector_of(grazers_[idx].pos - c.pos, &dist);
+        if (s >= 0) {
+            float& slot = x[static_cast<size_t>(in::kGrazerSector0 + s)];
+            slot = std::max(slot, 1.0f - dist / vision);
+        }
+    });
     x[in::kHealth] = c.health / c.max_health;
     x[in::kHurt] = c.pain;
     if (nearest) x[in::kKin] = g.kinship(nearest->genome);
@@ -450,6 +473,26 @@ void World::act(Creature& c, float dt) {
         }
     }
 
+    // ...and on a grazer at the mouth. A grazer killed this way leaves meat.
+    if (c.act[out::kBite] > 0.5f && !grazers_.empty()) {
+        const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
+        const float reach = cfg_.grazer_radius + 0.5f * c.radius;
+        bool landed = false;
+        grazer_hash_.query(mouth, reach + 1.0f, [&](uint32_t idx) {
+            Grazer& z = grazers_[idx];
+            if (landed || !z.alive || (z.pos - mouth).len2() > reach * reach) return;
+            landed = true;
+            z.health -= cfg_.creature_bite_dps * c.genome.size * dt;
+            z.pain = 1.0f;
+            if (z.health <= 0.0f) {
+                z.alive = false;
+                z.killed_by_creature = true;
+                ++win_grazers_hunted_;
+                ++total_grazers_hunted_;
+            }
+        });
+    }
+
     if (c.act[out::kReproduce] > 0.5f) try_reproduce(c);
 }
 
@@ -464,19 +507,22 @@ void World::think_wolf(Wolf& w) {
     const Vec2 fwd = Vec2::from_angle(w.heading);
     const Vec2 left{-fwd.y, fwd.x};
     const float half = cfg_.wolf_fov * 0.5f, vision = cfg_.wolf_vision;
+    // Prey is creatures and grazers alike. Only creatures count toward the
+    // crowd (a mob that can bite back).
     int crowd = 0;
-    creature_hash_.query(w.pos, vision, [&](uint32_t idx) {
-        const Creature& c = creatures_[idx];
-        const Vec2 d = c.pos - w.pos;
+    auto see = [&](Vec2 p, bool is_creature) {
+        const Vec2 d = p - w.pos;
         const float d2 = d.len2();
         if (d2 >= vision * vision) return;
-        if (d2 < 36.0f) ++crowd;
+        if (is_creature && d2 < 36.0f) ++crowd;
         const float ang = std::atan2(d.dot(left), d.dot(fwd));
         if (std::fabs(ang) >= half) return;
         const int s = std::min(kWolfSectors - 1, static_cast<int>((ang + half) / cfg_.wolf_fov * kWolfSectors));
         float& slot = x[static_cast<size_t>(win::kPreySector0 + s)];
         slot = std::max(slot, 1.0f - std::sqrt(d2) / vision);
-    });
+    };
+    creature_hash_.query(w.pos, vision, [&](uint32_t idx) { see(creatures_[idx].pos, true); });
+    grazer_hash_.query(w.pos, vision, [&](uint32_t idx) { see(grazers_[idx].pos, false); });
     x[win::kCrowd] = std::min(1.0f, static_cast<float>(crowd) / 6.0f);
 
     // Scent: prey within kWolfScentRange in any direction, split by side,
@@ -484,8 +530,8 @@ void World::think_wolf(Wolf& w) {
     {
         float sl = 0.0f, sr = 0.0f;
         const float r = kWolfScentRange;
-        creature_hash_.query(w.pos, r, [&](uint32_t idx) {
-            const Vec2 d = creatures_[idx].pos - w.pos;
+        auto smell = [&](Vec2 p) {
+            const Vec2 d = p - w.pos;
             const float dist = std::sqrt(d.len2());
             if (dist >= r || dist < 1e-4f) return;
             const float strength = 1.0f - dist / r;
@@ -496,7 +542,9 @@ void World::think_wolf(Wolf& w) {
             const float lean = ahead > 0.0f ? side : (side >= 0.0f ? 1.0f : -1.0f);
             sl += strength * std::max(0.0f, lean);
             sr += strength * std::max(0.0f, -lean);
-        });
+        };
+        creature_hash_.query(w.pos, r, [&](uint32_t idx) { smell(creatures_[idx].pos); });
+        grazer_hash_.query(w.pos, r, [&](uint32_t idx) { smell(grazers_[idx].pos); });
         x[win::kScentLeft] = std::tanh(0.5f * sl);
         x[win::kScentRight] = std::tanh(0.5f * sr);
     }
@@ -558,6 +606,26 @@ void World::act_wolf(Wolf& w, float dt) {
             const float d2 = (c.pos - mouth).len2();
             if (d2 < reach * reach && d2 < best_d2) { best_d2 = d2; best = &c; }
         });
+        Grazer* best_z = nullptr;
+        grazer_hash_.query(mouth, 2.5f, [&](uint32_t idx) {
+            Grazer& z = grazers_[idx];
+            if (!z.alive) return;
+            const float reach = 0.5f + cfg_.grazer_radius;
+            const float d2 = (z.pos - mouth).len2();
+            if (d2 < reach * reach && d2 < best_d2) { best_d2 = d2; best_z = &z; best = nullptr; }
+        });
+        if (best_z) {
+            w.bit = true;
+            best_z->health -= cfg_.wolf_bite_damage;
+            best_z->pain = 1.0f;
+            if (best_z->health <= 0.0f) {
+                best_z->alive = false;
+                w.energy = std::min(cfg_.wolf_capacity, w.energy + cfg_.grazer_kill_energy);
+                ++w.kills;
+                ++win_grazers_caught_;
+                ++total_grazers_caught_;
+            }
+        }
         if (best) {
             w.bit = true;
             best->health -= cfg_.wolf_bite_damage;
@@ -580,7 +648,7 @@ void World::act_wolf(Wolf& w, float dt) {
         static_cast<int>(wolves_.size() + wolf_births_.size()) < cfg_.max_wolves &&
         // Guardrail: at most one wolf per 12 creatures, so a wolf boom cannot
         // wipe out prey that now breed slowly.
-        (wolves_.size() + wolf_births_.size() + 1) * 12 <= creatures_.size()) {
+        (wolves_.size() + wolf_births_.size() + 1) * 12 <= creatures_.size() + grazers_.size()) {
         w.energy -= cfg_.wolf_child_energy;
         w.repro_cooldown_s = cfg_.wolf_repro_cooldown_days * day_s;
         ++w.children;
@@ -880,6 +948,10 @@ void World::record_stats() {
     s.population = static_cast<int>(creatures_.size());
     s.food = static_cast<int>(food_.size());
     s.births = win_births_;
+    s.grazers = static_cast<int>(grazers_.size());
+    s.grazers_caught = win_grazers_caught_;
+    s.grazers_hunted = win_grazers_hunted_;
+    win_grazers_caught_ = win_grazers_hunted_ = 0;
     s.food_rate = food_rate();
     s.warmth = warmth();
     s.year_event = year_event_;
@@ -972,6 +1044,12 @@ uint64_t World::hash() const {
         f.add(w.pos.y);
         f.add(w.energy);
         f.add(w.health);
+    }
+    for (const auto& z : grazers_) {
+        f.add(z.id);
+        f.add(z.pos.x);
+        f.add(z.pos.y);
+        f.add(z.energy);
     }
     for (const auto& fd : food_) {
         f.add(fd.pos.x);

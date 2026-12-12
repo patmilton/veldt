@@ -59,7 +59,7 @@ Patrick preferred watching the world in real time over picking moments from a re
 
 ## Phase 1 — Living world and playable v1
 
-**Done so far:** neural wolves with guardrails, creature health and fighting back, meat from dead wolves, longer lives, calls with directional hearing, family scent, old saves converting forward (see README for results). mate choice, wolves that smell prey and avoid walls, seasons with droughts and hard winters. Next: grazers.
+**Done so far:** neural wolves with guardrails, creature health and fighting back, meat from dead wolves, longer lives, calls with directional hearing, family scent, old saves converting forward (see README for results). mate choice, wolves that smell prey and avoid walls, seasons with droughts and hard winters, grazers that wolves and creatures can hunt.
 
 - Terrain heightmap, water, temperature, day/night and seasons.
 - Environmental fields on bilinear grids: temperature, wind, moisture, and 4 scent channels (plant, meat, smoke, social pheromone).

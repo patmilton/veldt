@@ -21,6 +21,8 @@ float forage_assay(const Genome& g, const Config& base, const AssaySettings& s) 
         cfg.food_lifetime_days = 1e6f;
         cfg.stats_interval_ticks = 0;
         cfg.wolves_enabled = false;  // foraging skill only
+        cfg.grazers_enabled = false;
+        cfg.seasons = false;
         World w(cfg);
         const float mid = cfg.world_size * 0.5f;
         w.add_creature(g, {mid, mid}, 0.0f, s.start_energy);
