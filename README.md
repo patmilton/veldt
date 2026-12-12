@@ -6,6 +6,9 @@ An emergent artificial-life sandbox. Creatures have bodies, local senses and a h
 
 ![Live view](docs/live-view.jpg)
 
+
+Picking the project up fresh? Start with [docs/HANDOFF.md](docs/HANDOFF.md).
+
 ## Build and test
 
 Needs CMake 3.20+ and a C++20 compiler (Apple clang from the Command Line Tools is fine).
