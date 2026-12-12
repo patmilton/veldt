@@ -96,6 +96,7 @@ struct Creature {
     float stamina = 1.0f;
     uint64_t held = 0;       // id of the object in the mouth, 0 if none
     uint32_t species = 0;
+    uint8_t family = 0;      // founding family 1..4 in a world started from saved families, else 0
     bool drank = false;
     bool in_water = false;
 
@@ -170,6 +171,7 @@ struct StatsSample {
     int stone_hits = 0;          // thrown objects that hit a wolf or grazer, in the window
     int meat_eaten = 0;          // in the window
     int species = 0;             // species with at least 2 members
+    std::array<int, 4> family_pop{};  // creatures descended from each founding family
     float light = 1.0f;
     int year_event = 0;       // 0 none, 1 drought, 2 hard winter
     // Share of births in the window that had two parents.
@@ -240,6 +242,17 @@ public:
     // binary dump for this build and machine, not a portable file format.
     bool save(const std::string& path, std::string* error = nullptr) const;
     static std::optional<World> load(const std::string& path, std::string* error = nullptr);
+
+    // A new world whose first creatures are copies of saved genomes: each
+    // group is one founding family (up to 4), settled in its own part of the
+    // map. Config::initial_creatures is shared out between the groups.
+    static World founded(Config cfg, const std::vector<std::vector<Genome>>& families,
+                         const std::vector<std::string>& names);
+    // The genomes of a creature's close family (family scent within about
+    // ten generations), or of its whole species.
+    std::vector<Genome> relatives_of(uint64_t id, bool whole_species) const;
+    // Switch refilling on or off for this world (the "allow extinction" switch).
+    void set_reseed(bool on) { cfg_.reseed = on; }
 
     // Setup helpers for tests and, later, god tools.
     uint64_t add_creature(const Genome& g, Vec2 pos, float heading, float energy_fraction,

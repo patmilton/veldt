@@ -30,6 +30,12 @@ The world is `out/world.veldt`. It saves itself every 2 minutes and when you pre
 
 At 1× it uses about 2% of one core. One simulated day is 2 minutes at 1×.
 
+## Extinction, new worlds and saved families
+
+- **Allow extinction** (checkbox under the map). Normally a world that falls below 30 creatures is refilled from its best past creatures. Tick this and it never is, so your creatures can die out. When they do, the world pauses and says on which day.
+- **Save its family / Save its species** (under the selected creature). Saves that creature and its close relatives (about ten generations back), or every living member of its species, to `out/families/NAME.vfam`.
+- **New world** card. Pick a map seed, tick up to four saved families, and start. Each family settles in its own corner and gets a coloured ring on the map, and the *Founding families* chart shows how many descendants each one has, so you can see who copes best. With no family ticked, the world starts from random brains. The world you leave is kept as `out/world-before-day-N.veldt`.
+
 ## Run headless and make replays
 
 ```bash

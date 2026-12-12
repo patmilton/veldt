@@ -14,7 +14,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -32,6 +34,7 @@
 
 #include "../common/encode.hpp"
 #include "veldt/assay.hpp"
+#include "veldt/family.hpp"
 #include "veldt/world.hpp"
 
 using namespace veldt;
@@ -110,7 +113,63 @@ struct Shared {
     bool paused = false;
     double speed = 1.0;  // multiple of real time; 0 = as fast as one core allows
     std::vector<std::string> commands;
+    // Families and worlds.
+    std::string families_json = "[]";
+    std::string notice;          // last result of a family save or new world, for the page
+    float extinct_day = -1.0f;   // set when the creatures die out with refilling off
+    bool reseed = true;
+    uint64_t world_number = 0;   // changes when a new world starts, so the page reloads
 };
+
+fs::path families_dir(const Options& o) {
+    const fs::path p(o.world_path);
+    return (p.has_parent_path() ? p.parent_path() : fs::path(".")) / "families";
+}
+
+std::string safe_name(const std::string& n) {
+    std::string out;
+    for (char ch : n)
+        if (std::isalnum(static_cast<unsigned char>(ch)) || ch == ' ' || ch == '-' || ch == '_') out += ch;
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    if (out.size() > 30) out.resize(30);
+    return out.empty() ? "family" : out;
+}
+
+// Lists saved families as JSON: [{file, name, count, day, generation, hue}].
+std::string list_families(const Options& o) {
+    std::ostringstream s;
+    s << '[';
+    bool first = true;
+    std::error_code ec;
+    std::vector<fs::path> files;
+    for (const auto& e : fs::directory_iterator(families_dir(o), ec))
+        if (e.path().extension() == ".vfam") files.push_back(e.path());
+    std::sort(files.begin(), files.end());
+    for (const auto& p : files) {
+        std::string err;
+        const auto f = load_family(p.string(), &err);
+        if (!first) s << ',';
+        first = false;
+        s << "{\"file\":" << encode::json_string(p.filename().string());
+        if (f) s << ",\"name\":" << encode::json_string(f->name) << ",\"count\":" << f->genomes.size() << ",\"day\":" << f->from_day
+                 << ",\"generation\":" << f->generation << ",\"hue\":" << f->hue;
+        else s << ",\"error\":" << encode::json_string(err);
+        s << '}';
+    }
+    s << ']';
+    return s.str();
+}
+
+std::vector<std::string> split(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char ch : s) {
+        if (ch == sep) { out.push_back(cur); cur.clear(); }
+        else cur += ch;
+    }
+    out.push_back(cur);
+    return out;
+}
 
 bool save_world(const World& w, const std::string& path, std::string* err) {
     const fs::path p(path);
@@ -152,7 +211,9 @@ void run_assay(World const& w, Shared& sh, std::thread& worker) {
 
 // The simulation thread: owns the world, runs it at the requested speed,
 // publishes a frame about 15 times a second, and autosaves.
-void simulate(World& world, const Options& o, Shared& sh) {
+void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
+    World* wp = &*wopt;
+#define world (*wp)  // the current world; a new one can replace it
     const double tps = world.config().ticks_per_second;
     const auto publish_every = std::chrono::milliseconds(66);
     const auto autosave_every = std::chrono::duration<double>(o.autosave_minutes * 60.0);
@@ -183,8 +244,74 @@ void simulate(World& world, const Options& o, Shared& sh) {
             cmds.swap(sh.commands);
         }
         for (const auto& c : cmds) {
+            const auto part = split(c, '\t');
             if (c == "save") do_save();
             else if (c == "assay") run_assay(world, sh, assay_worker);
+            else if (part[0] == "extinction" && part.size() == 2) {
+                world.set_reseed(part[1] != "1");
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.reseed = world.config().reseed;
+            } else if (part[0] == "save_family" && part.size() == 4) {
+                // id, "family" or "species", name
+                const uint64_t id = std::strtoull(part[1].c_str(), nullptr, 10);
+                FamilyFile f;
+                f.name = safe_name(part[3]);
+                f.genomes = world.relatives_of(id, part[2] == "species");
+                f.from_day = world.day();
+                for (const auto& cr : world.creatures())
+                    if (cr.id == id) { f.generation = cr.generation; f.hue = cr.genome.hue; }
+                std::string msg;
+                if (f.genomes.empty()) msg = "That creature is no longer alive, so nothing was saved.";
+                else {
+                    std::error_code ec;
+                    fs::create_directories(families_dir(o), ec);
+                    fs::path p = families_dir(o) / (f.name + ".vfam");
+                    for (int k = 2; fs::exists(p); ++k) p = families_dir(o) / (f.name + " " + std::to_string(k) + ".vfam");
+                    std::string err;
+                    msg = save_family(p.string(), f, &err)
+                              ? "Saved " + std::to_string(f.genomes.size()) + " creatures as \"" + p.stem().string() + "\"."
+                              : "Could not save: " + err;
+                }
+                const std::string list = list_families(o);
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.notice = msg;
+                sh.families_json = list;
+            } else if (part[0] == "new_world" && part.size() == 4) {
+                // seed, allow extinction (1/0), comma-separated family files
+                do_save();
+                std::string msg;
+                std::error_code ec;
+                const fs::path backup = fs::path(o.world_path).replace_extension("") .string() + "-before-day-" +
+                                        std::to_string(static_cast<int>(world.day())) + ".veldt";
+                fs::copy_file(o.world_path, backup, fs::copy_options::overwrite_existing, ec);
+                Config cfg;
+                cfg.seed = std::strtoull(part[1].c_str(), nullptr, 10);
+                cfg.reseed = part[2] != "1";
+                std::vector<std::vector<Genome>> fams;
+                std::vector<std::string> names;
+                for (const auto& file : split(part[3], ',')) {
+                    if (file.empty() || file.find('/') != std::string::npos || fams.size() >= 4) continue;
+                    std::string err;
+                    auto f = load_family((families_dir(o) / file).string(), &err);
+                    if (!f || f->genomes.empty()) { msg += "Skipped " + file + ": " + err + " "; continue; }
+                    fams.push_back(std::move(f->genomes));
+                    names.push_back(f->name);
+                }
+                if (fams.empty()) wopt.emplace(cfg);
+                else wopt.emplace(World::founded(cfg, fams, names));
+                wp = &*wopt;
+                saved_tick = ~0ull;
+                do_save();
+                msg += "Started a new world (seed " + part[1] + (fams.empty() ? ", random creatures" : ", " + std::to_string(fams.size()) + " saved famil" + (fams.size() == 1 ? "y" : "ies")) +
+                       "). The old one is kept as " + backup.filename().string() + ".";
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.notice = msg;
+                sh.meta = encode::world_meta(world);
+                sh.stats = world.stats();
+                sh.extinct_day = -1.0f;
+                sh.reseed = world.config().reseed;
+                ++sh.world_number;
+            }
         }
 
         const auto now = Clock::now();
@@ -220,6 +347,10 @@ void simulate(World& world, const Options& o, Shared& sh) {
             sh.population = static_cast<int>(world.creatures().size());
             sh.food = static_cast<int>(world.food().size());
             sh.births = world.total_births();
+            if (world.creatures().empty() && !world.config().reseed && sh.extinct_day < 0.0f) {
+                sh.extinct_day = world.day();
+                sh.paused = true;  // nothing left to watch evolve
+            }
             if (win >= 1.0) {
                 sh.achieved_speed = static_cast<double>(speed_window_ticks) / win / tps;
                 speed_window_start = Clock::now();
@@ -234,6 +365,7 @@ void simulate(World& world, const Options& o, Shared& sh) {
     }
     do_save();
     if (assay_worker.joinable()) assay_worker.join();
+#undef world
 }
 
 // ---------------------------------------------------------------------------
@@ -279,6 +411,19 @@ std::string query_param(const std::string& query, const std::string& key) {
     return {};
 }
 
+std::string url_decode(const std::string& v) {
+    std::string out;
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i] == '+') out += ' ';
+        else if (v[i] == '%' && i + 2 < v.size() && std::isxdigit(static_cast<unsigned char>(v[i + 1])) &&
+                 std::isxdigit(static_cast<unsigned char>(v[i + 2]))) {
+            out += static_cast<char>(std::strtol(v.substr(i + 1, 2).c_str(), nullptr, 16));
+            i += 2;
+        } else out += v[i];
+    }
+    return out;
+}
+
 std::string status_json(Shared& sh, const Options& o) {
     std::ostringstream s;
     s << "{\"tick\":" << sh.tick << ",\"day\":" << sh.day << ",\"population\":" << sh.population
@@ -286,7 +431,9 @@ std::string status_json(Shared& sh, const Options& o) {
       << ",\"speed\":" << sh.speed << ",\"achieved_speed\":" << sh.achieved_speed << ",\"saved_day\":" << sh.saved_day
       << ",\"save_error\":" << encode::json_string(sh.save_error) << ",\"world_path\":" << encode::json_string(o.world_path)
       << ",\"stats_count\":" << sh.stats.size() << ",\"assay_running\":" << (sh.assay_running ? "true" : "false")
-      << ",\"assay_day\":" << sh.assay_day << ",\"assay\":" << sh.assay_json << '}';
+      << ",\"assay_day\":" << sh.assay_day << ",\"assay\":" << sh.assay_json
+      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
+      << ",\"world_number\":" << sh.world_number << ",\"notice\":" << encode::json_string(sh.notice) << '}';
     return s.str();
 }
 
@@ -330,6 +477,10 @@ void handle(int fd, Shared& sh, const Options& o) {
         s << "{\"from\":" << std::min(from, sh.stats.size()) << ",\"stats\":" << encode::stats(sh.stats, from) << '}';
         return respond(fd, 200, "application/json", s.str());
     }
+    if (method == "GET" && path == "/api/families") {
+        std::lock_guard<std::mutex> lk(sh.mu);
+        return respond(fd, 200, "application/json", sh.families_json);
+    }
     if (path == "/api/control") {
         if (method != "POST") return respond(fd, 405, "text/plain", "use POST");
         const std::string cmd = query_param(query, "cmd");
@@ -342,6 +493,18 @@ void handle(int fd, Shared& sh, const Options& o) {
             sh.speed = v;
             sh.paused = false;
         } else if (cmd == "save" || cmd == "assay") sh.commands.push_back(cmd);
+        else if (cmd == "extinction") sh.commands.push_back("extinction\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
+        else if (cmd == "save_family") {
+            const std::string by = query_param(query, "by") == "species" ? "species" : "family";
+            sh.commands.push_back("save_family\t" + query_param(query, "id") + "\t" + by + "\t" + url_decode(query_param(query, "name")));
+            sh.notice = "Saving...";
+        } else if (cmd == "new_world") {
+            std::string fams = url_decode(query_param(query, "families"));
+            for (char& ch : fams) if (ch == '\t') ch = ' ';
+            sh.commands.push_back("new_world\t" + std::to_string(std::strtoull(query_param(query, "seed").c_str(), nullptr, 10)) + "\t" +
+                                  (query_param(query, "extinct") == "1" ? "1" : "0") + "\t" + fams);
+            sh.notice = "Starting a new world...";
+        }
         else return respond(fd, 400, "text/plain", "unknown command");
         return respond(fd, 200, "application/json", status_json(sh, o));
     }
@@ -383,6 +546,8 @@ int main(int argc, char** argv) {
     sh.frame = encode::frame(*world);
     sh.tick = world->tick();
     sh.day = world->day();
+    sh.reseed = world->config().reseed;
+    sh.families_json = list_families(o);
 
     const int srv = ::socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
@@ -400,7 +565,7 @@ int main(int argc, char** argv) {
     std::signal(SIGTERM, on_signal);
     std::signal(SIGPIPE, SIG_IGN);
 
-    std::thread sim([&] { simulate(*world, o, sh); });
+    std::thread sim([&] { simulate(world, o, sh); });
 
     const std::string url = "http://127.0.0.1:" + std::to_string(o.port) + "/";
     std::printf("Veldt is live at %s  (Ctrl-C to stop; the world saves itself)\n", url.c_str());

@@ -26,6 +26,7 @@ const VV = (() => {
         health: F.health_pct != null ? g('health_pct') / 100 : 1, pain: F.pain100 != null ? g('pain100') / 100 : 0,
         body: F.hydration_pct != null ? { hyd: g('hydration_pct') / 100, temp: g('temp100') / 100, fat: g('fat_pct') / 100,
           stamina: g('stamina_pct') / 100, coat: g('coat100') / 100, diet: g('diet100') / 100, species: g('species'), held: g('held_kind') } : null,
+        family: F.family != null ? g('family') : 0,
       });
     }
     const wolves = [];
@@ -254,7 +255,12 @@ const VV = (() => {
         ctx.strokeStyle = `hsla(${c.hue}, 70%, 45%, ${0.7 * (1 - k)})`; ctx.lineWidth = 1.5; ctx.stroke();
       }
     }
+    const fams = meta.families && meta.families.length > 1;
     for (const c of fr.creatures) {
+      if (fams && c.family) {  // ring in the founding family's colour
+        ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), Math.max(5, c.r * S * scale) * 1.35, 0, Math.PI * 2);
+        ctx.strokeStyle = FAMILY_COLORS[c.family - 1]; ctx.lineWidth = 2; ctx.stroke();
+      }
       drawBody(ctx, X(c.x), Y(c.y), c.h, Math.max(5, c.r * S * scale), c.hue,
         { energy: c.energy, biting: c.flags & 2, resting: c.flags & 4, ate: c.flags & 1 });
     }
@@ -345,6 +351,7 @@ const VV = (() => {
         <span>Coat</span><span>${c.body.coat.toFixed(2)} (started at 0.30)</span>
         <span>Diet</span><span>${c.body.diet < 0.35 ? 'plant eater' : c.body.diet > 0.65 ? 'meat eater' : 'eats both'} (${c.body.diet.toFixed(2)})</span>
         <span>Species</span><span>#${c.body.species}</span>` : ''}
+        ${c.family && meta.families && meta.families[c.family - 1] ? `<span>Founding family</span><span><i class="fam-dot" style="background:${FAMILY_COLORS[c.family - 1]}"></i>${esc(meta.families[c.family - 1])}</span>` : ''}
       </div>`;
   }
 
@@ -464,7 +471,11 @@ const VV = (() => {
         { name: 'species', values: s.species, color: '#4f9a7d', fmt: Math.round },
       ] : [];
     }
-    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects]);
+    if (ids.families) {
+      defs[ids.families] = s => (opts.families || []).map((name, k) => s['family' + (k + 1)] ?
+        { name, values: s['family' + (k + 1)], color: FAMILY_COLORS[k], fmt: Math.round } : null).filter(Boolean);
+    }
+    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families]);
     const hover = {};
     const one = id => {
       const s = getStats(); if (!s || !s.day.length) return;
@@ -487,6 +498,9 @@ const VV = (() => {
       .map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
     return { draw: () => Object.keys(defs).filter(id => document.getElementById(id)).forEach(one) };
   }
+
+  const FAMILY_COLORS = ['#c0492f', '#3d6b8f', '#c9a227', '#4f9a7d'];
+  const esc = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
   // ---- Map key ---------------------------------------------------------------
   function drawKey() {
@@ -518,5 +532,5 @@ const VV = (() => {
   }
   function timeOfDay(light) { return light == null ? '' : light < 0.15 ? 'night' : light < 0.5 ? 'dusk or dawn' : 'day'; }
 
-  return { css, hsl, decode, blend, seasonName, timeOfDay, drawObject, drawBody, drawWolf, drawGrazer, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
+  return { FAMILY_COLORS, esc, css, hsl, decode, blend, seasonName, timeOfDay, drawObject, drawBody, drawWolf, drawGrazer, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
 })();

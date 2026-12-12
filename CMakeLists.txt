@@ -23,6 +23,7 @@ add_library(veldt_core
   core/src/grazer.cpp
   core/src/body.cpp
   core/src/terrain.cpp
+  core/src/family.cpp
 )
 target_include_directories(veldt_core PUBLIC core/include)
 target_compile_options(veldt_core PRIVATE ${VELDT_WARNINGS})
@@ -50,6 +51,7 @@ add_executable(veldt_tests
   tests/test_wolves.cpp
   tests/test_grazers.cpp
   tests/test_body.cpp
+  tests/test_family.cpp
 )
 target_include_directories(veldt_tests PRIVATE core/src)  # for the frozen v1 structs
 target_link_libraries(veldt_tests PRIVATE veldt_core)

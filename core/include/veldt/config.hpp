@@ -115,6 +115,10 @@ struct Config {
     // --- Population -------------------------------------------------------
     int  initial_creatures = 150;
     int  min_creatures = 30;          // below this, reseed from the hall of fame
+    bool reseed = true;               // false: no refilling, so the creatures can die out
+    // Founding families of a world started from saved families (up to 4),
+    // shown by name. Empty names: a normal world.
+    char family_names[4][32] = {};
     int  max_creatures = 400;         // reproduction fails above this
     bool heredity = true;             // false = control run: offspring get random brains
     int  hall_of_fame_size = 48;

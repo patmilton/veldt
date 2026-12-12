@@ -36,7 +36,9 @@
         <button id="zoom" title="Zoom in on the selected creature">Zoom in</button>
         <button id="clear">Clear selection</button>
         <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
+        <label class="check" title="When on, the world is never refilled from its best past creatures, so they can die out"><input type="checkbox" id="extinction"> Allow extinction</label>
       </div>
+      <div class="extinct" id="extinct" hidden></div>
       <div class="readout">
         <div class="stat"><b id="r-day">–</b><span>day</span></div>
         <div class="stat"><b id="r-pop">–</b><span>creatures alive</span></div>
@@ -71,6 +73,29 @@
     <section class="card">
       <h2>Selected creature</h2>
       <div id="insp-body"></div>
+      <div class="controls" id="fam-save" hidden>
+        <button id="save-family" title="Save this creature and its close relatives (about ten generations back) to start new worlds with">Save its family</button>
+        <button id="save-species" title="Save every living member of this creature's species">Save its species</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>New world</h2>
+      <p class="explain">Start over on a fresh map. Tick saved families to make them the first creatures, each settling in its own corner, so you can compare how they survive and behave. With none ticked, the world starts from random brains. The current world is kept as a backup file.</p>
+      <div class="fam-list" id="fam-list"></div>
+      <div class="controls">
+        <label class="check">Map seed <input type="number" id="new-seed" min="1" style="width:90px"></label>
+        <label class="check"><input type="checkbox" id="new-extinct" checked> Allow extinction</label>
+        <button id="new-world">Start new world</button>
+      </div>
+      <div class="notice" id="notice"></div>
+    </section>
+    <section class="card" id="fam-card" hidden>
+      <div class="chart-block">
+        <h2>Founding families</h2>
+        <p class="explain">How many living creatures descend from each family this world started with. Children of two families count for the mother's side.</p>
+        <canvas class="chart" id="c-families"></canvas>
+        <div class="legend" id="fam-legend"></div>
+      </div>
     </section>
     <section class="card">
       <h2>Skill test</h2>
@@ -135,6 +160,7 @@ const POLL_MS = 100, STATS_MS = 2000, MAX_FPS = 30;
 let meta = null, status = null, stats = null, charts = null;
 let prev = null, curr = null, currAt = 0, interval = POLL_MS;
 let selected = null, zoomed = false, view = null, connected = false;
+let lastNotice = null, worldNumber = null;
 const trail = [];   // recent positions of the selected creature
 
 async function getJSON(url, opts) {
@@ -148,7 +174,8 @@ async function start() {
   meta = await getJSON('/api/meta');
   const s = await getJSON('/api/stats?from=0');
   stats = s.stats;
-  charts = VV.charts({ pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', body: 'c-body', objects: 'c-objects', genesLegend: 'gene-legend' }, () => stats);
+  charts = VV.charts({ families: 'c-families', pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', body: 'c-body', objects: 'c-objects', genesLegend: 'gene-legend' }, () => stats, { families: meta.families });
+  setupFamilies();
   charts.draw(); VV.drawKey();
   pollFrame(); setInterval(pollStats, STATS_MS);
   requestAnimationFrame(render);
@@ -204,6 +231,12 @@ function showStatus() {
   el.innerHTML = `<span class="live-dot ${s.paused ? 'paused' : ''}"></span>${s.paused ? 'paused' : 'live at ' + speed} · ${saved}`;
   $('play').textContent = s.paused ? 'Play' : 'Pause';
   for (const b of $('speeds').children) b.classList.toggle('on', !s.paused && +b.dataset.x === s.speed);
+  $('extinction').checked = !s.reseed;
+  $('extinct').hidden = !(s.extinct_day >= 0);
+  if (s.extinct_day >= 0) $('extinct').textContent = `The creatures died out on day ${s.extinct_day.toFixed(1)}. Start a new world below, perhaps from a saved family.`;
+  if (s.notice !== lastNotice) { lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); }
+  if (worldNumber != null && s.world_number !== worldNumber) { location.reload(); return; }
+  worldNumber = s.world_number;
   const a = s.assay;
   $('assay').disabled = s.assay_running;
   $('assay').textContent = s.assay_running ? 'Testing…' : 'Run skill test now';
@@ -230,7 +263,25 @@ function render(now) {
   $('r-gen').textContent = n ? (curr.creatures.reduce((s, c) => s + c.gen, 0) / n).toFixed(1) : '–';
   $('r-season').textContent = VV.seasonName(curr.season) + (curr.light != null && curr.light < 0.15 ? ' · night' : '');
   $('insp-body').innerHTML = VV.inspectorHTML(curr.creatures.find(c => c.id === selected), meta, selected);
+  $('fam-save').hidden = !curr.creatures.some(c => c.id === selected);
   $('zoom').classList.toggle('on', zoomed);
+}
+
+function setupFamilies() {
+  $('new-seed').value = Math.floor(Math.random() * 9000) + 1000;
+  const names = meta.families || [];
+  $('fam-card').hidden = names.length === 0;
+  $('fam-legend').innerHTML = names.map((n, k) => `<span><i style="background:${VV.FAMILY_COLORS[k]}"></i>${VV.esc(n)}</span>`).join('');
+  refreshFamilies();
+}
+async function refreshFamilies() {
+  let list = [];
+  try { list = await getJSON('/api/families'); } catch (e) { return; }
+  const was = new Set([...document.querySelectorAll('#fam-list input:checked')].map(i => i.value));
+  $('fam-list').innerHTML = list.length ? list.map(f => f.error
+    ? `<label><input type="checkbox" disabled> ${VV.esc(f.file)} <span class="meta">(${VV.esc(f.error)})</span></label>`
+    : `<label><input type="checkbox" value="${VV.esc(f.file)}" ${was.has(f.file) ? 'checked' : ''}><i class="fam-dot" style="background:hsl(${f.hue}, 55%, 50%)"></i>${VV.esc(f.name)} <span class="meta">${f.count} creatures, saved on day ${Math.floor(f.day)}, generation ${f.generation}</span></label>`).join('')
+    : '<span class="meta">No saved families yet. Click a creature on the map, then "Save its family".</span>';
 }
 
 function select(id) { selected = id; trail.length = 0; if (id == null) zoomed = false; }
@@ -243,6 +294,22 @@ $('play').onclick = () => control(status && status.paused ? 'play' : 'pause');
 for (const b of $('speeds').children) b.onclick = () => control('speed', `&x=${b.dataset.x}`);
 $('save').onclick = () => control('save');
 $('assay').onclick = () => control('assay');
+$('extinction').onchange = e => control('extinction', `&on=${e.target.checked ? 1 : 0}`);
+const saveAs = by => {
+  if (selected == null) return;
+  const name = prompt(by === 'species' ? 'Name for this species:' : 'Name for this family:', `Day ${Math.floor(curr.t / (meta.ticks_per_second * meta.seconds_per_day))} ${by}`);
+  if (name) control('save_family', `&id=${selected}&by=${by}&name=${encodeURIComponent(name)}`);
+};
+$('save-family').onclick = () => saveAs('family');
+$('save-species').onclick = () => saveAs('species');
+$('new-world').onclick = () => {
+  const picked = [...document.querySelectorAll('#fam-list input:checked')].map(i => i.value);
+  if (picked.length > 4) { $('notice').textContent = 'Pick at most four families.'; return; }
+  const seed = Math.max(1, Math.floor(+$('new-seed').value || 1));
+  const what = picked.length ? `${picked.length} saved famil${picked.length > 1 ? 'ies' : 'y'}` : 'random creatures';
+  if (!confirm(`Start a new world (map seed ${seed}) with ${what}? The current world is saved and kept as a backup file.`)) return;
+  control('new_world', `&seed=${seed}&extinct=${$('new-extinct').checked ? 1 : 0}&families=${encodeURIComponent(picked.join(','))}`);
+};
 window.addEventListener('resize', () => charts && charts.draw());
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (charts) { charts.draw(); VV.drawKey(); } });
 

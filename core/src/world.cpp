@@ -924,6 +924,7 @@ void World::try_reproduce(Creature& c) {
                                child.radius, nullptr);
     child.heading = rng_.range(-kPi, kPi);
     child.species = c.species;
+    child.family = c.family;
     child.hydration = std::max(0.5f, c.hydration);
     child.body_temp = c.body_temp;
     child.genome = std::move(child_genome);
@@ -1033,7 +1034,7 @@ void World::consider_hall_of_fame(const Creature& c) {
 }
 
 void World::reseed_if_needed() {
-    if (static_cast<int>(creatures_.size()) >= cfg_.min_creatures) return;
+    if (!cfg_.reseed || static_cast<int>(creatures_.size()) >= cfg_.min_creatures) return;
     // At most one per tick, so a crash refills gently.
     Genome g;
     uint32_t gen = 0;
@@ -1073,6 +1074,8 @@ void World::record_stats() {
     s.meat_eaten = win_meat_eaten_;
     win_thirst_deaths_ = win_throws_ = win_stone_hits_ = win_meat_eaten_ = 0;
     for (const auto& sp : species_) s.species += sp.members >= 2;
+    for (const auto& c : creatures_)
+        if (c.family >= 1 && c.family <= 4) ++s.family_pop[c.family - 1u];
     if (!creatures_.empty()) {
         double hy = 0, bt = 0, ft = 0, co = 0, di = 0;
         for (const auto& c : creatures_) {

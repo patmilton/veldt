@@ -17,6 +17,15 @@ main { display: grid; grid-template-columns: minmax(340px, 720px) minmax(300px, 
 .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 #world { width: 100%; aspect-ratio: 1; display: block; border-radius: 8px; cursor: crosshair; }
+.fam-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
+.notice { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.notice.bad { color: #c0492f; }
+.fam-list { display: grid; gap: 6px; margin: 10px 0; font-size: 13px; }
+.fam-list label { display: flex; gap: 8px; align-items: center; }
+.fam-list .meta { color: var(--muted); }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+input[type=number], input[type=text] { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line, #8884); background: transparent; color: inherit; }
+.extinct { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #c0492f22; color: inherit; font-size: 14px; }
 .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 button, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
                  border-radius: 8px; padding: 5px 12px; cursor: pointer; }
