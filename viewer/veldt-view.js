@@ -487,6 +487,16 @@ const VV = (() => {
     push(bilateral(61, 62, 'Long object', '#7a5a2e'));
     push(bilateral(63, 64, 'Edible object', '#5f8f3a'));
     push(bilateral(65, 66, 'High fruit', '#c0492f'));
+    // Shelter (v13): felt temperature here, felt wind here.
+    if (v(67) < -0.2) push({ label: 'Cold here', val: Math.min(1, -v(67)), color: '#3d6b8f' });
+    if (v(68) > 0.15) push({ label: 'Windy here', val: v(68), color: '#8a8fa8' });
+    // The nearest creature in sight (v13).
+    if (v(69) > 0.05 || v(70) > 0.05 || v(71) > 0.05) {
+      const feel = [v(69) > 0.5 && 'hard', v(70) > 0.5 && 'long', v(71) > 0.3 && 'edible'].filter(Boolean);
+      push({ label: `Neighbour holds: ${feel.length ? feel.join(', ') : 'something small'}`, val: Math.max(v(69), v(70), v(71)), color: '#6b625a' });
+    }
+    if (v(72) > 0.5) push({ label: 'Neighbour eating', val: 0.9, color: '#5f8f3a' });
+    if (v(73) > 0.5) push({ label: 'Neighbour resting', val: 0.6, color: '#8a5fa8' });
     if (v(15) > 0.5) push({ label: 'Bumped', val: 1, color: '#c07a3c' });
     if (v(16) > 0.5) push({ label: 'Just ate', val: 1, color: '#5f8f3a' });
     if (Math.abs(v(56)) > 0.2) push({ label: v(56) > 0 ? 'Uphill ahead' : 'Downhill ahead', val: Math.min(1, Math.abs(v(56))), color: '#6b625a' });
@@ -666,9 +676,10 @@ const VV = (() => {
         { name: 'hits / d', values: perDay(s.stone_hits), color: '#c0492f', fmt: Math.round },
         { name: 'meat / d', values: perDay(s.meat_eaten), color: '#8a3a3a', fmt: Math.round },
         { name: 'species', values: s.species, color: '#4f9a7d', fmt: Math.round },
+        ...(s.drops ? [{ name: 'set down / d', values: perDay(s.drops), color: '#8a8fa8', fmt: Math.round }] : []),
         ...(s.nuts_cracked ? [
-          { name: 'nuts cracked with a stone / d', values: perDay(s.nuts_cracked), color: '#7a5a2e', fmt: Math.round },
-          { name: 'nuts hit by a thrown stone / d', values: perDay(s.nuts_smashed), color: '#b08a50', fmt: Math.round },
+          { name: 'nuts cracked with a tool / d', values: perDay(s.nuts_cracked), color: '#7a5a2e', fmt: Math.round },
+          { name: 'nuts hit by a throw / d', values: perDay(s.nuts_smashed), color: '#b08a50', fmt: Math.round },
           { name: 'fruit knocked down / d', values: perDay(s.fruit_knocked), color: '#d0603a', fmt: Math.round },
         ] : []),
       ] : [];
@@ -685,11 +696,21 @@ const VV = (() => {
         { name: 'wind %', values: smooth(s.wind.map(v => v * 100)), color: '#8a8fa8', fmt: Math.round },
       ] : [];
     }
+    if (ids.shelter) {
+      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
+      defs[ids.shelter] = s => s.shelter ? [
+        { name: 'shelter of cold creatures %', values: smooth(s.shelter), color: '#2f6b2f', fmt: Math.round },
+        { name: 'shelter at random spots %', values: smooth(s.shelter_baseline), color: '#9aa08f', fmt: Math.round },
+        { name: 'felt temperature ×100', values: s.felt_temp.map(v => v * 100), color: '#3d6b8f', fmt: Math.round },
+        { name: 'feeling cold', values: s.cold_creatures, color: '#8a8fa8', fmt: Math.round },
+        { name: 'froze / d', values: perDay(s.cold_deaths), color: '#c0492f', fmt: Math.round },
+      ] : [];
+    }
     if (ids.families) {
       defs[ids.families] = s => (opts.families || []).map((name, k) => s['family' + (k + 1)] ?
         { name, values: s['family' + (k + 1)], color: FAMILY_COLORS[k], fmt: Math.round } : null).filter(Boolean);
     }
-    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families, ids.land]);
+    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families, ids.land, ids.shelter]);
     const hover = {}, hidden = {}, legKey = {};
 
     const syncLegend = (id, all) => {

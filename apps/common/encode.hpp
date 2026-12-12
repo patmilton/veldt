@@ -211,6 +211,18 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("trees", [](const StatsSample& x) { return x.trees; });
     series("sprouted", [](const StatsSample& x) { return x.sprouted; });
     series("trees_died", [](const StatsSample& x) { return x.trees_died; });
+    series("drops", [](const StatsSample& x) { return x.drops; });
+    series("cold_deaths", [](const StatsSample& x) { return x.cold_deaths; });
+    series("cold_creatures", [](const StatsSample& x) { return x.cold_creatures; });
+    series("felt_temp", [](const StatsSample& x) { return std::round(x.mean_felt_temp * 100) / 100; });
+    // Shelter of creatures feeling cold: null when nobody felt cold.
+    series("shelter", [](const StatsSample& x) {
+        if (x.cold_creatures == 0) return std::string("null");
+        std::ostringstream o;
+        o << std::round(x.shelter * 1000) / 10;
+        return o.str();
+    });
+    series("shelter_baseline", [](const StatsSample& x) { return std::round(x.shelter_baseline * 1000) / 10; });
     series("wind", [](const StatsSample& x) { return std::round(x.wind * 100) / 100; });
     series("nut_hardness", [](const StatsSample& x) { return std::round(x.mean_nut_hardness * 1000) / 1000; });
     series("plasticity", [](const StatsSample& x) { return std::round(x.mean_plasticity * 1000) / 1000; });

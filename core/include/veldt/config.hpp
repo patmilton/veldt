@@ -320,6 +320,21 @@ struct Config {
     // smashed by a throw), so learning can link the tool to the meal.
     float tool_reward = 0.12f;
 
+    // --- Shelter (save format v13) --------------------------------------------
+    // Nothing here builds shelter: stones, branches, trees and hills simply
+    // block wind on their downwind side, and things close around a body on
+    // several sides hold its heat in. Winter nights are colder, winter wind
+    // bites harder, and a body that gets too cold loses health.
+    bool  shelter = true;
+    float windbreak_range = 4.0f;     // how far upwind a blocker shelters
+    float enclosure_range = 2.5f;     // how close things must be to enclose
+    float enclosure_warmth = 0.2f;    // body warmth added when fully enclosed
+    float heat_trap = 0.6f;           // share of cooling slowed when fully enclosed
+    float night_cold = 0.25f;         // extra cold at midnight in midwinter
+    float winter_wind_chill = 0.3f;   // extra wind chill in midwinter
+    float frost_temp = -0.8f;         // body temperature below which cold hurts
+    float frost_dps = 3.0f;           // health lost per second per unit below frost_temp
+
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
 };

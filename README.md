@@ -57,6 +57,16 @@ Each creature's brain now changes during its life. A learner adds small random v
 - The *Tools* chart counts nuts cracked with a stone, nuts hit by a thrown stone and fruit knocked down. So far these happen by accident a few times a day; they will show up more if creatures evolve or learn them.
 - Save format is now v10. Older worlds load and get trees.
 
+## Shelter and watching others (save format v13)
+
+- **Windbreaks.** Stones, branches, trees and higher ground block the wind on their downwind side. Nothing builds shelter on purpose; it is just where things lie.
+- **Trapped heat.** Things close around a body on several sides (stones, branches, a tree's canopy) keep it warmer and slow its cooling.
+- **Harsher winters.** Winter nights are colder and winter wind bites harder. A body that gets too cold loses health and can freeze to death.
+- **New senses** (74 of 80 in use): the temperature and the wind felt at this spot, after shelter. And from the nearest creature in sight: what it holds (hard, long, edible), whether it just ate, and whether it is resting. So a lucky find or a sheltered nook can catch on nearby.
+- **Charts and highlights:** a *Shelter from the cold* chart (shelter of creatures feeling cold, against what chance alone gives at scattered spots; felt temperature; how many froze), a *set down / d* line, and highlights for gentle set-downs, shelter and freezing.
+- **Benchmark tool:** `./build/veldt_bench DAYS SEED on|off` runs a fresh world with learning on or off and summarises it in thirds. Results from 3 seeds x 60 days: [docs/benchmark-2026-12-13.md](docs/benchmark-2026-12-13.md).
+- Save format v13. v12, v11 and older worlds and saved families load.
+
 ## Tools by physical property, piles and tree turnover (save format v12)
 
 - **Objects have properties, not kinds.** Stones, branches, fruit and nuts differ in hardness, length, weight and food value, and tools work through those: anything hard and heavy held in the mouth helps crack a nut (a stone cracks any; a branch only soft ones), anything long knocks fruit from a tree, and a thrown object hits as hard as it is hard, heavy and fast.

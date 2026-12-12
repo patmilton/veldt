@@ -43,8 +43,13 @@ float World::ambient_temp(Vec2 at) const {
     if (year_event_ == 2 && warmth() < 0.0f) t -= 0.3f;
     if (in_water(at)) t -= 0.2f;
     t -= cfg_.altitude_cold * altitude(at);
-    if (cfg_.wind) t -= cfg_.wind_chill * wind_strength_ * exposure(at);
-    return std::clamp(t, -1.2f, 1.2f);
+    if (cfg_.wind) {
+        const float winter = std::max(0.0f, -warmth());
+        t -= (cfg_.wind_chill + (cfg_.shelter ? cfg_.winter_wind_chill * winter : 0.0f)) * wind_strength_ * exposure(at);
+    }
+    // Winter nights are bitter.
+    if (cfg_.shelter && cfg_.day_night) t -= cfg_.night_cold * (1.0f - light()) * std::max(0.0f, -warmth());
+    return std::clamp(t, -1.5f, 1.2f);
 }
 
 bool World::in_water(Vec2 p) const {
@@ -453,6 +458,7 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
             o->pos = clamp_to_world(mouth, kObjectRadius[o->kind], nullptr);
             o->vel = {};
             o->thrown_by = 0;
+            ++win_drops_;
             return;
         }
         // Otherwise it is thrown forward, harder the faster you run.
@@ -530,11 +536,20 @@ void World::body_upkeep(Creature& c, float dt) {
             if ((o.pos - c.pos).len2() < r * r) ++touching;
         });
         const float fat_frac = fat_cap > 0.0f ? c.fat / fat_cap : 0.0f;
-        const float target = ambient_temp(c.pos) + (g.coat - 0.3f) + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
+        const ShelterHere sh = shelter_at(c.pos);
+        c.windbreak = sh.windbreak;
+        c.enclosure = sh.enclosure;
+        c.felt_temp = felt_temp(c.pos, sh);
+        const float target = c.felt_temp + (g.coat - 0.3f) + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
                              cfg_.huddle_warmth * static_cast<float>(std::min(touching, 3));
-        c.body_temp += (target - c.body_temp) * std::min(1.0f, cfg_.body_heat_rate * dt);
+        float rate = cfg_.body_heat_rate;
+        // Enclosed, a body loses its heat more slowly.
+        if (target < c.body_temp) rate *= 1.0f - cfg_.heat_trap * sh.enclosure;
+        c.body_temp += (target - c.body_temp) * std::min(1.0f, rate * dt);
         c.body_temp = std::clamp(c.body_temp, -1.5f, 1.5f);
         if (c.body_temp < -0.3f) extra_cost += cfg_.cold_cost * (-0.3f - c.body_temp) * fade;
+        // Too cold for too long hurts.
+        if (cfg_.shelter && c.body_temp < cfg_.frost_temp) c.health -= cfg_.frost_dps * (cfg_.frost_temp - c.body_temp) * fade * dt;
     }
 
     // Thirst, worse when hot.

@@ -223,6 +223,8 @@ struct HighlightTracker {
     uint32_t last_gen_milestone = 0;
     bool extinct_logged = false;
     std::unordered_set<uint32_t> seen_species;
+    uint64_t total_drops = 0, next_drop_milestone = 1;
+    float next_shelter_day = 0.0f;
 
     void push(float day, const std::string& kind, const std::string& text, uint64_t cid = 0) {
         items.push_back({next_id++, day, kind, text, cid});
@@ -231,6 +233,11 @@ struct HighlightTracker {
 
     void reset(const World& w) {
         items.clear();
+        total_drops = 0;
+        for (const auto& s : w.stats()) total_drops += static_cast<uint64_t>(std::max(0, s.drops));
+        next_drop_milestone = 1;
+        while (next_drop_milestone <= total_drops) next_drop_milestone *= 10;
+        next_shelter_day = w.day();
         last_wolves_killed = w.total_wolves_killed();
         last_grazers_hunted = w.total_grazers_hunted();
         last_stats_count = w.stats().size();
@@ -314,7 +321,27 @@ struct HighlightTracker {
                     ? "Thrown objects hit wildlife (" + std::to_string(hits) + " hits)"
                     : "A thrown object hit a wolf or grazer", carrier);
             }
+            int drops = 0, froze = 0;
+            for (size_t i = last_stats_count; i < st.size(); ++i) { drops += st[i].drops; froze += st[i].cold_deaths; }
+            total_drops += static_cast<uint64_t>(drops);
+            if (total_drops >= next_drop_milestone) {
+                push(d, "tool", next_drop_milestone == 1 ? "A creature set an object down gently for the first time"
+                                                         : "Objects set down gently: " + std::to_string(next_drop_milestone));
+                while (next_drop_milestone <= total_drops) next_drop_milestone *= 10;
+            }
+            if (froze >= 3) push(d, "weather", std::to_string(froze) + " creatures froze to death");
             last_stats_count = st.size();
+        }
+        // A creature well sheltered while the open ground is bitterly cold
+        // (at most once a day).
+        if (d >= next_shelter_day) {
+            for (const auto& c : w.creatures()) {
+                if (w.ambient_temp(c.pos) < -0.4f && c.windbreak + c.enclosure > 1.0f) {
+                    push(d, "shelter", "A creature found shelter from the cold", c.id);
+                    next_shelter_day = std::floor(d) + 1.0f;
+                    break;
+                }
+            }
         }
         if (w.year_event() != 0 && (w.year() != last_year || w.year_event() != last_year_event)) {
             push(d, "weather", "Year " + std::to_string(w.year() + 1) +

@@ -173,3 +173,28 @@ TEST(v11_world_loads_with_new_senses_zeroed_and_runs_deterministically) {
     }
     std::remove(mid.c_str());
 }
+
+// A small world saved by the v12 build (seed 77, day 0.6), kept as a fixture.
+TEST(v12_world_loads_and_runs_deterministically) {
+    const std::string path = std::string(VELDT_TEST_DATA) + "/world_v12.veldt";
+    std::string err;
+    auto a = World::load(path, &err);
+    CHECK(a.has_value());
+    if (!a) { std::printf("  %s\n", err.c_str()); return; }
+    CHECK(a->creatures().size() == 4 && a->trees().size() == 18 && a->objects().size() == 120);
+    const Config d;
+    CHECK(a->config().shelter == d.shelter && a->config().frost_dps == d.frost_dps);
+    for (const auto& c : a->creatures()) CHECK(c.windbreak == 0.0f && c.enclosure == 0.0f && c.genome.hidden > 0);
+    auto b = World::load(path);
+    a->run_ticks(600);
+    b->run_ticks(300);
+    const std::string mid = (std::filesystem::temp_directory_path() / "veldt_v12_mid.veldt").string();
+    CHECK(b->save(mid));
+    auto c = World::load(mid);
+    CHECK(c.has_value());
+    if (c) {
+        c->run_ticks(300);
+        CHECK(c->hash() == a->hash());
+    }
+    std::remove(mid.c_str());
+}

@@ -413,6 +413,7 @@ TEST(letting_go_while_still_sets_an_object_down) {
         CHECK(was_held);
         CHECK(!moved_fast);
         CHECK(!w.stats().empty() && w.stats().back().throws == 0);
+        CHECK(!w.stats().empty() && w.stats().back().drops >= 1);  // it picks it up again and again
     }
     // Pushing forward: thrown.
     {
@@ -517,4 +518,100 @@ TEST(wind_carries_scent_downwind) {
     const float sd = bd->inputs[in::kScentLeft] + bd->inputs[in::kScentRight];
     const float su = bu->inputs[in::kScentLeft] + bu->inputs[in::kScentRight];
     CHECK(sd > su);
+}
+
+namespace {
+// A cold, windy, open arena: strong wind chill, so shelter matters.
+Config cold_arena() {
+    Config cfg = body_arena();
+    cfg.wind_chill = 8.0f;
+    cfg.frost_temp = -0.2f;
+    return cfg;
+}
+Vec2 upwind(const World& w) {
+    const Vec2 wd = w.wind();
+    return wd * (-1.0f / std::max(1e-6f, wd.len()));
+}
+}  // namespace
+
+TEST(objects_upwind_block_the_wind_downwind_do_not) {
+    Config cfg = cold_arena();
+    World w(cfg);
+    const Vec2 p{80, 80}, up = upwind(w);
+    const Vec2 side{-up.y, up.x};
+    const auto open = w.shelter_at(p);
+    CHECK(open.windbreak == 0.0f && open.enclosure == 0.0f);
+    // A short wall of stones and branches just upwind.
+    for (int k = -1; k <= 1; ++k) w.add_object(k == 0 ? obj::kBranch : obj::kStone, p + up * 1.6f + side * (0.9f * static_cast<float>(k)));
+    w.run_ticks(1);  // let them settle apart
+    const auto lee = w.shelter_at(p);
+    CHECK(lee.windbreak > 0.4f);
+    CHECK(w.felt_temp(p, lee) > w.felt_temp(p, open) + 0.15f);
+    // The same wall is no help on its windward side.
+    const auto windward = w.shelter_at(p + up * 3.2f);
+    CHECK(windward.windbreak < 0.1f);
+    // A tree upwind shelters too.
+    World w2(cfg);
+    w2.add_tree(p + upwind(w2) * 3.5f, tree::kNutTree);
+    CHECK(w2.shelter_at(p).windbreak > 0.3f);
+}
+
+TEST(being_closed_in_keeps_a_body_warm_and_alive) {
+    Config cfg = cold_arena();
+    World w(cfg);
+    const Vec2 a{40, 80}, b{120, 80};
+    // A ring of stones around a; b stands in the open.
+    for (int k = 0; k < 8; ++k) w.add_object(obj::kStone, a + Vec2::from_angle(static_cast<float>(k) * 0.785f) * 1.5f);
+    CHECK(w.shelter_at(a).enclosure > 0.9f);
+    CHECK(w.shelter_at(b).enclosure == 0.0f);
+    const uint64_t in = w.add_creature(doing(0.0f, false, false), a, 0.0f, 0.8f);
+    const uint64_t out = w.add_creature(doing(0.0f, false, false), b, 0.0f, 0.8f);
+    w.run_ticks(30 * 60);
+    const Creature* ci = by_id(w, in);
+    const Creature* co = by_id(w, out);
+    CHECK(ci != nullptr);  // the enclosed one lives
+    if (!ci) return;
+    CHECK(ci->health > 50.0f);
+    if (co) {  // the exposed one is colder and worse off, if alive at all
+        CHECK(ci->body_temp > co->body_temp + 0.1f);
+        CHECK(ci->health > co->health);
+    }
+}
+
+TEST(creatures_sense_the_shelter_where_they_stand) {
+    Config cfg = cold_arena();
+    World w(cfg);
+    const Vec2 p{80, 80}, up = upwind(w), side{-up.y, up.x};
+    for (int k = -1; k <= 1; ++k) w.add_object(obj::kStone, p + up * 1.6f + side * (0.9f * static_cast<float>(k)));
+    const uint64_t lee = w.add_creature(doing(0.0f, false, false), p, 0.0f, 0.8f);
+    const uint64_t open = w.add_creature(doing(0.0f, false, false), {20, 20}, 0.0f, 0.8f);
+    w.run_ticks(2);
+    const auto bl = w.inspect_brain(lee), bo = w.inspect_brain(open);
+    CHECK(bl && bo);
+    if (!bl || !bo) return;
+    CHECK(bl->inputs[in::kLocalWind] < bo->inputs[in::kLocalWind]);
+    CHECK(bl->inputs[in::kAmbientTemp] > bo->inputs[in::kAmbientTemp]);
+    CHECK(std::fabs(bo->inputs[in::kAmbientTemp] - std::clamp(by_id(w, open)->felt_temp, -1.0f, 1.0f)) < 1e-5f);
+}
+
+TEST(creatures_see_what_their_neighbour_holds_and_does) {
+    Config cfg = body_arena();
+    World w(cfg);
+    // The watcher faces +x; a neighbour ahead holds a branch and rests.
+    w.add_object(obj::kBranch, {86 + 0.8f + 0.45f, 80});
+    const uint64_t watcher = w.add_creature(doing(0.0f, false, false), {80, 80}, 0.0f, 0.8f);
+    w.add_creature(doing(0.0f, false, true, true), {86, 80}, 0.0f, 0.8f);
+    w.run_ticks(3);
+    const auto b = w.inspect_brain(watcher);
+    CHECK(b.has_value());
+    if (!b) return;
+    CHECK(b->inputs[in::kNeighborHeldLong] > 0.9f && b->inputs[in::kNeighborHeldHard] > 0.2f);
+    CHECK(b->inputs[in::kNeighborHeldEdible] == 0.0f);
+    CHECK(b->inputs[in::kNeighborResting] == 1.0f);
+    // A creature behind, out of sight, is not watched.
+    World w2(cfg);
+    const uint64_t watcher2 = w2.add_creature(doing(0.0f, false, false), {80, 80}, 0.0f, 0.8f);
+    w2.add_creature(doing(0.0f, false, false, true), {74, 80}, 0.0f, 0.8f);
+    w2.run_ticks(2);
+    CHECK(w2.inspect_brain(watcher2)->inputs[in::kNeighborResting] == 0.0f);
 }

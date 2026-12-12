@@ -172,6 +172,12 @@
         <canvas class="chart" id="c-land"></canvas>
         <div class="legend"></div>
       </div>
+      <div class="chart-block" data-tab="tools">
+        <h2>Shelter from the cold</h2>
+        <p class="explain">Stones, branches, trees and higher ground block the wind on their downwind side, and things close around a body on several sides keep its heat in. Nothing builds shelter on purpose. The green line is how sheltered the creatures feeling cold are; the grey line is the shelter at fixed scattered spots, what chance alone gives. Green above grey means creatures are finding (or making) shelter. A body that gets too cold loses health and can freeze.</p>
+        <canvas class="chart" id="c-shelter"></canvas>
+        <div class="legend"></div>
+      </div>
       <div class="chart-block" data-tab="overview">
         <h2>Food eaten per creature per minute</h2>
         <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
@@ -190,7 +196,7 @@ let selected = null, zoomed = false, view = null, connected = false;
 let lastNotice = null, worldNumber = null, lastHighlightsCount = -1;
 let brainData = null, highlights = [], activeTab = 'overview';
 const trail = [];   // recent positions of the selected creature
-const HL_COLORS = { wolf: '#c0492f', hunt: '#8a5a3c', tool: '#c07a3c', species: '#4f9a7d', weather: '#3d6b8f', gen: '#8a5fa8', pop: '#5f8f3a', warn: '#c9a227', extinct: '#c0492f' };
+const HL_COLORS = { wolf: '#c0492f', hunt: '#8a5a3c', tool: '#c07a3c', species: '#4f9a7d', weather: '#3d6b8f', gen: '#8a5fa8', pop: '#5f8f3a', warn: '#c9a227', extinct: '#c0492f', shelter: '#2f6b2f' };
 
 async function getJSON(url, opts) {
   const r = await fetch(url, { cache: 'no-store', ...opts });
@@ -203,7 +209,7 @@ async function start() {
   meta = await getJSON('/api/meta');
   const s = await getJSON('/api/stats?from=0');
   stats = s.stats;
-  charts = VV.charts({ families: 'c-families', pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', body: 'c-body', objects: 'c-objects', land: 'c-land', genesLegend: 'gene-legend' }, () => stats, { families: meta.families });
+  charts = VV.charts({ families: 'c-families', pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', body: 'c-body', objects: 'c-objects', land: 'c-land', shelter: 'c-shelter', genesLegend: 'gene-legend' }, () => stats, { families: meta.families });
   setupFamilies();
   refreshWorlds();
   refreshHighlights();

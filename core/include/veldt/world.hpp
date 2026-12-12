@@ -153,6 +153,10 @@ struct Creature {
     uint32_t mates = 0;        // children had with a partner
     bool alive = true;
     bool killed_by_wolf = false;
+    // Save format v13: shelter at this spot, updated each tick.
+    float windbreak = 0.0f;   // share of the wind blocked, 0..1
+    float enclosure = 0.0f;   // how closely surrounded, 0..1
+    float felt_temp = 0.0f;   // temperature felt here after shelter
 };
 
 struct HallOfFameEntry {
@@ -232,6 +236,13 @@ struct StatsSample {
     float mean_nut_hardness = 0.0f;  // of nut trees
     // Save format v12.
     int trees_died = 0;
+    // Save format v13.
+    int drops = 0;                  // objects set down gently
+    float shelter = 0.0f;           // mean shelter (wind blocked, enclosure) of creatures feeling cold, 0..1
+    float shelter_baseline = 0.0f;  // the same measured at random spots: what chance alone gives
+    int cold_creatures = 0;         // creatures feeling cold at the sample
+    int cold_deaths = 0;
+    float mean_felt_temp = 0.0f;
 };
 
 struct BrainSnapshot {
@@ -271,6 +282,14 @@ public:
     float light() const;
     // Outside temperature here and now, -1 freezing .. +1 hot.
     float ambient_temp(Vec2 at) const;
+    // Shelter at a spot: the share of the wind blocked upwind by objects,
+    // trees and higher ground, and how closely things surround it (other
+    // creatures are left out: huddling is counted separately).
+    struct ShelterHere { float windbreak = 0.0f, enclosure = 0.0f; };
+    ShelterHere shelter_at(Vec2 p) const;
+    // Open-ground temperature with the blocked wind chill given back and the
+    // enclosure's trapped warmth added.
+    float felt_temp(Vec2 p, const ShelterHere& s) const;
     bool in_water(Vec2 p) const;
     // Ground height 0 (lowest) .. 1 (highest), and its gradient per world unit.
     float altitude(Vec2 p) const;
@@ -444,6 +463,8 @@ private:
     float wind_angle_ = 0.0f, wind_strength_ = 0.3f;
     int win_sprouted_ = 0;
     int win_trees_died_ = 0;
+    int win_drops_ = 0;
+    int win_cold_deaths_ = 0;
     std::vector<Species> species_;
     uint32_t next_species_ = 1;
     float features_from_day_ = 0.0f;

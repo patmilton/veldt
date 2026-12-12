@@ -159,6 +159,7 @@ void World::step() {
             consider_hall_of_fame(c);
             ++win_deaths_;
             if (c.hydration <= 0.0f && !c.killed_by_wolf) ++win_thirst_deaths_;
+            else if (cfg_.shelter && !c.killed_by_wolf && c.body_temp < cfg_.frost_temp) ++win_cold_deaths_;
             if (c.held != 0)
                 if (Object* o = find_object(c.held)) o->held_by = 0;
         }
@@ -366,6 +367,8 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     // in any direction.
     float nearest_d2 = 1e30f;
     const Creature* nearest = nullptr;
+    float seen_d = 1e30f;
+    const Creature* seen = nullptr;  // nearest in sight
     auto check_creature = [&](size_t idx, const Creature& o) {
         if (o.id == c.id) return;
         const float od2 = (o.pos - c.pos).len2();
@@ -383,12 +386,31 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         if (s >= 0) {
             float& slot = x[static_cast<size_t>(in::kCreatureSector0 + s)];
             slot = std::max(slot, 1.0f - dist / vision);
+            if (dist < seen_d) { seen_d = dist; seen = &o; }
         }
     };
     if (use_hashes) creature_hash_.query(c.pos, vision, [&](uint32_t idx) { check_creature(idx, creatures_[idx]); });
     else for (size_t idx = 0; idx < creatures_.size(); ++idx) {
         if ((creatures_[idx].pos - c.pos).len2() <= vision2) check_creature(idx, creatures_[idx]);
     }
+    // The nearest creature in sight: what it holds, whether it just ate,
+    // whether it rests. Watching others is how a find can spread.
+    if (seen) {
+        if (seen->held != 0)
+            for (const auto& o : objects_)
+                if (o.id == seen->held) {
+                    const PhysicalProps p = object_props(o);
+                    x[in::kNeighborHeldHard] = p.hardness;
+                    x[in::kNeighborHeldLong] = p.length;
+                    x[in::kNeighborHeldEdible] = p.edible;
+                    break;
+                }
+        x[in::kNeighborAte] = seen->ate ? 1.0f : 0.0f;
+        x[in::kNeighborResting] = seen->act[out::kRest] > 0.5f ? 1.0f : 0.0f;
+    }
+    // Shelter: what this spot feels like (from the last body update).
+    if (cfg_.temperature) x[in::kAmbientTemp] = std::clamp(c.felt_temp, -1.0f, 1.0f);
+    if (cfg_.wind) x[in::kLocalWind] = std::clamp(wind_strength_ * exposure(c.pos) * (1.0f - c.windbreak), 0.0f, 1.0f);
 
     // Wolves: sensed all the way round, like prey animals that hear and smell
     // danger behind them. Ahead, a wolf lands in the sight sector it is in;
@@ -1227,6 +1249,34 @@ void World::record_stats() {
     win_sprouted_ = 0;
     s.trees_died = win_trees_died_;
     win_trees_died_ = 0;
+    s.drops = win_drops_;
+    s.cold_deaths = win_cold_deaths_;
+    win_drops_ = win_cold_deaths_ = 0;
+    if (cfg_.shelter) {
+        // Shelter of creatures feeling the cold, against the shelter found at
+        // fixed scattered spots (what chance alone would give).
+        double sh = 0.0, ft = 0.0;
+        int cold = 0;
+        for (const auto& c : creatures_) {
+            ft += c.felt_temp;
+            if (ambient_temp(c.pos) < -0.2f) { ++cold; sh += 0.5 * (c.windbreak + c.enclosure); }
+        }
+        s.cold_creatures = cold;
+        s.shelter = cold ? static_cast<float>(sh / cold) : 0.0f;
+        if (!creatures_.empty()) s.mean_felt_temp = static_cast<float>(ft / static_cast<double>(creatures_.size()));
+        double base = 0.0;
+        int n = 0;
+        for (int i = 1; i <= 64; ++i) {
+            // Halton (2, 3) points: evenly scattered, no random numbers used.
+            auto halton = [](int k, int b) { float f = 1.0f, r = 0.0f; while (k > 0) { f /= static_cast<float>(b); r += f * static_cast<float>(k % b); k /= b; } return r; };
+            const Vec2 p{halton(i, 2) * cfg_.world_size, halton(i, 3) * cfg_.world_size};
+            if (in_water(p)) continue;
+            const ShelterHere h = shelter_at(p);
+            base += 0.5 * (h.windbreak + h.enclosure);
+            ++n;
+        }
+        s.shelter_baseline = n ? static_cast<float>(base / n) : 0.0f;
+    }
     s.trees = static_cast<int>(trees_.size());
     s.wind = wind_strength_;
     if (soil_n_) {

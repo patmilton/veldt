@@ -18,7 +18,7 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // Widened from 64 to 80 in save format v12, leaving room for shelter, fire
 // and social senses.
 constexpr int kInputs = 80;
-constexpr int kUsedInputs = 67;
+constexpr int kUsedInputs = 74;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -76,6 +76,17 @@ constexpr int kEdibleObjLeft = 63;
 constexpr int kEdibleObjRight = 64;
 constexpr int kHighFoodLeft = 65;             // fruit hanging in a tree, out of reach
 constexpr int kHighFoodRight = 66;
+// Shelter (v13): the temperature felt at this spot after windbreaks and
+// enclosure (-1 freezing .. +1 hot), and the wind felt here (0 calm .. 1).
+constexpr int kAmbientTemp = 67;
+constexpr int kLocalWind = 68;
+// The nearest creature in sight (v13): what it holds (same properties as
+// one's own held object), whether it just ate, whether it is resting.
+constexpr int kNeighborHeldHard = 69;
+constexpr int kNeighborHeldLong = 70;
+constexpr int kNeighborHeldEdible = 71;
+constexpr int kNeighborAte = 72;
+constexpr int kNeighborResting = 73;
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.

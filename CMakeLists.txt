@@ -25,9 +25,13 @@ add_library(veldt_core
   core/src/terrain.cpp
   core/src/family.cpp
   core/src/soil.cpp
+  core/src/shelter.cpp
 )
 target_include_directories(veldt_core PUBLIC core/include)
 target_compile_options(veldt_core PRIVATE ${VELDT_WARNINGS})
+
+add_executable(veldt_bench tools/bench.cpp)
+target_link_libraries(veldt_bench PRIVATE veldt_core)
 
 add_executable(veldt_headless apps/headless/main.cpp)
 target_link_libraries(veldt_headless PRIVATE veldt_core)
