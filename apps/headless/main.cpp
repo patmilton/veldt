@@ -292,7 +292,7 @@ int main(int argc, char** argv) {
                         static_cast<double>(s.mean_hidden), static_cast<double>(s.mean_size),
                         static_cast<double>(s.mean_speed), static_cast<double>(s.mean_vision), s.wolves, day_wolf_kills,
                         day_wolves_killed, static_cast<double>(s.mean_neighbor_dist),
-                        100.0 * static_cast<double>(s.calling_share), 100.0 * static_cast<double>(s.calling_near_wolf_share),
+                        100.0 * static_cast<double>(s.calling_share), 100.0 * static_cast<double>(std::max(0.0f, s.calling_near_wolf_share)),
                         static_cast<double>(s.mean_neighbor_kinship), 100.0 * day_two_parent / std::max(1, day_births),
                         s.grazers, day_grazers_caught, day_grazers_hunted, day_thirst,
                         static_cast<double>(s.mean_hydration), static_cast<double>(s.mean_body_temp),

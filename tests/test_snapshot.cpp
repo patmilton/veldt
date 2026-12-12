@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -135,4 +136,40 @@ TEST(snapshot_v2_world_converts_and_gets_new_breeding_balance) {
         std::fprintf(stderr, "  load error: %s\n", err.c_str());
     }
     std::remove(path.c_str());
+}
+
+// A small world saved by the v11 build (seed 77, day 0.6), kept as a fixture.
+TEST(v11_world_loads_with_new_senses_zeroed_and_runs_deterministically) {
+    const std::string path = std::string(VELDT_TEST_DATA) + "/world_v11.veldt";
+    std::string err;
+    auto a = World::load(path, &err);
+    CHECK(a.has_value());
+    if (!a) { std::printf("  %s\n", err.c_str()); return; }
+    CHECK(a->creatures().size() == 5 && a->trees().size() == 18 && a->objects().size() == 122);
+    CHECK(a->config().learn_trace == 0.985f);
+    bool replaced_zero = true, kept_live = false;
+    for (const auto& c : a->creatures())
+        for (int j = 0; j < kMaxHidden; ++j)
+            for (int i = 0; i < kInputs; ++i) {
+                const float v = c.genome.w_in[static_cast<size_t>(j * kInputs + i)];
+                if (i == 54 || i >= 57) replaced_zero &= v == 0.0f;
+                else kept_live |= v != 0.0f;
+            }
+    CHECK(replaced_zero && kept_live);
+    // Tree ages are spread out, not all equal.
+    float lo = 1e9f, hi = 0.0f;
+    for (const auto& t : a->trees()) { lo = std::min(lo, t.age_s); hi = std::max(hi, t.age_s); }
+    CHECK(hi > lo && hi <= 0.6f * a->config().tree_lifespan_days * a->config().seconds_per_day);
+    auto b = World::load(path);
+    a->run_ticks(600);
+    b->run_ticks(300);
+    const std::string mid = (std::filesystem::temp_directory_path() / "veldt_v11_mid.veldt").string();
+    CHECK(b->save(mid));
+    auto c = World::load(mid);
+    CHECK(c.has_value());
+    if (c) {
+        c->run_ticks(300);
+        CHECK(c->hash() == a->hash());
+    }
+    std::remove(mid.c_str());
 }

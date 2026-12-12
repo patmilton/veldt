@@ -478,7 +478,15 @@ const VV = (() => {
     if (v(30) > 0.08) push({ label: 'Kin call', val: v(30), color: '#4f9a7d' });
     if (v(29) > 0.2) push({ label: 'Kin closeness', val: v(29), color: '#4f9a7d' });
     if (v(42) > 0.5) push({ label: 'In water', val: 1, color: '#3d6b8f' });
-    if (v(54) > 0.1) push({ label: v(54) < 0.5 ? 'Holding stone' : v(54) < 0.85 ? 'Holding branch' : 'Holding fruit', val: 1, color: '#6b625a' });
+    // What the held object feels like (v12: 54 hard, 57 long, 58 edible).
+    if (v(54) > 0.05 || v(57) > 0.05 || v(58) > 0.05) {
+      const feel = [v(54) > 0.5 && 'hard', v(57) > 0.5 && 'long', v(58) > 0.3 && 'edible'].filter(Boolean);
+      push({ label: `Held: ${feel.length ? feel.join(', ') : 'small, soft'}`, val: Math.max(v(54), v(57), v(58)), color: '#6b625a' });
+    }
+    push(bilateral(59, 60, 'Hard object', '#6b625a'));
+    push(bilateral(61, 62, 'Long object', '#7a5a2e'));
+    push(bilateral(63, 64, 'Edible object', '#5f8f3a'));
+    push(bilateral(65, 66, 'High fruit', '#c0492f'));
     if (v(15) > 0.5) push({ label: 'Bumped', val: 1, color: '#c07a3c' });
     if (v(16) > 0.5) push({ label: 'Just ate', val: 1, color: '#5f8f3a' });
     if (Math.abs(v(56)) > 0.2) push({ label: v(56) > 0 ? 'Uphill ahead' : 'Downhill ahead', val: Math.min(1, Math.abs(v(56))), color: '#6b625a' });
@@ -538,7 +546,7 @@ const VV = (() => {
       return null;
     }
     let lo = opts.min ?? Infinity, hi = -Infinity;
-    for (const s of series) for (const v of s.values) { if (opts.min === undefined) lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    for (const s of series) for (const v of s.values) { if (v == null) continue; if (opts.min === undefined) lo = Math.min(lo, v); hi = Math.max(hi, v); }
     if (!isFinite(lo)) lo = 0; if (!isFinite(hi) || hi <= lo) hi = lo + 1;
     const pad = (hi - lo) * 0.06; hi += pad; if (opts.min === undefined) lo -= pad;
     const x0 = xs[0] ?? 0, x1 = xs[xs.length - 1] ?? 1;
@@ -557,16 +565,17 @@ const VV = (() => {
     if (opts.shadeUntil > x0) { ctx.fillStyle = css('--bg'); ctx.globalAlpha = 0.6; ctx.fillRect(X(x0), T, X(opts.shadeUntil) - X(x0), h - T - B); ctx.globalAlpha = 1; }
     for (const s of series) {
       ctx.beginPath(); ctx.strokeStyle = s.color; ctx.lineWidth = 2;
-      s.values.forEach((v, i) => { const x = X(xs[i]), y = Y(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      let pen = false;
+      s.values.forEach((v, i) => { if (v == null) { pen = false; return; } const x = X(xs[i]), y = Y(v); pen ? ctx.lineTo(x, y) : ctx.moveTo(x, y); pen = true; });
       ctx.stroke();
     }
     if (opts.hover != null && xs.length) {
       const i = Math.min(opts.hover, xs.length - 1), x = X(xs[i]);
       ctx.strokeStyle = css('--ink'); ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, h - B); ctx.stroke(); ctx.globalAlpha = 1;
-      for (const s of series) { ctx.beginPath(); ctx.arc(x, Y(s.values[i]), 3.5, 0, Math.PI * 2); ctx.fillStyle = s.color; ctx.fill(); }
+      for (const s of series) { if (s.values[i] == null) continue; ctx.beginPath(); ctx.arc(x, Y(s.values[i]), 3.5, 0, Math.PI * 2); ctx.fillStyle = s.color; ctx.fill(); }
       // Stacked multi-line tooltip anchored left or right of cursor, never clipped.
       const header = `Day ${xs[i].toFixed(1)}`;
-      const rows = series.map(s => ({ color: s.color, label: s.name, val: String(s.fmt ? s.fmt(s.values[i]) : s.values[i]) }));
+      const rows = series.map(s => ({ color: s.color, label: s.name, val: s.values[i] == null ? '–' : String(s.fmt ? s.fmt(s.values[i]) : s.values[i]) }));
       ctx.font = '600 11px -apple-system, sans-serif';
       let maxW = ctx.measureText(header).width;
       ctx.font = '11px -apple-system, sans-serif';
@@ -594,8 +603,12 @@ const VV = (() => {
     return { X };
   }
 
+  // Moving average. Missing samples (null or negative) are skipped; a
+  // window with none left stays missing, which breaks the line there.
   const smooth = (v, k = 6) => v.map((_, i) => {
-    let s = 0, n = 0; for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++) { s += v[j]; n++; } return s / n;
+    let s = 0, n = 0;
+    for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++) { const x = v[j]; if (x == null || x < 0) continue; s += x; n++; }
+    return n ? s / n : null;
   });
 
   // Standard charts with hover read-outs and interactive legend toggles.

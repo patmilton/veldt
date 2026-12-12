@@ -109,7 +109,10 @@ TEST(genome_growing_brain_is_neutral) {
 TEST(reward_strengthens_the_action_variations_that_paid_off) {
     // Reward follows whenever output 0 was pushed up while the bias input
     // was on: the learned change on that link should grow, others not.
+    // Immediate reward: a short trace (the pre-v12 default) gives the
+    // clearest credit; longer traces trade some of it for delayed rewards.
     Config cfg;
+    cfg.learn_trace = 0.95f;
     Rng rng(5);
     Genome g = Genome::random(rng, 2);
     Brain b;

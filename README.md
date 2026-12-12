@@ -57,6 +57,16 @@ Each creature's brain now changes during its life. A learner adds small random v
 - The *Tools* chart counts nuts cracked with a stone, nuts hit by a thrown stone and fruit knocked down. So far these happen by accident a few times a day; they will show up more if creatures evolve or learn them.
 - Save format is now v10. Older worlds load and get trees.
 
+## Tools by physical property, piles and tree turnover (save format v12)
+
+- **Objects have properties, not kinds.** Stones, branches, fruit and nuts differ in hardness, length, weight and food value, and tools work through those: anything hard and heavy held in the mouth helps crack a nut (a stone cracks any; a branch only soft ones), anything long knocks fruit from a tree, and a thrown object hits as hard as it is hard, heavy and fast.
+- **New senses** (80 now, 67 in use): what the held object feels like (hard, long, edible), and hard, long and edible objects in sight and fruit up high, each by side (left/right). They replace the old "this is a stone / nut" senses. Older brains start with these at zero.
+- **Setting down vs throwing.** Letting go while standing still and not pushing forward sets the object down; otherwise it is thrown. Loose objects no longer overlap: they push apart, so set-down stones can form piles.
+- **Trees age and die** after about 50 days (hardy trees last longer), and some die in droughts or on parched ground. Nut trees are replaced by sprouting nuts; fallen fruit nobody eats can grow a new fruit tree while there are fewer than the world started with. The last few trees are spared.
+- **Learning** traces last about 2 seconds (were under 1), and knocking fruit down or smashing a nut with a throw gives a small reward on the spot.
+- The **near-wolf call** line now only counts moments when somebody is near a wolf.
+- Save format v12. v11 worlds and saved families still load: senses that kept their meaning keep their weights; old trees get spread-out ages.
+
 ## Soil, wind and plants that evolve (Phase 2, step 3)
 
 - **Soil.** A coarse grid of moisture and fertility (greener ground on the map is wet and rich, tan is dry). Ground near ponds stays wet; hills, summers and droughts dry it. Plants spend fertility as they grow; dung (where creatures eat) and rotting food put it back. Plants take root best on wet, fertile ground, so food follows the soil.

@@ -15,8 +15,10 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // Brains are laid out for kInputs senses, of which kUsedInputs exist today.
 // The spare columns stay zero and are skipped, so a future sense can be
 // added without changing the save format.
-constexpr int kInputs = 64;
-constexpr int kUsedInputs = 63;
+// Widened from 64 to 80 in save format v12, leaving room for shelter, fire
+// and social senses.
+constexpr int kInputs = 80;
+constexpr int kUsedInputs = 67;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -57,16 +59,23 @@ constexpr int kStamina = 46;
 constexpr int kMeatScentLeft = 47;
 constexpr int kMeatScentRight = 48;
 constexpr int kObjectSector0 = 49;            // 49..53: closeness of nearest loose object per sector
-constexpr int kHolding = 54;                  // 0 nothing, 0.25 stone, 0.5 branch, 0.75 fruit, 1 nut
+// What the held object feels like (0 when the mouth is empty). Before v12
+// slot 54 told the held object's kind; 57..62 told each kind in sight.
+constexpr int kHeldHardness = 54;
 constexpr int kAltitude = 55;                 // 0 valley floor, 1 hilltop
 constexpr int kSlopeAhead = 56;               // + uphill ahead, - downhill
-// Each kind of loose object in sight, nearest first (closeness 0..1).
-constexpr int kStoneSeen = 57;
-constexpr int kBranchSeen = 58;
-constexpr int kFruitSeen = 59;
-constexpr int kNutSeen = 60;
-constexpr int kFruitTree = 61;                // a fruit tree with fruit hanging, in sight
-constexpr int kNutTree = 62;                  // a nut tree in sight
+constexpr int kHeldLength = 57;
+constexpr int kHeldEdible = 58;
+// Physical properties of loose objects in sight, by side: the strongest of
+// closeness x property over the objects on that side (0..1).
+constexpr int kHardLeft = 59;
+constexpr int kHardRight = 60;
+constexpr int kLongLeft = 61;
+constexpr int kLongRight = 62;
+constexpr int kEdibleObjLeft = 63;
+constexpr int kEdibleObjRight = 64;
+constexpr int kHighFoodLeft = 65;             // fruit hanging in a tree, out of reach
+constexpr int kHighFoodRight = 66;
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.

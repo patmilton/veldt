@@ -250,7 +250,7 @@ struct Config {
     // at the end of Config.
     bool  learning = true;
     float learn_rate = 2.0f;      // x the plasticity gene
-    float learn_trace = 0.95f;    // trace kept per tick (about a second at 30 Hz)
+    float learn_trace = 0.985f;   // trace kept per tick (about 2 seconds at 30 Hz; 0.95 before v12)
     float learn_gain = 10.0f;     // how hard a reward counts
     float learn_forget = 0.0002f; // learned changes fade by this share per tick
     float learn_max = 1.0f;       // largest learned change to one link
@@ -303,6 +303,22 @@ struct Config {
     bool  wind = true;
     float wind_chill = 0.25f;         // body cooling at full wind on a hilltop
     float wind_scent = 4.0f;          // how far scent is carried downwind at full wind
+
+    // --- Tools by physical property, gentle drops, tree turnover (save format v12)
+    // Letting go while barely pushing forward and moving slowly sets the
+    // object down instead of throwing it.
+    float drop_thrust_threshold = 0.35f;
+    float drop_speed_threshold = 1.5f;
+    // Trees age: past their lifespan each day brings a growing chance of
+    // dying. Droughts and very dry soil kill some too; hardy trees resist.
+    float tree_lifespan_days = 50.0f;
+    float tree_drought_death_rate = 0.03f;  // per day, for a tree with no hardiness
+    // Fallen fruit nobody eats may sprout into a fruit tree, while there are
+    // fewer fruit trees than the world started with.
+    float fruit_sprout_chance = 0.05f;
+    // A small immediate reward when a tool works (fruit knocked down, nut
+    // smashed by a throw), so learning can link the tool to the meal.
+    float tool_reward = 0.12f;
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

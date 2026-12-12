@@ -13,6 +13,10 @@ constexpr float kPi = 3.14159265358979f;
 constexpr float kTwoPi = 6.28318530718f;
 constexpr float kObjectRadius[4] = {0.45f, 0.55f, 0.4f, 0.3f};  // stone, branch, fruit, nut
 constexpr float kObjectMass[4] = {0.8f, 0.4f, 0.3f, 0.2f};
+float drop_lifespan_noise(int i) {  // deterministic 0..1 spread from an index
+    const float v = static_cast<float>(i) * 0.6180339887f;
+    return v - std::floor(v);
+}
 
 }  // namespace
 
@@ -122,6 +126,24 @@ void World::add_tree(Vec2 pos, uint8_t kind) {
     trees_.push_back(t);
 }
 
+PhysicalProps object_props(const Object& o) {
+    switch (o.kind) {
+        case obj::kStone: return {1.0f, 0.15f, 1.0f, 0.0f};
+        case obj::kBranch: return {0.35f, 1.0f, 0.5f, 0.0f};
+        case obj::kFruit: return {0.1f, 0.1f, 0.25f, 0.8f};
+        case obj::kNut:
+            return {std::clamp(o.plant[plant::kHardness], 0.0f, 1.0f), 0.1f, 0.35f,
+                    std::clamp(o.plant[plant::kCalories] / 60.0f, 0.2f, 1.0f)};
+        default: return {};
+    }
+}
+
+void World::stagger_tree_ages(bool random) {
+    const float span = cfg_.tree_lifespan_days * cfg_.seconds_per_day;
+    for (size_t i = 0; i < trees_.size(); ++i)
+        trees_[i].age_s = 0.6f * span * (random ? rng_.uniform() : drop_lifespan_noise(static_cast<int>(i) + 1));
+}
+
 void World::place_trees() {
     trees_.clear();
     if (!cfg_.trees || !cfg_.objects) return;
@@ -150,11 +172,36 @@ void World::place_trees() {
             add_tree(at, tree::kNutTree);
             break;
         }
+    stagger_tree_ages(true);
 }
 
 void World::update_trees(float dt) {
     if (trees_.empty()) return;
     const float season = 0.6f + 0.4f * std::max(0.0f, warmth());
+    // Trees age and die: of old age past their lifespan, and some in
+    // droughts or on parched ground. Hardy trees last longer. The last tree
+    // of a kind, and the last few trees, are spared so the land never goes
+    // bare before seeds catch up.
+    const float day = cfg_.seconds_per_day;
+    const float lifespan = cfg_.tree_lifespan_days * day;
+    int fruit_trees = 0, nut_trees = 0;
+    for (const auto& t : trees_) (t.kind == tree::kFruitTree ? fruit_trees : nut_trees) += 1;
+    for (auto& t : trees_) {
+        t.age_s += dt;
+        const float hardy = std::clamp(t.plant[plant::kHardiness], 0.0f, 1.0f);
+        float per_day = 0.0f;
+        if (lifespan > 0.0f && t.age_s > lifespan) per_day += 2.0f * (t.age_s - lifespan) / lifespan * (1.0f - 0.5f * hardy);
+        if (year_event_ == 1 || (soil_n_ && moisture(t.pos) < 0.15f))
+            per_day += cfg_.tree_drought_death_rate * (1.0f - 0.7f * hardy);
+        int& kin = t.kind == tree::kFruitTree ? fruit_trees : nut_trees;
+        if (per_day > 0.0f && kin > 1 && fruit_trees + nut_trees > 4 && rng_.chance(per_day * dt / day)) {
+            t.alive = false;
+            --kin;
+            enrich(t.pos, 0.15f);
+            ++win_trees_died_;
+        }
+    }
+    std::erase_if(trees_, [](const Tree& t) { return !t.alive; });
     for (auto& t : trees_) {
         t.knock_cooldown_s = std::max(0.0f, t.knock_cooldown_s - dt);
         const float growth = t.plant[plant::kGrowth] * season * dt;
@@ -164,6 +211,7 @@ void World::update_trees(float dt) {
             if (t.hanging >= 1.0f && rng_.chance(cfg_.fruit_drop_rate * std::floor(t.hanging) * dt)) {
                 t.hanging -= 1.0f;
                 add_object(obj::kFruit, t.pos + Vec2::from_angle(rng_.range(-kPi, kPi)) * rng_.range(0.5f, t.radius + 1.0f));
+                objects_.back().plant = t.plant;  // the fruit's seed
             }
         } else if (rng_.chance(cfg_.nut_drop_rate * growth)) {
             int lying = 0;
@@ -238,7 +286,30 @@ void World::update_objects(float dt) {
     const float fruit_life = cfg_.seconds_per_day;
     for (auto& o : objects_) {
         o.age_s += dt;
-        if (o.kind == obj::kFruit && o.age_s > fruit_life && o.held_by == 0) o.alive = false;
+        if (o.kind == obj::kFruit && o.age_s > fruit_life && o.held_by == 0) {
+            o.alive = false;
+            // Fallen fruit nobody ate may grow into a fruit tree, while there
+            // are fewer than the world started with. Fruit from before v12
+            // carries no seed genes and does not sprout.
+            int fruit_trees = 0;
+            for (const auto& t : trees_) fruit_trees += t.kind == tree::kFruitTree;
+            bool room = cfg_.trees && o.plant[plant::kGrowth] > 0.0f && fruit_trees < cfg_.fruit_trees &&
+                        static_cast<int>(trees_.size()) < cfg_.max_trees && !in_water(o.pos);
+            for (const auto& t : trees_) room = room && (t.pos - o.pos).len2() > 36.0f;
+            if (room && rng_.chance(cfg_.fruit_sprout_chance * lushness(o.pos))) {
+                Tree t;
+                t.pos = o.pos;
+                t.kind = tree::kFruitTree;
+                t.plant = o.plant;
+                for (auto& gene : t.plant) gene += rng_.normal() * cfg_.plant_mutation * std::max(0.1f, std::fabs(gene));
+                t.plant[plant::kHardness] = 0.0f;
+                t.plant[plant::kGrowth] = std::clamp(t.plant[plant::kGrowth], 0.2f, 2.0f);
+                t.plant[plant::kHardiness] = std::clamp(t.plant[plant::kHardiness], 0.0f, 1.0f);
+                t.plant[plant::kCalories] = std::clamp(t.plant[plant::kCalories], 5.0f, 120.0f);
+                trees_.push_back(t);
+                ++win_sprouted_;
+            }
+        }
         if (o.kind == obj::kNut && o.age_s > cfg_.nut_life_days * cfg_.seconds_per_day && o.held_by == 0) {
             o.alive = false;
             // An uneaten nut on good ground may grow into a tree like its
@@ -271,7 +342,10 @@ void World::update_objects(float dt) {
         if (o.thrown_by != 0) {
             const float sp = o.vel.len();
             if (sp < 2.0f) { o.thrown_by = 0; continue; }
-            const float dmg = cfg_.stone_hit_damage * (o.kind == obj::kStone ? 1.0f : 0.4f) * sp / cfg_.throw_speed;
+            // Impact grows with how hard and heavy the object is and how fast it flies.
+            const PhysicalProps props = object_props(o);
+            const float impact = props.hardness * props.mass * sp / cfg_.throw_speed;
+            const float dmg = cfg_.stone_hit_damage * impact;
             for (auto& w : wolves_) {
                 const float r = cfg_.wolf_radius + kObjectRadius[o.kind];
                 if (!w.alive || (w.pos - o.pos).len2() > r * r) continue;
@@ -284,14 +358,16 @@ void World::update_objects(float dt) {
                 break;
             }
             if (o.thrown_by == 0) continue;
-            // A thrown stone cracks a nut it lands on.
-            if (o.kind == obj::kStone)
-                for (auto& n : objects_) {
-                    if (n.kind != obj::kNut || !n.alive || n.held_by != 0) continue;
-                    const float r = kObjectRadius[obj::kStone] + kObjectRadius[obj::kNut];
+            // A thrown object cracks a nut it lands on if it hits harder
+            // than the shell.
+            for (auto& n : objects_) {
+                    if (n.kind != obj::kNut || !n.alive || n.held_by != 0 || &n == &o) continue;
+                    const float r = kObjectRadius[o.kind] + kObjectRadius[obj::kNut];
                     if ((n.pos - o.pos).len2() > r * r) continue;
+                    if (impact < n.plant[plant::kHardness]) continue;
                     smash_nut(n);
                     ++win_nuts_smashed_;
+                    if (Creature* thrower = find_creature(o.thrown_by)) thrower->brain.feel(cfg_.tool_reward);
                     o.vel = o.vel * 0.3f;
                     o.thrown_by = 0;
                     break;
@@ -316,9 +392,48 @@ void World::update_objects(float dt) {
         }
     }
     std::erase_if(objects_, [](const Object& o) { return !o.alive; });
+    separate_objects();
 }
 
 // Grab, carry, throw; and the body pushing loose objects aside.
+// Loose objects do not overlap: two that touch are pushed apart, the lighter
+// one more, so set-down stones and branches form piles instead of stacking on
+// one spot.
+void World::separate_objects() {
+    const size_t n = objects_.size();
+    for (size_t i = 0; i < n; ++i) {
+        Object& a = objects_[i];
+        if (a.held_by != 0) continue;
+        for (size_t j = i + 1; j < n; ++j) {
+            Object& b = objects_[j];
+            if (b.held_by != 0) continue;
+            const float min_d = kObjectRadius[a.kind] + kObjectRadius[b.kind];
+            Vec2 d = b.pos - a.pos;
+            float d2 = d.len2();
+            if (d2 >= min_d * min_d) continue;
+            if (d2 < 1e-8f) {  // exactly on top: split along a fixed direction
+                d = Vec2::from_angle(static_cast<float>((a.id * 7 + b.id) % 628) * 0.01f) * 1e-3f;
+                d2 = d.len2();
+            }
+            const float dist = std::sqrt(d2);
+            const Vec2 nrm = d * (1.0f / dist);
+            const float overlap = min_d - dist;
+            const float ma = kObjectMass[a.kind], mb = kObjectMass[b.kind];
+            a.pos = clamp_to_world(a.pos - nrm * (overlap * mb / (ma + mb)), kObjectRadius[a.kind], nullptr);
+            b.pos = clamp_to_world(b.pos + nrm * (overlap * ma / (ma + mb)), kObjectRadius[b.kind], nullptr);
+            a.vel = a.vel * 0.9f;
+            b.vel = b.vel * 0.9f;
+        }
+    }
+}
+
+Creature* World::find_creature(uint64_t id) {
+    if (id == 0) return nullptr;
+    for (auto& c : creatures_)
+        if (c.id == id) return c.alive ? &c : nullptr;
+    return nullptr;
+}
+
 void World::act_hands(Creature& c, const Vec2& fwd) {
     if (!cfg_.objects) { c.held = 0; return; }
     const Vec2 mouth = c.pos + fwd * (c.radius + 0.35f);
@@ -331,11 +446,18 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
             o->vel = {};
             return;
         }
-        // Letting go throws it forward, harder the faster you run.
         o->held_by = 0;
+        c.held = 0;
+        // Letting go while still and barely pushing sets it down gently.
+        if (c.act[out::kThrust] < cfg_.drop_thrust_threshold && c.speed < cfg_.drop_speed_threshold) {
+            o->pos = clamp_to_world(mouth, kObjectRadius[o->kind], nullptr);
+            o->vel = {};
+            o->thrown_by = 0;
+            return;
+        }
+        // Otherwise it is thrown forward, harder the faster you run.
         o->vel = fwd * (cfg_.throw_speed * std::max(0.2f, c.act[out::kThrust]) + std::max(0.0f, c.speed));
         if (o->vel.len() > 2.0f) { o->thrown_by = c.id; ++win_throws_; }
-        c.held = 0;
         return;
     }
     if (grab) {

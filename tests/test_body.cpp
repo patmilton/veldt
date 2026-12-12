@@ -168,7 +168,7 @@ TEST(grab_carries_a_stone_and_letting_go_throws_it) {
     World w2(cfg);
     w2.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
     Genome g = doing(0.8f, false, true);
-    g.w_direct[out::kGrab * kInputs + in::kHolding] = -40.0f;  // drop it as soon as it is held
+    g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;  // drop it as soon as it is held
     w2.add_creature(g, {80, 80}, 0.0f, 0.8f);
     bool flew = false;
     for (int t = 0; t < 30; ++t) {
@@ -188,7 +188,7 @@ TEST(a_thrown_stone_hurts_a_wolf) {
     w.add_wolf(still, {86, 80}, 0.0f);
     w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
     Genome g = doing(0.8f, false, true);
-    g.w_direct[out::kGrab * kInputs + in::kHolding] = -40.0f;
+    g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;
     w.add_creature(g, {80, 80}, 0.0f, 0.8f);
     w.run_ticks(30);
     CHECK(w.wolves()[0].health < cfg.wolf_health);
@@ -259,7 +259,7 @@ TEST(creature_does_not_immediately_regrab_its_own_thrown_stone) {
     World w(cfg);
     w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
     Genome g = doing(0.5f, false, true);
-    g.w_direct[out::kGrab * kInputs + in::kHolding] = -40.0f;  // drops immediately upon holding
+    g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;  // drops immediately upon holding
     w.add_creature(g, {80, 80}, 0.0f, 0.8f);
     w.run_ticks(15);
     CHECK(!w.stats().empty());
@@ -294,7 +294,7 @@ TEST(a_thrown_stone_cracks_a_nut_into_food) {
     w.add_object(obj::kNut, {85.0f, 80});
     w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
     Genome g = doing(0.8f, false, true);
-    g.w_direct[out::kGrab * kInputs + in::kHolding] = -40.0f;  // throw as soon as it is held
+    g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;  // throw as soon as it is held
     w.add_creature(g, {80, 80}, 0.0f, 0.8f);
     w.run_ticks(30);
     bool nut_left = false;
@@ -325,18 +325,149 @@ TEST(a_branch_knocks_fruit_out_of_a_tree) {
     CHECK(fruit_count(w2) + static_cast<int>(w2.creatures()[0].food_eaten) >= 2);
 }
 
-TEST(creatures_can_tell_a_stone_from_a_nut) {
+TEST(creatures_feel_what_objects_are_like_and_on_which_side) {
+    // Facing +x, so left is +y.
     Config cfg = body_arena();
     World w(cfg);
-    w.add_object(obj::kStone, {85, 80});
+    w.add_object(obj::kStone, {85, 82});   // ahead and to the left
+    w.add_object(obj::kBranch, {86, 77});  // ahead and to the right
     const uint64_t id = w.add_creature(doing(0.0f, false, false), {80, 80}, 0.0f, 0.5f);
     const auto b = w.inspect_brain(id);
-    CHECK(b && b->inputs[in::kStoneSeen] > 0.5f);
-    CHECK(b->inputs[in::kNutSeen] == 0.0f && b->inputs[in::kFruitSeen] == 0.0f);
-    w.add_tree({80, 90}, tree::kNutTree);  // off to the side, out of sight
-    w.add_tree({90, 80}, tree::kFruitTree);
+    CHECK(b.has_value());
+    if (!b) return;
+    const auto& x = b->inputs;
+    CHECK(x[in::kHardLeft] > x[in::kHardRight]);
+    CHECK(x[in::kLongRight] > x[in::kLongLeft]);
+    CHECK(x[in::kEdibleObjLeft] == 0.0f && x[in::kEdibleObjRight] == 0.0f);
+    CHECK(x[in::kHeldHardness] == 0.0f && x[in::kHeldLength] == 0.0f);
+    // Fruit hanging in a tree to the left is high food on the left.
+    w.add_tree({88, 86}, tree::kFruitTree);
     const auto b2 = w.inspect_brain(id);
-    CHECK(b2->inputs[in::kFruitTree] > 0.0f && b2->inputs[in::kNutTree] == 0.0f);
+    CHECK(b2->inputs[in::kHighFoodLeft] > b2->inputs[in::kHighFoodRight]);
+    // Holding a stone feels hard, not long, not edible.
+    World w2(cfg);
+    w2.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+    const uint64_t id2 = w2.add_creature(doing(0.0f, false, true), {80, 80}, 0.0f, 0.8f);
+    w2.run_ticks(3);
+    const auto b3 = w2.inspect_brain(id2);
+    CHECK(by_id(w2, id2)->held != 0);
+    CHECK(b3->inputs[in::kHeldHardness] > 0.9f && b3->inputs[in::kHeldLength] < 0.2f && b3->inputs[in::kHeldEdible] == 0.0f);
+}
+
+TEST(tools_work_by_hardness_and_length_not_kind) {
+    Config cfg = body_arena();
+    cfg.nut_hardness = 0.9f;  // a hard shell
+    auto nuts = [](const World& w) {
+        int n = 0;
+        for (const auto& o : w.objects()) n += o.kind == obj::kNut;
+        return n;
+    };
+    // Hard and heavy in the mouth: cracks it.
+    {
+        World w(cfg);
+        w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+        w.add_object(obj::kNut, {83.5f, 80});
+        w.add_creature(doing(0.3f, true, true), {80, 80}, 0.0f, 0.5f);
+        w.run_ticks(30 * 3);
+        CHECK(nuts(w) == 0);
+    }
+    // Soft in the mouth (a fruit): the shell holds.
+    {
+        World w(cfg);
+        w.add_object(obj::kFruit, {80 + 0.8f + 0.35f, 80});
+        w.add_object(obj::kNut, {83.5f, 80});
+        const uint64_t id = w.add_creature(doing(0.3f, true, true), {80, 80}, 0.0f, 0.5f);
+        w.run_ticks(3);
+        CHECK(by_id(w, id)->held != 0);
+        w.run_ticks(30 * 3);
+        CHECK(nuts(w) == 1);
+    }
+    // Something short and hard (a stone) does not reach fruit up in a tree.
+    {
+        World w(cfg);
+        w.add_tree({84, 80}, tree::kFruitTree);
+        w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+        w.add_creature(doing(0.0f, true, true), {80, 80}, 0.0f, 0.5f);
+        w.run_ticks(30 * 2);
+        CHECK(w.trees()[0].hanging >= static_cast<float>(cfg.max_hanging) - 0.01f);
+        CHECK(w.stats().empty() || w.stats().back().fruit_knocked == 0);
+    }
+}
+
+TEST(letting_go_while_still_sets_an_object_down) {
+    Config cfg = body_arena();
+    cfg.stats_interval_ticks = 30;
+    // Standing still, not pushing: set down, no throw.
+    {
+        World w(cfg);
+        const uint64_t stone = w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+        Genome g = doing(0.0f, false, true);
+        g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;  // let go once held
+        w.add_creature(g, {80, 80}, 0.0f, 0.8f);
+        bool moved_fast = false, was_held = false;
+        for (int t = 0; t < 30; ++t) {
+            w.step();
+            for (const auto& o : w.objects())
+                if (o.id == stone) { was_held |= o.held_by != 0; moved_fast |= o.held_by == 0 && o.vel.len() > 0.5f; }
+        }
+        CHECK(was_held);
+        CHECK(!moved_fast);
+        CHECK(!w.stats().empty() && w.stats().back().throws == 0);
+    }
+    // Pushing forward: thrown.
+    {
+        World w(cfg);
+        w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+        Genome g = doing(0.8f, false, true);
+        g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;
+        w.add_creature(g, {80, 80}, 0.0f, 0.8f);
+        w.run_ticks(30);
+        CHECK(!w.stats().empty() && w.stats().back().throws == 1);
+    }
+}
+
+TEST(loose_objects_push_apart) {
+    Config cfg = body_arena();
+    World w(cfg);
+    w.add_object(obj::kStone, {80, 80});
+    w.add_object(obj::kStone, {80.1f, 80});
+    w.add_object(obj::kBranch, {80, 80});  // exactly on top of the first
+    w.run_ticks(10);
+    const auto& os = w.objects();
+    CHECK(os.size() == 3);
+    for (size_t i = 0; i < os.size(); ++i)
+        for (size_t j = i + 1; j < os.size(); ++j) CHECK((os[i].pos - os[j].pos).len() > 0.8f);
+}
+
+TEST(trees_age_and_die_making_room_for_seedlings) {
+    Config cfg = body_arena();
+    cfg.tree_lifespan_days = 0.02f;
+    cfg.max_trees = 6;
+    cfg.nut_life_days = 0.01f;
+    cfg.sprout_chance = 1.0f;
+    cfg.stats_interval_ticks = 30;
+    World w(cfg);
+    for (int i = 0; i < 6; ++i) w.add_tree({20.0f + 20.0f * static_cast<float>(i), 30.0f}, tree::kNutTree);
+    w.run_ticks(static_cast<uint64_t>(cfg.ticks_per_day() * 0.5f));
+    int died = 0;
+    for (const auto& s : w.stats()) died += s.trees_died;
+    CHECK(died >= 2);
+    CHECK(w.trees().size() == 4);  // the last few are spared
+    // Now there is room: an uneaten nut sprouts.
+    for (int k = 0; k < 10 && w.trees().size() == 4; ++k) {
+        w.add_object(obj::kNut, {120.0f, 120.0f + 8.0f * static_cast<float>(k)});
+        w.run_ticks(60);
+    }
+    CHECK(w.trees().size() == 5);
+}
+
+TEST(nobody_near_a_wolf_means_no_alarm_sample) {
+    Config cfg = body_arena();
+    cfg.stats_interval_ticks = 30;
+    World w(cfg);
+    w.add_creature(doing(0.0f, false, false), {80, 80}, 0.0f, 0.8f);
+    w.run_ticks(30);
+    CHECK(!w.stats().empty() && w.stats().back().calling_near_wolf_share < 0.0f);
 }
 
 TEST(soil_is_wetter_by_water_and_nuts_can_sprout) {

@@ -177,7 +177,13 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("wolves_killed", [](const StatsSample& x) { return x.wolves_killed; });
     series("neighbor_dist", [](const StatsSample& x) { return std::round(x.mean_neighbor_dist * 100) / 100; });
     series("calling", [](const StatsSample& x) { return std::round(x.calling_share * 1000) / 10; });
-    series("calling_near_wolf", [](const StatsSample& x) { return std::round(x.calling_near_wolf_share * 1000) / 10; });
+    // null when nobody was near a wolf (no sample).
+    series("calling_near_wolf", [](const StatsSample& x) {
+        if (x.calling_near_wolf_share < 0.0f) return std::string("null");
+        std::ostringstream o;
+        o << std::round(x.calling_near_wolf_share * 1000) / 10;
+        return o.str();
+    });
     series("food_rate", [](const StatsSample& x) { return std::round(x.food_rate * 10) / 10; });
     series("warmth", [](const StatsSample& x) { return std::round(x.warmth * 100) / 100; });
     series("year_event", [](const StatsSample& x) { return x.year_event; });
@@ -204,6 +210,7 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("fertility", [](const StatsSample& x) { return std::round(x.mean_fertility * 100) / 100; });
     series("trees", [](const StatsSample& x) { return x.trees; });
     series("sprouted", [](const StatsSample& x) { return x.sprouted; });
+    series("trees_died", [](const StatsSample& x) { return x.trees_died; });
     series("wind", [](const StatsSample& x) { return std::round(x.wind * 100) / 100; });
     series("nut_hardness", [](const StatsSample& x) { return std::round(x.mean_nut_hardness * 1000) / 1000; });
     series("plasticity", [](const StatsSample& x) { return std::round(x.mean_plasticity * 1000) / 1000; });

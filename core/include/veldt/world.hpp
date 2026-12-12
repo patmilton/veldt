@@ -61,6 +61,9 @@ struct Tree {
     float hanging = 0.0f;           // ripe fruit up in the tree (whole ones count)
     float knock_cooldown_s = 0.0f;
     std::array<float, 4> plant{};   // seed genes
+    // Save format v12.
+    float age_s = 0.0f;
+    bool alive = true;
 };
 
 // A loose physical object. Creatures push it by walking into it, carry it
@@ -76,6 +79,17 @@ struct Object {
     bool alive = true;
     std::array<float, 4> plant{};  // nuts: seed genes from the tree (v10)
 };
+
+// What an object is like to the touch and in the hand. Tools work through
+// these, not through what kind of thing they are, so a new object or an
+// evolved nut fits in without new rules.
+struct PhysicalProps {
+    float hardness = 0.0f;  // 0 soft .. 1 rock-hard
+    float length = 0.0f;    // 0 compact .. 1 long (reach)
+    float mass = 0.0f;      // 0 light .. 1 heavy
+    float edible = 0.0f;    // 0 inedible .. 1 calorie-rich
+};
+PhysicalProps object_props(const Object& o);
 
 struct Species {
     uint32_t id = 0;
@@ -216,6 +230,8 @@ struct StatsSample {
     int sprouted = 0;
     float wind = 0.0f;
     float mean_nut_hardness = 0.0f;  // of nut trees
+    // Save format v12.
+    int trees_died = 0;
 };
 
 struct BrainSnapshot {
@@ -378,6 +394,9 @@ private:
     void census();
     float food_energy_for(const Creature& c, uint8_t food_kind) const;
     Object* find_object(uint64_t id);
+    Creature* find_creature(uint64_t id);
+    void separate_objects();
+    void stagger_tree_ages(bool random);  // spread tree ages over 0..60% of the lifespan
     // Arrives in an old world: ponds, objects, fresh body state.
     void add_new_features();
     void record_stats();
@@ -424,6 +443,7 @@ private:
     float soil_timer_ = 0.0f;
     float wind_angle_ = 0.0f, wind_strength_ = 0.3f;
     int win_sprouted_ = 0;
+    int win_trees_died_ = 0;
     std::vector<Species> species_;
     uint32_t next_species_ = 1;
     float features_from_day_ = 0.0f;
