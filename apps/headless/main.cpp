@@ -40,6 +40,7 @@ struct Options {
     std::string load_path;
     std::string save_path;
     bool seed_given = false;
+    bool no_wolves = false;
 };
 
 struct AssayResult {
@@ -57,6 +58,7 @@ void usage() {
         "  --load PATH         continue a saved world instead of starting a new one\n"
         "  --save PATH         save the world at the end, to continue it later\n"
         "  --control           no heredity: offspring get random brains (baseline)\n"
+        "  --no-wolves         a new world without wolves (for comparison)\n"
         "  --csv PATH          write stats samples as CSV\n"
         "  --html PATH         write a self-contained replay viewer\n"
         "  --json PATH         write the raw replay JSON\n"
@@ -75,6 +77,7 @@ bool parse(int argc, char** argv, Options& o) {
         };
         if (a == "--seed") { o.seed = std::strtoull(next(), nullptr, 10); o.seed_given = true; }
         else if (a == "--load") o.load_path = next();
+        else if (a == "--no-wolves") o.no_wolves = true;
         else if (a == "--save") o.save_path = next();
         else if (a == "--days") o.days = std::strtof(next(), nullptr);
         else if (a == "--control") o.control = true;
@@ -211,6 +214,7 @@ int main(int argc, char** argv) {
         Config cfg;
         cfg.seed = o.seed;
         cfg.heredity = !o.control;
+        cfg.wolves_enabled = !o.no_wolves;
         loaded.emplace(cfg);
     }
     World& world = *loaded;
@@ -247,13 +251,14 @@ int main(int argc, char** argv) {
             std::printf("Veldt Phase 0  seed=%llu  days=%.1f  %s\n", static_cast<unsigned long long>(cfg.seed),
                         static_cast<double>(o.days), control ? "CONTROL (no heredity)" : "evolution");
         }
-        std::printf("%5s %5s %5s %6s %6s %6s %9s %7s %6s %6s %5s %5s %6s\n", "day", "pop", "food", "births",
-                    "deaths", "reseed", "food/min", "meanGen", "maxGen", "hidden", "size", "speed", "vision");
+        std::printf("%5s %5s %5s %6s %6s %6s %9s %7s %6s %6s %5s %5s %6s %6s %6s %6s %6s\n", "day", "pop", "food", "births",
+                    "deaths", "reseed", "food/min", "meanGen", "maxGen", "hidden", "size", "speed", "vision", "wolves",
+                    "eaten", "killed", "nnDist");
     }
 
     const auto t0 = std::chrono::steady_clock::now();
     const auto ticks_per_day = static_cast<uint64_t>(cfg.ticks_per_day());
-    int day_births = 0, day_deaths = 0, day_reseeds = 0;
+    int day_births = 0, day_deaths = 0, day_reseeds = 0, day_wolf_kills = 0, day_wolves_killed = 0;
     size_t seen_samples = world.stats().size();
     while (world.tick() < total_ticks) {
         if (recording) rec.maybe_record(world);
@@ -263,29 +268,34 @@ int main(int argc, char** argv) {
             day_births += st[seen_samples].births;
             day_deaths += st[seen_samples].deaths;
             day_reseeds += st[seen_samples].reseeds;
+            day_wolf_kills += st[seen_samples].wolf_kills;
+            day_wolves_killed += st[seen_samples].wolves_killed;
         }
         if (world.tick() % ticks_per_day == 0 && !st.empty() && !o.quiet) {
             const auto& s = st.back();
             const float d = world.day();
-            std::printf("%5.0f %5d %5d %6d %6d %6d %9.2f %7.1f %6u %6.2f %5.2f %5.2f %6.2f\n",
+            std::printf("%5.0f %5d %5d %6d %6d %6d %9.2f %7.1f %6u %6.2f %5.2f %5.2f %6.2f %6d %6d %6d %6.2f\n",
                         static_cast<double>(d), s.population, s.food, day_births, day_deaths, day_reseeds,
                         static_cast<double>(mean_food_rate(world, d - 1.0f, d)),
                         static_cast<double>(s.mean_generation), s.max_generation,
                         static_cast<double>(s.mean_hidden), static_cast<double>(s.mean_size),
-                        static_cast<double>(s.mean_speed), static_cast<double>(s.mean_vision));
+                        static_cast<double>(s.mean_speed), static_cast<double>(s.mean_vision), s.wolves, day_wolf_kills,
+                        day_wolves_killed, static_cast<double>(s.mean_neighbor_dist));
             std::fflush(stdout);
-            day_births = day_deaths = day_reseeds = 0;
+            day_births = day_deaths = day_reseeds = day_wolf_kills = day_wolves_killed = 0;
         }
     }
     const double secs = std::max(1e-9, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 
     const float d = world.day();
     const float late = mean_food_rate(world, std::max(0.0f, d - 3.0f), d);
-    std::printf("summary seed=%llu mode=%s day=%.1f pop=%zu births=%llu reseeds=%llu food/min last-3-days=%.2f "
-                "hash=%016llx  (%.1fs, %.0f ticks/s)\n",
+    std::printf("summary seed=%llu mode=%s day=%.1f pop=%zu wolves=%zu births=%llu reseeds=%llu eaten-by-wolves=%llu "
+                "wolves-killed=%llu food/min last-3-days=%.2f hash=%016llx  (%.1fs, %.0f ticks/s)\n",
                 static_cast<unsigned long long>(cfg.seed), control ? "control" : "evolve", static_cast<double>(d),
-                world.creatures().size(), static_cast<unsigned long long>(world.total_births()),
-                static_cast<unsigned long long>(world.total_reseeds()), static_cast<double>(late),
+                world.creatures().size(), world.wolves().size(), static_cast<unsigned long long>(world.total_births()),
+                static_cast<unsigned long long>(world.total_reseeds()),
+                static_cast<unsigned long long>(world.total_wolf_kills()),
+                static_cast<unsigned long long>(world.total_wolves_killed()), static_cast<double>(late),
                 static_cast<unsigned long long>(world.hash()), secs,
                 static_cast<double>(world.tick() - start_tick) / secs);
 

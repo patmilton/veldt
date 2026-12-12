@@ -20,7 +20,12 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 // Names of the per-creature numbers in each frame, in order.
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
-           "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\"]";
+           "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\"]";
+}
+
+inline const char* wolf_fields() {
+    return "[\"id\",\"x10\",\"y10\",\"heading100\",\"energy_pct\",\"health_pct\",\"generation\",\"kills\",\"bit\","
+           "\"pain100\",\"age_days100\"]";
 }
 
 // flags: 1 = just ate, 2 = biting, 4 = resting, 8 = wants to reproduce.
@@ -38,7 +43,8 @@ inline std::string frame(const World& w) {
           << q(c.radius, 100) << ',' << q(c.genome.hue, 360) << ',' << q(c.energy / c.capacity, 100) << ','
           << c.generation << ',' << flags << ',' << q(c.age_s / cfg.seconds_per_day, 100) << ',' << c.food_eaten
           << ',' << c.children << ',' << c.genome.hidden << ',' << q(c.genome.vision, 10) << ',' << q(c.speed, 10)
-          << ',' << q(c.act[out::kTurn], 100) << ',' << c.parent_id;
+          << ',' << q(c.act[out::kTurn], 100) << ',' << c.parent_id << ',' << q(c.health / c.max_health, 100) << ','
+          << q(c.pain, 100);
     }
     s << "],\"f\":[";
     first = true;
@@ -46,6 +52,16 @@ inline std::string frame(const World& w) {
         if (!first) s << ',';
         first = false;
         s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
+    }
+    s << "],\"w\":[";
+    first = true;
+    for (const auto& wf : w.wolves()) {
+        if (!first) s << ',';
+        first = false;
+        // Field order must match wolf_fields().
+        s << wf.id << ',' << q(wf.pos.x, 10) << ',' << q(wf.pos.y, 10) << ',' << q(wf.heading, 100) << ','
+          << q(wf.energy / cfg.wolf_capacity, 100) << ',' << q(wf.health / cfg.wolf_health, 100) << ',' << wf.generation
+          << ',' << wf.kills << ',' << (wf.bit ? 1 : 0) << ',' << q(wf.pain, 100) << ',' << q(wf.age_s / cfg.seconds_per_day, 100);
     }
     s << "],\"p\":[";
     first = true;
@@ -83,7 +99,12 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("mean_hidden", [](const StatsSample& x) { return std::round(x.mean_hidden * 100) / 100; });
     series("mean_size", [](const StatsSample& x) { return std::round(x.mean_size * 1000) / 1000; });
     series("mean_speed", [](const StatsSample& x) { return std::round(x.mean_speed * 1000) / 1000; });
-    series("mean_vision", [](const StatsSample& x) { return std::round(x.mean_vision * 100) / 100; }, true);
+    series("mean_vision", [](const StatsSample& x) { return std::round(x.mean_vision * 100) / 100; });
+    series("wolves", [](const StatsSample& x) { return x.wolves; });
+    series("wolf_kills", [](const StatsSample& x) { return x.wolf_kills; });
+    series("wolves_killed", [](const StatsSample& x) { return x.wolves_killed; });
+    series("neighbor_dist", [](const StatsSample& x) { return std::round(x.mean_neighbor_dist * 100) / 100; });
+    series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
     s << '}';
     return s.str();
 }
@@ -99,7 +120,9 @@ inline std::string world_meta(const World& w) {
       << ",\"seconds_per_day\":" << c.seconds_per_day << ",\"lifespan_days\":" << c.lifespan_days
       << ",\"maturity_days\":" << c.maturity_days << ",\"repro_energy_fraction\":" << c.repro_energy_fraction
       << ",\"fov\":" << c.fov << ",\"patch_radius\":" << c.patch_radius
-      << ",\"creature_fields\":" << creature_fields();
+      << ",\"wolf_radius\":" << c.wolf_radius << ",\"wolf_fov\":" << c.wolf_fov << ",\"wolf_vision\":" << c.wolf_vision
+      << ",\"wolves_from_day\":" << c.wolves_from_day << ",\"wolves_enabled\":" << (c.wolves_enabled ? "true" : "false")
+      << ",\"creature_fields\":" << creature_fields() << ",\"wolf_fields\":" << wolf_fields();
     return s.str();
 }
 

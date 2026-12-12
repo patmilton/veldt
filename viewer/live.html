@@ -53,6 +53,8 @@
         <canvas id="k-rest" width="52" height="52"></canvas><span><b>Faded with a dashed outline</b> means it is resting to save energy.</span>
         <canvas id="k-food" width="52" height="52"></canvas><span><b>Green specks</b> are food pellets. Each is worth about 6 seconds of life.</span>
         <canvas id="k-patch" width="52" height="52"></canvas><span><b>Pale circles</b> are fertile patches where most food grows. They drift and get richer and poorer in a 4-day cycle, so creatures cannot just memorize a spot.</span>
+        <canvas id="k-wolf" width="52" height="52"></canvas><span><b>Wolf.</b> A predator on a small brain of its own that also evolves. A red flash means it bit something; a red ring means creatures are biting it. Several creatures biting at once can kill a wolf.</span>
+        <canvas id="k-hurt" width="52" height="52"></canvas><span><b>Red bar</b> over a creature is its health after a wolf bite. Wounds heal slowly, faster when resting.</span>
         <canvas id="k-cone" width="52" height="52"></canvas><span><b>Shaded wedge</b> (selected creature only) is what it can see. Its dotted line is where it has been.</span>
       </div>
     </section>
@@ -87,6 +89,12 @@
         <div class="legend" id="gene-legend"></div>
       </div>
       <div class="chart-block">
+        <h2>Wolves</h2>
+        <p class="explain">How many wolves are alive, how many creatures they catch, and how many wolves the creatures kill, each counted over the last simulated day. Wolves arrive on day 3 of a new world, and the world always keeps at least 4 so neither side wins for good.</p>
+        <canvas class="chart" id="c-wolves"></canvas>
+        <div class="legend"><span><i style="background:#6b625a"></i>wolves alive</span><span><i style="background:#c0492f"></i>creatures caught</span><span><i style="background:var(--accent)"></i>wolves killed</span></div>
+      </div>
+      <div class="chart-block">
         <h2>Food eaten per creature per minute</h2>
         <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
         <canvas class="chart" id="c-forage"></canvas>
@@ -114,7 +122,7 @@ async function start() {
   meta = await getJSON('/api/meta');
   const s = await getJSON('/api/stats?from=0');
   stats = s.stats;
-  charts = VV.charts({ pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', genesLegend: 'gene-legend' }, () => stats);
+  charts = VV.charts({ pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', genesLegend: 'gene-legend' }, () => stats);
   charts.draw(); VV.drawKey();
   pollFrame(); setInterval(pollStats, STATS_MS);
   requestAnimationFrame(render);

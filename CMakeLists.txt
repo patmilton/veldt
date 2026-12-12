@@ -19,6 +19,7 @@ add_library(veldt_core
   core/src/world.cpp
   core/src/assay.cpp
   core/src/snapshot.cpp
+  core/src/wolf.cpp
 )
 target_include_directories(veldt_core PUBLIC core/include)
 target_compile_options(veldt_core PRIVATE ${VELDT_WARNINGS})
@@ -43,7 +44,9 @@ add_executable(veldt_tests
   tests/test_brain.cpp
   tests/test_world.cpp
   tests/test_snapshot.cpp
+  tests/test_wolves.cpp
 )
+target_include_directories(veldt_tests PRIVATE core/src)  # for the frozen v1 structs
 target_link_libraries(veldt_tests PRIVATE veldt_core)
 target_compile_options(veldt_tests PRIVATE ${VELDT_WARNINGS})
 add_test(NAME veldt_tests COMMAND veldt_tests)

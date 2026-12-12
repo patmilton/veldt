@@ -1,0 +1,91 @@
+#pragma once
+// Wolves: background predators on a deliberately small, cheap brain.
+// They see prey through the spatial hash (no rays), think 5 times a second,
+// have no plasticity, and evolve more slowly than the main creatures so they
+// cannot run away with the arms race.
+
+#include <array>
+#include <cstdint>
+
+#include "veldt/config.hpp"
+#include "veldt/rng.hpp"
+#include "veldt/vec2.hpp"
+
+namespace veldt {
+
+constexpr int kWolfSectors = 5;
+constexpr int kWolfInputs = 12;
+constexpr int kWolfHidden = 8;
+constexpr int kWolfOutputs = 3;
+
+namespace win {
+constexpr int kPreySector0 = 0;  // 0..4: closeness of nearest creature per sector
+constexpr int kCrowd = 5;        // how many creatures are close by (danger of a mob)
+constexpr int kEnergy = 6;
+constexpr int kHealth = 7;
+constexpr int kHurt = 8;
+constexpr int kSpeed = 9;
+constexpr int kNoise = 10;
+constexpr int kBias = 11;
+}  // namespace win
+
+namespace wout {
+constexpr int kThrust = 0;
+constexpr int kTurn = 1;
+constexpr int kBite = 2;
+}  // namespace wout
+
+struct WolfGenome {
+    std::array<float, kWolfHidden * kWolfInputs> w_in{};
+    std::array<float, kWolfHidden * kWolfHidden> w_rec{};
+    std::array<float, kWolfHidden> b_hidden{};
+    std::array<float, kWolfOutputs * kWolfHidden> w_out{};
+    std::array<float, kWolfOutputs * kWolfInputs> w_direct{};
+    std::array<float, kWolfOutputs> b_out{};
+
+    static WolfGenome random(Rng& rng);
+    // A starting instinct for new wolves: turn toward the nearest prey, run,
+    // and bite when it is close and straight ahead, plus random variation.
+    // Evolution can reshape all of it. Wolves are background wildlife, so
+    // unlike the main creatures they are allowed to start with a hunting prior.
+    static WolfGenome instinct(Rng& rng);
+    WolfGenome mutated(Rng& rng, const Config& cfg) const;
+};
+
+struct WolfBrain {
+    std::array<float, kWolfHidden> h{};
+    std::array<float, kWolfOutputs> raw{};
+    const std::array<float, kWolfOutputs>& step(const WolfGenome& g, const std::array<float, kWolfInputs>& x);
+};
+
+struct Wolf {
+    uint64_t id = 0;
+    uint64_t parent_id = 0;
+    uint32_t generation = 0;
+    WolfGenome genome;
+    WolfBrain brain;
+
+    Vec2 pos;
+    float heading = 0.0f;
+    float speed = 0.0f;
+    float energy = 0.0f;
+    float health = 0.0f;
+    float age_s = 0.0f;
+    float bite_cooldown_s = 0.0f;
+    float repro_cooldown_s = 0.0f;
+    float pain = 0.0f;   // 1 when just bitten, fades
+
+    std::array<float, kWolfOutputs> act{};  // thrust, turn, bite (after activation)
+    bool bit = false;                       // landed a bite this tick (for the viewer)
+    uint32_t kills = 0;
+    uint32_t children = 0;
+    bool alive = true;
+};
+
+struct WolfHallOfFameEntry {
+    float score = 0.0f;
+    uint32_t generation = 0;
+    WolfGenome genome;
+};
+
+}  // namespace veldt

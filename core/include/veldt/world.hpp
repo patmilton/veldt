@@ -15,6 +15,7 @@
 #include "veldt/rng.hpp"
 #include "veldt/spatial_hash.hpp"
 #include "veldt/vec2.hpp"
+#include "veldt/wolf.hpp"
 
 namespace veldt {
 
@@ -48,6 +49,10 @@ struct Creature {
     // Derived from genes at birth.
     float radius = 0.8f;
     float capacity = 100.0f;
+    float max_health = 100.0f;
+
+    float health = 100.0f;
+    float pain = 0.0f;  // 1 just after a wolf bite, fades over half a second
 
     // Per-tick sensory flags.
     bool bumped = false;
@@ -60,6 +65,7 @@ struct Creature {
     uint32_t food_eaten = 0;
     uint32_t children = 0;
     bool alive = true;
+    bool killed_by_wolf = false;
 };
 
 struct HallOfFameEntry {
@@ -86,6 +92,13 @@ struct StatsSample {
     float mean_speed = 0.0f;
     float mean_vision = 0.0f;
     float mean_energy_frac = 0.0f;
+    // Wolves.
+    int wolves = 0;
+    int wolf_kills = 0;       // creatures killed by wolves in the window
+    int wolves_killed = 0;    // wolves killed by creatures in the window
+    float wolf_mean_generation = 0.0f;
+    // Grouping: mean distance from each creature to its nearest neighbour.
+    float mean_neighbor_dist = 0.0f;
 };
 
 class World {
@@ -105,6 +118,9 @@ public:
     const std::vector<FoodPatch>& patches() const { return patches_; }
     const std::vector<StatsSample>& stats() const { return stats_; }
     const std::vector<HallOfFameEntry>& hall_of_fame() const { return hall_of_fame_; }
+    const std::vector<Wolf>& wolves() const { return wolves_; }
+    uint64_t total_wolf_kills() const { return total_wolf_kills_; }
+    uint64_t total_wolves_killed() const { return total_wolves_killed_; }
     uint64_t total_births() const { return total_births_; }
     uint64_t total_reseeds() const { return total_reseeds_; }
 
@@ -122,6 +138,7 @@ public:
     uint64_t add_creature(const Genome& g, Vec2 pos, float heading, float energy_fraction,
                           uint32_t generation = 0, uint64_t parent_id = 0);
     void add_food(Vec2 pos);
+    uint64_t add_wolf(const WolfGenome& g, Vec2 pos, float heading, uint32_t generation = 0, uint64_t parent_id = 0);
 
 private:
     struct NoInit {};
@@ -136,6 +153,12 @@ private:
     void resolve_collisions();
     void metabolize(Creature& c, float dt);
     void consider_hall_of_fame(const Creature& c);
+    void think_wolf(Wolf& w);
+    void act_wolf(Wolf& w, float dt);
+    void metabolize_wolf(Wolf& w, float dt);
+    void consider_wolf_hall_of_fame(const Wolf& w);
+    void reseed_wolves(float dt);
+    bool wolves_active() const;
     void reseed_if_needed();
     void record_stats();
     Vec2 clamp_to_world(Vec2 p, float r, bool* hit) const;
@@ -151,6 +174,10 @@ private:
     std::vector<FoodPatch> patches_;
     std::vector<HallOfFameEntry> hall_of_fame_;
     std::vector<StatsSample> stats_;
+    std::vector<Wolf> wolves_;
+    std::vector<Wolf> wolf_births_;
+    std::vector<WolfHallOfFameEntry> wolf_hall_of_fame_;
+    float wolf_reseed_timer_ = 0.0f;
 
     SpatialHash food_hash_;
     SpatialHash creature_hash_;
@@ -164,6 +191,11 @@ private:
     int win_reseeds_ = 0;
     uint64_t total_births_ = 0;
     uint64_t total_reseeds_ = 0;
+    int win_wolf_kills_ = 0;
+    int win_wolves_killed_ = 0;
+    uint64_t total_wolf_kills_ = 0;
+    uint64_t total_wolves_killed_ = 0;
+
 };
 
 }  // namespace veldt

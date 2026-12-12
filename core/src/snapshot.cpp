@@ -1,10 +1,17 @@
-// World save and load. Every piece of state is a trivially copyable struct,
-// so the snapshot is a straight binary dump with a header and a version.
+// World save and load.
+//
+// Format v2 is a straight binary dump of trivially copyable structs with a
+// header and a version. Older versions are read through frozen copies of
+// their structs (snapshot_v1.hpp) and converted, so worlds survive upgrades.
+// v1 -> v2: creatures gained senses for wolves, health and pain. Their new
+// input weights start at zero, so evolved behaviour carries over unchanged
+// until evolution finds a use for the new senses.
 
 #include <cstring>
 #include <fstream>
 #include <type_traits>
 
+#include "snapshot_v1.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -12,13 +19,15 @@ namespace veldt {
 namespace {
 
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
+static_assert(std::is_trivially_copyable_v<Wolf>);
 static_assert(std::is_trivially_copyable_v<Food>);
 static_assert(std::is_trivially_copyable_v<FoodPatch>);
 static_assert(std::is_trivially_copyable_v<HallOfFameEntry>);
+static_assert(std::is_trivially_copyable_v<WolfHallOfFameEntry>);
 static_assert(std::is_trivially_copyable_v<StatsSample>);
 
 class Writer {
@@ -56,6 +65,132 @@ void set_error(std::string* error, const std::string& msg) {
     if (error) *error = msg;
 }
 
+// Layout fingerprint: guards against loading a file written by a build whose
+// structs differ without a version bump.
+uint32_t layout_v2() {
+    return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample));
+}
+uint32_t layout_v1() { return static_cast<uint32_t>(sizeof(v1::Creature)); }
+
+// ---- v1 -> v2 conversion -----------------------------------------------------
+
+Config convert(const v1::Config& o) {
+    Config c;  // new fields keep their defaults
+    c.seed = o.seed;
+    c.ticks_per_second = o.ticks_per_second;
+    c.seconds_per_day = o.seconds_per_day;
+    c.world_size = o.world_size;
+    c.patch_count = o.patch_count;
+    c.patch_radius = o.patch_radius;
+    c.patch_drift = o.patch_drift;
+    c.season_days = o.season_days;
+    c.background_food_share = o.background_food_share;
+    c.food_rate_start = o.food_rate_start;
+    c.food_rate_end = o.food_rate_end;
+    c.curriculum_days = o.curriculum_days;
+    c.food_energy = o.food_energy;
+    c.food_lifetime_days = o.food_lifetime_days;
+    c.initial_food = o.initial_food;
+    c.max_food = o.max_food;
+    c.initial_creatures = o.initial_creatures;
+    c.min_creatures = o.min_creatures;
+    c.max_creatures = o.max_creatures;
+    c.heredity = o.heredity;
+    c.hall_of_fame_size = o.hall_of_fame_size;
+    c.max_speed = o.max_speed;
+    c.turn_rate = o.turn_rate;
+    c.base_radius = o.base_radius;
+    c.energy_capacity = o.energy_capacity;
+    c.base_metabolism = o.base_metabolism;
+    c.neuron_cost = o.neuron_cost;
+    c.vision_cost = o.vision_cost;
+    c.move_cost = o.move_cost;
+    c.bite_cost = o.bite_cost;
+    c.rest_factor = o.rest_factor;
+    c.lifespan_days = o.lifespan_days;
+    c.maturity_days = o.maturity_days;
+    c.fov = o.fov;
+    c.scent_range = o.scent_range;
+    c.repro_energy_fraction = o.repro_energy_fraction;
+    c.child_energy_share = o.child_energy_share;
+    c.repro_efficiency = o.repro_efficiency;
+    c.repro_cooldown_s = o.repro_cooldown_s;
+    c.mut_weight_prob = o.mut_weight_prob;
+    c.mut_weight_sigma = o.mut_weight_sigma;
+    c.mut_weight_reset_prob = o.mut_weight_reset_prob;
+    c.mut_hidden_prob = o.mut_hidden_prob;
+    c.mut_body_sigma = o.mut_body_sigma;
+    c.stats_interval_ticks = o.stats_interval_ticks;
+    return c;
+}
+
+Genome convert(const v1::Genome& o) {
+    Genome g;  // new input weights start at zero
+    for (int j = 0; j < kMaxHidden; ++j)
+        for (int i = 0; i < v1::kInputs; ++i)
+            g.w_in[static_cast<size_t>(j * kInputs + i)] = o.w_in[static_cast<size_t>(j * v1::kInputs + i)];
+    g.w_rec = o.w_rec;
+    g.b_hidden = o.b_hidden;
+    g.w_out = o.w_out;
+    for (int k = 0; k < kOutputs; ++k)
+        for (int i = 0; i < v1::kInputs; ++i)
+            g.w_direct[static_cast<size_t>(k * kInputs + i)] = o.w_direct[static_cast<size_t>(k * v1::kInputs + i)];
+    g.b_out = o.b_out;
+    g.hidden = o.hidden;
+    g.size = o.size;
+    g.speed = o.speed;
+    g.vision = o.vision;
+    g.hue = o.hue;
+    return g;
+}
+
+Creature convert(const v1::Creature& o, const Config& cfg) {
+    Creature c;
+    c.id = o.id;
+    c.parent_id = o.parent_id;
+    c.generation = o.generation;
+    c.pos = o.pos;
+    c.heading = o.heading;
+    c.speed = o.speed;
+    c.energy = o.energy;
+    c.age_s = o.age_s;
+    c.repro_cooldown_s = o.repro_cooldown_s;
+    c.radius = o.radius;
+    c.capacity = o.capacity;
+    c.bumped = o.bumped;
+    c.ate = o.ate;
+    c.act = o.act;
+    c.food_eaten = o.food_eaten;
+    c.children = o.children;
+    c.alive = o.alive;
+    c.genome = convert(o.genome);
+    c.brain.h = o.brain.h;
+    c.brain.raw = o.brain.raw;
+    c.max_health = cfg.health_capacity * c.genome.size * c.genome.size;
+    c.health = c.max_health;
+    return c;
+}
+
+StatsSample convert(const v1::StatsSample& o) {
+    StatsSample s;
+    s.tick = o.tick;
+    s.day = o.day;
+    s.population = o.population;
+    s.food = o.food;
+    s.births = o.births;
+    s.deaths = o.deaths;
+    s.reseeds = o.reseeds;
+    s.food_per_creature_min = o.food_per_creature_min;
+    s.mean_generation = o.mean_generation;
+    s.max_generation = o.max_generation;
+    s.mean_hidden = o.mean_hidden;
+    s.mean_size = o.mean_size;
+    s.mean_speed = o.mean_speed;
+    s.mean_vision = o.mean_vision;
+    s.mean_energy_frac = o.mean_energy_frac;
+    return s;
+}
+
 }  // namespace
 
 World::World(const Config& cfg, NoInit)
@@ -67,7 +202,7 @@ bool World::save(const std::string& path, std::string* error) const {
     Writer w(f);
     f.write(kMagic, sizeof kMagic);
     w.value(kVersion);
-    w.value(static_cast<uint32_t>(sizeof(Creature)));  // guards against loading another build's layout
+    w.value(layout_v2());
     w.value(cfg_);
     w.value(rng_.state());
     w.value(rng_.increment());
@@ -81,11 +216,18 @@ bool World::save(const std::string& path, std::string* error) const {
     w.value(win_reseeds_);
     w.value(total_births_);
     w.value(total_reseeds_);
+    w.value(wolf_reseed_timer_);
+    w.value(win_wolf_kills_);
+    w.value(win_wolves_killed_);
+    w.value(total_wolf_kills_);
+    w.value(total_wolves_killed_);
     w.vec(creatures_);
     w.vec(food_);
     w.vec(patches_);
     w.vec(hall_of_fame_);
     w.vec(stats_);
+    w.vec(wolves_);
+    w.vec(wolf_hall_of_fame_);
     if (!f) { set_error(error, "write failed for " + path); return false; }
     return true;
 }
@@ -97,21 +239,49 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     char magic[8] = {};
     f.read(magic, sizeof magic);
     if (!f || std::memcmp(magic, kMagic, sizeof kMagic) != 0) { set_error(error, path + " is not a Veldt snapshot"); return std::nullopt; }
-    uint32_t version = 0, creature_size = 0;
-    if (!r.value(version) || version != kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
-    if (!r.value(creature_size) || creature_size != sizeof(Creature)) {
+    uint32_t version = 0, layout = 0;
+    if (!r.value(version) || (version != 1 && version != 2)) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
+    if (!r.value(layout) || layout != (version == 1 ? layout_v1() : layout_v2())) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
     }
+
+    if (version == 1) {
+        v1::Config old_cfg;
+        if (!r.value(old_cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+        World w(convert(old_cfg), NoInit{});
+        uint64_t rng_state = 0, rng_inc = 0;
+        std::vector<v1::Creature> cs;
+        std::vector<v1::Food> fs;
+        std::vector<v1::FoodPatch> ps;
+        std::vector<v1::HallOfFameEntry> hof;
+        std::vector<v1::StatsSample> st;
+        const bool ok = r.value(rng_state) && r.value(rng_inc) && r.value(w.tick_) && r.value(w.next_id_) &&
+                        r.value(w.food_accumulator_) && r.value(w.win_eaten_) && r.value(w.win_creature_ticks_) &&
+                        r.value(w.win_births_) && r.value(w.win_deaths_) && r.value(w.win_reseeds_) &&
+                        r.value(w.total_births_) && r.value(w.total_reseeds_) && r.vec(cs) && r.vec(fs) && r.vec(ps) &&
+                        r.vec(hof) && r.vec(st);
+        if (!ok) { set_error(error, "truncated or corrupt snapshot"); return std::nullopt; }
+        w.rng_.restore(rng_state, rng_inc);
+        for (const auto& c : cs) w.creatures_.push_back(convert(c, w.cfg_));
+        for (const auto& fd : fs) w.food_.push_back({fd.pos, fd.age_s, fd.alive});
+        for (const auto& p : ps) w.patches_.push_back({p.center, p.velocity, p.phase, p.richness});
+        for (const auto& e : hof) w.hall_of_fame_.push_back({e.score, e.generation, convert(e.genome)});
+        for (const auto& s : st) w.stats_.push_back(convert(s));
+        return w;
+    }
+
     Config cfg;
     if (!r.value(cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
     World w(cfg, NoInit{});
     uint64_t rng_state = 0, rng_inc = 0;
-    bool ok = r.value(rng_state) && r.value(rng_inc) && r.value(w.tick_) && r.value(w.next_id_) &&
-              r.value(w.food_accumulator_) && r.value(w.win_eaten_) && r.value(w.win_creature_ticks_) &&
-              r.value(w.win_births_) && r.value(w.win_deaths_) && r.value(w.win_reseeds_) &&
-              r.value(w.total_births_) && r.value(w.total_reseeds_) && r.vec(w.creatures_) && r.vec(w.food_) &&
-              r.vec(w.patches_) && r.vec(w.hall_of_fame_) && r.vec(w.stats_);
+    const bool ok = r.value(rng_state) && r.value(rng_inc) && r.value(w.tick_) && r.value(w.next_id_) &&
+                    r.value(w.food_accumulator_) && r.value(w.win_eaten_) && r.value(w.win_creature_ticks_) &&
+                    r.value(w.win_births_) && r.value(w.win_deaths_) && r.value(w.win_reseeds_) &&
+                    r.value(w.total_births_) && r.value(w.total_reseeds_) && r.value(w.wolf_reseed_timer_) &&
+                    r.value(w.win_wolf_kills_) && r.value(w.win_wolves_killed_) && r.value(w.total_wolf_kills_) &&
+                    r.value(w.total_wolves_killed_) && r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) &&
+                    r.vec(w.hall_of_fame_) && r.vec(w.stats_) && r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_);
     if (!ok) { set_error(error, "truncated or corrupt snapshot"); return std::nullopt; }
     w.rng_.restore(rng_state, rng_inc);
     return w;

@@ -12,7 +12,7 @@
 namespace veldt {
 
 constexpr int kSectors = 5;      // vision sectors across the field of view
-constexpr int kInputs = 20;
+constexpr int kInputs = 27;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -31,6 +31,9 @@ constexpr int kAte = 16;
 constexpr int kClock = 17;
 constexpr int kNoise = 18;
 constexpr int kBias = 19;
+constexpr int kWolfSector0 = 20;              // 20..24: closeness of nearest wolf per sector
+constexpr int kHealth = 25;                   // share of full health
+constexpr int kHurt = 26;                     // 1 just after being bitten, fading over half a second
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.

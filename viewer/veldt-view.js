@@ -23,13 +23,23 @@ const VV = (() => {
         hue: g('hue'), energy: g('energy_pct') / 100, gen: g('generation'), flags: g('flags'),
         age: g('age_days100') / 100, eaten: g('food_eaten'), children: g('children'), hidden: g('hidden'),
         vision: g('vision10') / 10, speed: g('speed10') / 10, turn: g('turn100') / 100, parent: g('parent'),
+        health: F.health_pct != null ? g('health_pct') / 100 : 1, pain: F.pain100 != null ? g('pain100') / 100 : 0,
       });
+    }
+    const wolves = [];
+    if (raw.w && meta.wolf_fields) {
+      const W = meta._W || (meta._W = Object.fromEntries(meta.wolf_fields.map((n, i) => [n, i]))), ws = meta.wolf_fields.length;
+      for (let o = 0; o < raw.w.length; o += ws) {
+        const g = n => raw.w[o + W[n]];
+        wolves.push({ id: g('id'), x: g('x10') / 10, y: g('y10') / 10, h: g('heading100') / 100, energy: g('energy_pct') / 100,
+          health: g('health_pct') / 100, gen: g('generation'), kills: g('kills'), bit: g('bit'), pain: g('pain100') / 100, age: g('age_days100') / 100 });
+      }
     }
     const food = [];
     for (let i = 0; i < raw.f.length; i += 2) food.push([raw.f[i] / 10, raw.f[i + 1] / 10]);
     const patches = [];
     for (let i = 0; i < raw.p.length; i += 3) patches.push([raw.p[i] / 10, raw.p[i + 1] / 10, raw.p[i + 2] / 100]);
-    return { t: raw.t, creatures, food, patches };
+    return { t: raw.t, creatures, wolves, food, patches };
   }
 
   // Blend two decoded frames for smooth motion. Creatures present in both
@@ -42,7 +52,35 @@ const VV = (() => {
       let dh = c.h - p.h; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
       return { ...c, x: p.x + (c.x - p.x) * k, y: p.y + (c.y - p.y) * k, h: p.h + dh * k };
     });
-    return { ...b, creatures };
+    const prevW = new Map(a.wolves.map(w => [w.id, w]));
+    const wolves = b.wolves.map(w => {
+      const p = prevW.get(w.id); if (!p) return w;
+      let dh = w.h - p.h; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
+      return { ...w, x: p.x + (w.x - p.x) * k, y: p.y + (w.y - p.y) * k, h: p.h + dh * k };
+    });
+    return { ...b, creatures, wolves };
+  }
+
+  // A wolf: long grey body, pointed snout, two ears. Red flash when it bites,
+  // a red ring when it is being bitten.
+  function drawWolf(ctx, x, y, h, r, opts = {}) {
+    const { bit = false, pain = 0, health = 1 } = opts;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(h);
+    if (bit) { ctx.beginPath(); ctx.arc(r * 1.2, 0, r * 1.2, 0, Math.PI * 2); ctx.fillStyle = 'hsla(5, 75%, 50%, 0.35)'; ctx.fill(); }
+    ctx.beginPath();
+    ctx.moveTo(r * 1.9, 0);
+    ctx.lineTo(r * 0.9, r * 0.45);
+    ctx.quadraticCurveTo(-r * 0.4, r * 0.75, -r * 1.3, r * 0.35);
+    ctx.lineTo(-r * 2.0, 0);   // tail
+    ctx.lineTo(-r * 1.3, -r * 0.35);
+    ctx.quadraticCurveTo(-r * 0.4, -r * 0.75, r * 0.9, -r * 0.45);
+    ctx.closePath();
+    ctx.fillStyle = `hsl(25, 8%, ${28 + 22 * health}%)`; ctx.fill();
+    ctx.lineWidth = Math.max(1.5, r * 0.14); ctx.strokeStyle = 'hsl(25, 10%, 15%)'; ctx.stroke();
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(r * 0.75, s * r * 0.3); ctx.lineTo(r * 0.55, s * r * 0.75); ctx.lineTo(r * 0.35, s * r * 0.3); ctx.fillStyle = 'hsl(25, 10%, 22%)'; ctx.fill(); }
+    ctx.beginPath(); ctx.arc(r * 1.2, 0, r * 0.13, 0, Math.PI * 2); ctx.fillStyle = 'hsl(45, 90%, 60%)'; ctx.fill();
+    if (pain > 0.3) { ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, Math.PI * 2); ctx.strokeStyle = `hsla(5, 80%, 50%, ${pain})`; ctx.lineWidth = 3; ctx.stroke(); }
+    ctx.restore();
   }
 
   // ---- Map ------------------------------------------------------------------
@@ -107,6 +145,16 @@ const VV = (() => {
       drawBody(ctx, X(c.x), Y(c.y), c.h, Math.max(5, c.r * S * scale), c.hue,
         { energy: c.energy, biting: c.flags & 2, resting: c.flags & 4, ate: c.flags & 1 });
     }
+    for (const w of fr.wolves || []) {
+      drawWolf(ctx, X(w.x), Y(w.y), w.h, Math.max(7, (meta.wolf_radius || 1.1) * S * scale), { bit: w.bit, pain: w.pain, health: w.health });
+    }
+    // Creatures that are hurt get a small red health bar.
+    for (const c of fr.creatures) {
+      if (c.health >= 0.98) continue;
+      const r = Math.max(5, c.r * S * scale), bx = X(c.x) - r, by = Y(c.y) - r * 1.6;
+      ctx.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; ctx.fillRect(bx, by, 2 * r, Math.max(2, r * 0.25));
+      ctx.fillStyle = 'hsl(5, 75%, 48%)'; ctx.fillRect(bx, by, 2 * r * Math.max(0, c.health), Math.max(2, r * 0.25));
+    }
     if (sel) {
       ctx.beginPath(); ctx.arc(X(sel.x), Y(sel.y), Math.max(5, sel.r * S * scale) * 2.4, 0, Math.PI * 2);
       ctx.strokeStyle = css('--ink'); ctx.lineWidth = 3; ctx.stroke();
@@ -127,12 +175,13 @@ const VV = (() => {
   // ---- Inspector -----------------------------------------------------------
   function describe(c, meta) {
     const parts = [];
+    if (c.pain > 0.3) parts.push('just bitten by a wolf');
     if (c.flags & 1) parts.push('just ate a pellet');
     if (c.flags & 4) parts.push('resting to save energy');
     else if (c.speed > 0.5) parts.push(Math.abs(c.turn) > 0.3 ? `moving and turning ${c.turn > 0 ? 'right' : 'left'}` : 'moving straight ahead');
     else if (c.speed < -0.2) parts.push('backing up');
     else parts.push(Math.abs(c.turn) > 0.3 ? `turning on the spot to the ${c.turn > 0 ? 'right' : 'left'}` : 'standing still');
-    if ((c.flags & 2) && !(c.flags & 1)) parts.push('biting');
+    if ((c.flags & 2) && !(c.flags & 1)) parts.push(c.nearWolf ? 'biting at a wolf' : 'biting');
     if (c.flags & 8) {
       const ready = c.energy >= (meta.repro_energy_fraction ?? 0.5) && c.age >= (meta.maturity_days ?? 0.25);
       parts.push(ready ? 'trying to have a child' : 'wants to breed but is not ready');
@@ -150,6 +199,7 @@ const VV = (() => {
       <div class="doing">${describe(c, meta)}</div>
       <div class="rows">
         <span>Energy</span><span>${Math.round(c.energy * 100)}%<div class="bar"><div style="width:${Math.min(100, c.energy * 100)}%"></div></div></span>
+        <span>Health</span><span>${Math.round((c.health ?? 1) * 100)}%<div class="bar"><div style="width:${Math.min(100, (c.health ?? 1) * 100)}%;background:hsl(5, 65%, 48%)"></div></div></span>
         <span>Age</span><span>${c.age.toFixed(2)} of ${life} days max<div class="bar"><div style="width:${Math.min(100, c.age / life * 100)}%"></div></div></span>
         <span>Pellets eaten</span><span>${c.eaten}</span>
         <span>Children</span><span>${c.children}</span>
@@ -235,7 +285,16 @@ const VV = (() => {
                          .map(([n, v, c]) => ({ name: n, values: v.map(x => x / (v[0] || 1)), color: c, fmt: r2 })),
       [ids.forage]: s => [{ name: 'pellets per minute', values: smooth(s.food_per_min), color: css('--accent'), fmt: r1 }],
     };
-    const minZero = new Set([ids.pop, ids.gen, ids.forage]);
+    if (ids.wolves) {
+      // Kills are counted per 10-second sample; show them per simulated day.
+      const perDay = (v, s) => { const n = Math.max(1, Math.round(12)); return v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - n + 1); j <= i; j++) t += v[j]; return t; }); };
+      defs[ids.wolves] = s => s.wolves ? [
+        { name: 'wolves alive', values: s.wolves, color: '#6b625a', fmt: Math.round },
+        { name: 'creatures caught per day', values: perDay(s.wolf_kills, s), color: '#c0492f', fmt: Math.round },
+        { name: 'wolves killed per day', values: perDay(s.wolves_killed, s), color: css('--accent'), fmt: Math.round },
+      ] : [];
+    }
+    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves]);
     const hover = {};
     const one = id => {
       const s = getStats(); if (!s || !s.day.length) return;
@@ -244,6 +303,7 @@ const VV = (() => {
     };
     for (const id of Object.keys(defs)) {
       const cv = document.getElementById(id);
+      if (!cv) continue;
       cv.addEventListener('mousemove', e => {
         const s = getStats(), X = defs[id]._X; if (!s || !X) return;
         const x = e.clientX - cv.getBoundingClientRect().left;
@@ -255,7 +315,7 @@ const VV = (() => {
     const legend = document.getElementById(ids.genesLegend);
     if (legend) legend.innerHTML = [['brain size', '#c07a3c'], ['body size', '#3d6b8f'], ['leg speed', '#8a5fa8'], ['sight range', '#4f9a7d']]
       .map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
-    return { draw: () => Object.keys(defs).forEach(one) };
+    return { draw: () => Object.keys(defs).filter(id => document.getElementById(id)).forEach(one) };
   }
 
   // ---- Map key ---------------------------------------------------------------
@@ -266,8 +326,10 @@ const VV = (() => {
     k('k-rest', c => drawBody(c, 22, 26, 0, 12, 210, { energy: 0.8, resting: true }));
     k('k-food', c => { c.fillStyle = css('--food'); for (const [x, y] of [[14, 18], [30, 14], [24, 32], [38, 36]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
     k('k-patch', c => { c.beginPath(); c.arc(26, 26, 22, 0, Math.PI * 2); c.fillStyle = css('--patch'); c.globalAlpha = 0.7; c.fill(); c.globalAlpha = 1; });
+    k('k-wolf', c => drawWolf(c, 28, 26, 0, 9, { health: 1 }));
+    k('k-hurt', c => { drawBody(c, 22, 30, 0, 11, 150, { energy: 0.8 }); c.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; c.fillRect(11, 8, 22, 4); c.fillStyle = 'hsl(5, 75%, 48%)'; c.fillRect(11, 8, 11, 4); });
     k('k-cone', c => { c.beginPath(); c.moveTo(8, 26); c.arc(8, 26, 40, -0.6, 0.6); c.closePath(); c.fillStyle = hsl(150, 60, 55, 0.25); c.fill(); c.strokeStyle = hsl(150, 60, 40, 0.6); c.lineWidth = 1.5; c.stroke(); });
   }
 
-  return { css, hsl, decode, blend, drawBody, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
+  return { css, hsl, decode, blend, drawBody, drawWolf, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
 })();

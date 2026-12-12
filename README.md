@@ -2,7 +2,7 @@
 
 An emergent artificial-life sandbox. Creatures have bodies, local senses and a handful of muscles; everything else has to evolve. See [ROADMAP.md](ROADMAP.md) for the plan.
 
-**Status: Phase 0 done, plus a live view.** A deterministic C++20 core in which creatures evolve to forage, a live 2D view in the browser, and replay files for comparing runs.
+**Status: Phase 1 under way.** A deterministic C++20 core in which creatures evolve to forage and now face wolves, a live 2D view in the browser, and replay files for comparing runs.
 
 ![Live view](docs/live-view.jpg)
 
@@ -53,7 +53,29 @@ This prints one line of stats per simulated day, then a summary and a foraging a
 
 The runner is single-threaded, so it stays cool. A 30-day run takes about 20 to 30 seconds on an M4.
 
-## What's in Phase 0
+## Wolves (Phase 1, step 1)
+
+Wolves are background predators on a small brain of their own (12 senses, 8 hidden neurons, 3 muscles: run, turn, bite). They see creatures through the spatial hash instead of vision rays and think 5 times a second, so they cost almost nothing. They evolve too, at half the creatures' mutation step.
+
+- Wolves arrive on day 3 of a new world, or straight away in an older saved world. The world keeps at least 4 and at most 12.
+- New wolves start with a hunting instinct (turn toward prey, run, bite when it is close ahead), which evolution can reshape. The main creatures still start with nothing.
+- A wolf bite takes 30 health. Creatures have health that heals slowly (faster when resting) at a cost in energy.
+- Creatures can see wolves (5 more vision sectors) and feel their own health and pain. They fight back with the same bite they eat with. One creature biting a wolf loses; four biting together kill it. Nothing tells them to group up or flee: that has to evolve.
+- Old saves load: creatures from before wolves get the new senses with zero weights, so they behave exactly as before until evolution finds a use for them.
+
+First results, 40 days from a new world, seeds 1 and 2:
+
+| | With wolves | Without wolves |
+| :--- | ---: | ---: |
+| Creatures alive at day 40 | 99, 105 | 138, 132 |
+| Caught by wolves in 40 days | 654, 1058 | – |
+| Wolves killed by creatures | 54, 23 | – |
+| Body size at day 40 (start = 1.0) | 0.70, 0.77 | 0.59, 0.62 |
+| Skill test score at day 40 | 21.7, 32.0 | 14.4, 23.9 |
+
+Wolves keep the population lower, keep bodies bigger (a bigger body has more health), and the foraging skill came out higher in both seeds. Wolf numbers swing between 4 and 12 in predator-prey cycles. Brains have not grown yet, and creatures do not huddle closer together yet (mean distance to the nearest neighbour is about 4 units either way).
+
+## What's in the core
 
 | Part | Where |
 | :--- | :--- |
@@ -64,13 +86,14 @@ The runner is single-threaded, so it stays cool. A 30-day run takes about 20 to 
 | Recurrent brain with direct input-output links | `core/src/brain.cpp` |
 | World tick: sense, think, act, collide, metabolize, breed | `core/src/world.cpp` |
 | Foraging assay (standard skill test) | `core/src/assay.cpp` |
-| Save and load | `core/src/snapshot.cpp` |
+| Wolves: genome, brain, starting instinct | `core/src/wolf.cpp` |
+| Save and load, plus conversion of older saves | `core/src/snapshot.cpp`, `core/src/snapshot_v1.hpp` |
 | Headless runner and replay writer | `apps/headless/main.cpp` |
 | Live server (simulation thread + tiny localhost web server) | `apps/live/main.cpp` |
 | Frame and stats encoding shared by both | `apps/common/encode.hpp` |
 | Live page, replay page, shared drawing code and styles | `viewer/` |
 
-**Creatures** sense food and other creatures in 5 vision sectors, smell food with two nostrils, and feel their energy, age, speed, bumps, a day clock and a noise input (20 inputs). They drive 7 actuators: thrust, turn, bite, grab, signal, rest and reproduce. Grab and signal are wired but do nothing until Phase 1 adds objects and sound.
+**Creatures** sense food, other creatures and wolves in 5 vision sectors each, smell food with two nostrils, and feel their energy, health, pain, age, speed, bumps, a day clock and a noise input (27 inputs). They drive 7 actuators: thrust, turn, bite, grab, signal, rest and reproduce. Grab and signal are wired but do nothing until Phase 1 adds objects and sound.
 
 **Evolution**: asexual reproduction with mutation. Brain size (1 to 24 hidden neurons), body size, leg speed and vision range are all genes, and each costs energy. A newly grown neuron starts silent, so growing a brain is neutral until it is useful. A hall of fame reseeds the world if the population ever falls below 30.
 
@@ -78,7 +101,7 @@ The runner is single-threaded, so it stays cool. A 30-day run takes about 20 to 
 
 **Determinism**: fixed 30 Hz timestep, one seeded random stream, stable iteration order, no fast-math. The same seed gives the same world hash every run; `world_same_seed_is_deterministic` tests it.
 
-## Phase 0 result
+## Phase 0 result (before wolves)
 
 The foraging assay drops each creature alone into a standard arena with 500 evenly scattered pellets for 60 seconds, 3 times, and counts pellets eaten. Everyone gets the same arenas, so scores compare directly.
 

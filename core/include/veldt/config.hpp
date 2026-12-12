@@ -57,6 +57,45 @@ struct Config {
     float fov = 2.4f;                 // radians, split into kSectors vision sectors
     float scent_range = 20.0f;
 
+    // --- Health ------------------------------------------------------------
+    float health_capacity = 100.0f;   // at size 1 (scales with size^2)
+    float health_regen = 2.0f;        // health/s (doubled while resting)
+    float regen_energy_cost = 0.5f;   // energy per point of health regrown
+    float creature_bite_dps = 12.0f;  // damage per second a biting creature deals to a wolf (scales with size)
+
+    // --- Wolves -------------------------------------------------------------
+    // Background predators on small brains. They arrive once the creatures
+    // have had a few days to get going, and the hall of fame keeps at least
+    // min_wolves around so neither side wipes the other out for good.
+    bool  wolves_enabled = true;
+    float wolves_from_day = 3.0f;
+    int   min_wolves = 4;
+    int   max_wolves = 12;
+    float wolf_reseed_interval_s = 5.0f;
+    float wolf_radius = 1.1f;
+    float wolf_max_speed = 5.5f;      // creatures top out near 5, so a chase is close
+    float wolf_turn_rate = 2.5f;      // but wolves turn more slowly
+    float wolf_vision = 16.0f;
+    float wolf_fov = 3.0f;
+    float wolf_capacity = 300.0f;
+    float wolf_start_energy = 200.0f;
+    float wolf_metabolism = 0.6f;     // energy/s
+    float wolf_move_cost = 0.6f;      // energy/s at full thrust
+    float wolf_health = 100.0f;
+    float wolf_regen = 1.0f;
+    float wolf_bite_damage = 30.0f;
+    float wolf_bite_cooldown_s = 0.7f;
+    float wolf_bite_cost = 0.5f;
+    float wolf_kill_energy = 90.0f;   // at prey size 1 (scales with size^2)
+    float wolf_repro_energy = 240.0f;
+    float wolf_child_energy = 100.0f;
+    float wolf_repro_cooldown_days = 1.0f;
+    float wolf_maturity_days = 1.0f;
+    float wolf_lifespan_days = 8.0f;
+    float wolf_mutation_scale = 0.5f; // guardrail: wolves evolve at half the step size
+    int   wolf_think_every = 6;       // ticks between wolf brain updates (5 per second)
+    int   wolf_hall_of_fame_size = 16;
+
     // --- Reproduction -----------------------------------------------------
     float repro_energy_fraction = 0.5f;  // need this share of capacity to breed
     float child_energy_share = 0.4f;     // share of parent's energy given away

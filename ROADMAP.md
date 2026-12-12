@@ -59,6 +59,8 @@ Patrick preferred watching the world in real time over picking moments from a re
 
 ## Phase 1 — Living world and playable v1
 
+**Done so far:** neural wolves with guardrails, creature health and fighting back, old saves converting forward (see README for the first results).
+
 - Terrain heightmap, water, temperature, day/night and seasons.
 - Environmental fields on bilinear grids: temperature, wind, moisture, and 4 scent channels (plant, meat, smoke, social pheromone).
 - Loose physical objects: fruit and seeds, wood and branches, stones, meat and carcasses. Each has mass, radius, friction, flammability and nutrition.
