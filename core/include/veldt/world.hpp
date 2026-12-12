@@ -107,6 +107,10 @@ struct StatsSample {
     float calling_near_wolf_share = 0.0f;
     // How related each creature is to its nearest neighbour, on average.
     float mean_neighbor_kinship = 0.0f;
+    // Seasons.
+    float food_rate = 0.0f;   // pellets grown per second at this moment
+    float warmth = 0.0f;      // +1 midsummer, -1 midwinter
+    int year_event = 0;       // 0 none, 1 drought, 2 hard winter
     // Share of births in the window that had two parents.
     float two_parent_share = 0.0f;
 };
@@ -122,6 +126,17 @@ public:
     uint64_t tick() const { return tick_; }
     float time_s() const { return static_cast<float>(tick_) / cfg_.ticks_per_second; }
     float day() const { return time_s() / cfg_.seconds_per_day; }
+    // Seasons. Year phase 0 is the start of spring; 0.25 midsummer, 0.75
+    // midwinter. warmth() is +1 in midsummer and -1 in midwinter.
+    float year_phase() const;
+    float warmth() const;
+    int year() const;
+    // This year's event: 0 none, 1 drought, 2 hard winter.
+    int year_event() const { return year_event_; }
+    // Food grown per second right now, after curriculum, season and event.
+    float food_rate() const;
+    // 0 at the start of a new world, 1 once the curriculum is over.
+    float curriculum() const;
 
     const std::vector<Creature>& creatures() const { return creatures_; }
     const std::vector<Food>& food() const { return food_; }
@@ -198,6 +213,8 @@ private:
     SpatialHash food_hash_;
     SpatialHash creature_hash_;
     float food_accumulator_ = 0.0f;
+    int year_event_ = 0;
+    int year_event_for_ = -1;  // the year year_event_ was rolled for
 
     // Window accumulators for stats.
     uint64_t win_eaten_ = 0;

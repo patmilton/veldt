@@ -34,6 +34,19 @@ struct Config {
     int   initial_food = 1500;
     int   max_food = 3000;
 
+    // --- Seasons ------------------------------------------------------------
+    // A year of spring, summer, autumn and winter. Food grows fastest in
+    // summer and slowest in winter, and winter cold burns extra energy. Some
+    // years bring a drought (a poor summer) or a hard winter. Averaged over a
+    // year the food supply is unchanged, so seasons add booms and crashes,
+    // not a poorer world.
+    bool  seasons = true;
+    float year_days = 10.0f;
+    float season_strength = 0.45f;    // food: x(1 + this) in midsummer, x(1 - this) in midwinter
+    float winter_cold = 0.15f;        // extra metabolism share in midwinter
+    float hard_year_chance = 0.3f;    // each year: chance of a drought or a hard winter
+    float hard_year_factor = 0.5f;    // food multiplier on top during a drought summer or hard winter
+
     // --- Population -------------------------------------------------------
     int  initial_creatures = 150;
     int  min_creatures = 30;          // below this, reseed from the hall of fame

@@ -70,7 +70,10 @@ inline std::string frame(const World& w) {
         first = false;
         s << q(p.center.x, 10) << ',' << q(p.center.y, 10) << ',' << q(p.richness, 100);
     }
-    s << "]}";
+    // Season: warmth x100 (+100 midsummer, -100 midwinter), this year's event
+    // (0 none, 1 drought, 2 hard winter), year number, food grown per second x10.
+    s << "],\"s\":[" << q(w.warmth(), 100) << ',' << w.year_event() << ',' << w.year() << ',' << q(w.food_rate(), 10)
+      << "]}";
     return s.str();
 }
 
@@ -106,6 +109,9 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("neighbor_dist", [](const StatsSample& x) { return std::round(x.mean_neighbor_dist * 100) / 100; });
     series("calling", [](const StatsSample& x) { return std::round(x.calling_share * 1000) / 10; });
     series("calling_near_wolf", [](const StatsSample& x) { return std::round(x.calling_near_wolf_share * 1000) / 10; });
+    series("food_rate", [](const StatsSample& x) { return std::round(x.food_rate * 10) / 10; });
+    series("warmth", [](const StatsSample& x) { return std::round(x.warmth * 100) / 100; });
+    series("year_event", [](const StatsSample& x) { return x.year_event; });
     series("two_parent", [](const StatsSample& x) { return std::round(x.two_parent_share * 1000) / 10; });
     series("neighbor_kinship", [](const StatsSample& x) { return std::round(x.mean_neighbor_kinship * 100) / 100; });
     series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
@@ -125,6 +131,7 @@ inline std::string world_meta(const World& w) {
       << ",\"maturity_days\":" << c.maturity_days << ",\"repro_energy_fraction\":" << c.repro_energy_fraction
       << ",\"fov\":" << c.fov << ",\"patch_radius\":" << c.patch_radius
       << ",\"wolf_radius\":" << c.wolf_radius << ",\"wolf_fov\":" << c.wolf_fov << ",\"wolf_vision\":" << c.wolf_vision
+      << ",\"seasons\":" << (c.seasons ? "true" : "false") << ",\"year_days\":" << c.year_days
       << ",\"wolves_from_day\":" << c.wolves_from_day << ",\"wolves_enabled\":" << (c.wolves_enabled ? "true" : "false")
       << ",\"creature_fields\":" << creature_fields() << ",\"wolf_fields\":" << wolf_fields();
     return s.str();

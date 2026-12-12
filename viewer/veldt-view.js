@@ -39,7 +39,13 @@ const VV = (() => {
     for (let i = 0; i < raw.f.length; i += 2) food.push([raw.f[i] / 10, raw.f[i + 1] / 10]);
     const patches = [];
     for (let i = 0; i < raw.p.length; i += 3) patches.push([raw.p[i] / 10, raw.p[i + 1] / 10, raw.p[i + 2] / 100]);
-    return { t: raw.t, creatures, wolves, food, patches };
+    let season = null;
+    if (raw.s && meta.seasons) {
+      const days = raw.t / (meta.ticks_per_second * meta.seconds_per_day);
+      const phase = ((days / meta.year_days) % 1 + 1) % 1;
+      season = { warmth: raw.s[0] / 100, event: raw.s[1], year: raw.s[2], rate: raw.s[3] / 10, phase };
+    }
+    return { t: raw.t, creatures, wolves, food, patches, season };
   }
 
   // Blend two decoded frames for smooth motion. Creatures present in both
@@ -115,6 +121,12 @@ const VV = (() => {
     const X = v => ox + v * S, Y = v => oy + v * S;
 
     ctx.fillStyle = css('--ground'); ctx.fillRect(0, 0, cv.width, cv.height);
+    // Season tint: frosty in winter, parched in a drought summer.
+    if (fr.season) {
+      const w = fr.season.warmth;
+      if (w < 0) { ctx.fillStyle = `rgba(205, 225, 255, ${(fr.season.event === 2 ? 0.4 : 0.25) * -w})`; ctx.fillRect(0, 0, cv.width, cv.height); }
+      if (w > 0 && fr.season.event === 1) { ctx.fillStyle = `rgba(214, 170, 90, ${0.3 * w})`; ctx.fillRect(0, 0, cv.width, cv.height); }
+    }
     ctx.strokeStyle = css('--line'); ctx.lineWidth = 4; ctx.strokeRect(X(0), Y(0), meta.world_size * S, meta.world_size * S);
 
     for (const [px, py, rich] of fr.patches) {
@@ -290,7 +302,8 @@ const VV = (() => {
     const r1 = v => v.toFixed(1), r2 = v => v.toFixed(2);
     const defs = {
       [ids.pop]: s => [{ name: 'creatures', values: s.population, color: css('--accent'), fmt: Math.round },
-                       { name: 'food', values: s.food.map(v => v / 10), color: css('--food'), fmt: v => Math.round(v * 10) }],
+                       { name: 'food', values: s.food.map(v => v / 10), color: css('--food'), fmt: v => Math.round(v * 10) },
+                       ...(s.food_rate ? [{ name: 'food growing per second', values: s.food_rate, color: '#c9a227', fmt: Math.round }] : [])],
       [ids.gen]: s => [{ name: 'average generation', values: s.mean_generation, color: css('--accent'), fmt: r1 }],
       [ids.genes]: s => [['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
                          ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d']]
@@ -352,5 +365,14 @@ const VV = (() => {
     k('k-cone', c => { c.beginPath(); c.moveTo(8, 26); c.arc(8, 26, 40, -0.6, 0.6); c.closePath(); c.fillStyle = hsl(150, 60, 55, 0.25); c.fill(); c.strokeStyle = hsl(150, 60, 40, 0.6); c.lineWidth = 1.5; c.stroke(); });
   }
 
-  return { css, hsl, decode, blend, drawBody, drawWolf, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
+  // "Summer, year 41 (drought)" from a frame's season.
+  function seasonName(s) {
+    if (!s) return '–';
+    const names = ['Spring', 'Summer', 'Autumn', 'Winter'];
+    const n = names[Math.floor(((s.phase + 0.125) % 1) * 4)];
+    const ev = s.event === 1 ? ' · drought year' : s.event === 2 ? ' · hard winter year' : '';
+    return `${n}, year ${s.year + 1}${ev}`;
+  }
+
+  return { css, hsl, decode, blend, seasonName, drawBody, drawWolf, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
 })();

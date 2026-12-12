@@ -42,6 +42,7 @@
         <div class="stat"><b id="r-pop">–</b><span>creatures alive</span></div>
         <div class="stat"><b id="r-food">–</b><span>food pellets</span></div>
         <div class="stat"><b id="r-gen">–</b><span>average generation</span></div>
+        <div class="stat"><b id="r-season">–</b><span>season</span></div>
       </div>
     </section>
     <section class="card">
@@ -74,9 +75,9 @@
     <section class="card">
       <div class="chart-block">
         <h2>How many creatures are alive</h2>
-        <p class="explain">Food starts plentiful, so a new world's population booms, eats the food down, then settles at what the food supply can feed. Hover a chart to read values.</p>
+        <p class="explain">Food starts plentiful, so a new world's population booms, eats the food down, then settles at what the food supply can feed. The yellow line is how fast food grows: high in summer, low in winter, lower still in a drought or a hard winter. Hover a chart to read values.</p>
         <canvas class="chart" id="c-pop"></canvas>
-        <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food pellets ÷ 10</span></div>
+        <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food pellets ÷ 10</span><span><i style="background:#c9a227"></i>food growing per second</span></div>
       </div>
       <div class="chart-block">
         <h2>How many generations have passed</h2>
@@ -209,6 +210,7 @@ function render(now) {
   $('r-pop').textContent = n;
   $('r-food').textContent = curr.food.length;
   $('r-gen').textContent = n ? (curr.creatures.reduce((s, c) => s + c.gen, 0) / n).toFixed(1) : '–';
+  $('r-season').textContent = VV.seasonName(curr.season);
   $('insp-body').innerHTML = VV.inspectorHTML(curr.creatures.find(c => c.id === selected), meta, selected);
   $('zoom').classList.toggle('on', zoomed);
 }

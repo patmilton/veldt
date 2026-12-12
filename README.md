@@ -109,6 +109,16 @@ First results after 40 to 60 days in fresh worlds and 30 more days in the day-11
 
 First results: in the day-400 world, 5 to 17% of births had two parents within 20 days. In fresh worlds it stays under about 10% so far.
 
+## Seasons (Phase 1, step 4)
+
+- A year lasts 10 days (20 minutes at 1×). Food grows 45% faster in midsummer and 45% slower in midwinter, so the yearly total is unchanged. Winter cold also raises the cost of being alive by up to 15%.
+- Each year has a 30% chance of a drought (summer food halved) or a hard winter (winter food halved, cold doubled).
+- Creatures sense the season (+1 midsummer, -1 midwinter).
+- In a new world, seasons and hard years fade in over the first 8 days, and breeding needs less energy at first, so the first random brains can found families before the first winter.
+- The live page shows the season and year, tints the map frosty in winter and parched in a drought, and plots how fast food is growing.
+
+In the day-400 world, the population now swings between about 60 in winter and 140 in summer, with no reseeding. Fresh worlds swing between about 30 and 110 and sometimes hit the reseed floor in a hard winter.
+
 ## What's in the core
 
 | Part | Where |

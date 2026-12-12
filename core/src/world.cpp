@@ -219,10 +219,42 @@ Vec2 World::random_food_position() {
     return chosen->center + Vec2{rng_.normal(), rng_.normal()} * spread;
 }
 
+float World::year_phase() const {
+    if (!cfg_.seasons || cfg_.year_days <= 0.0f) return 0.0f;
+    const float y = day() / cfg_.year_days;
+    return y - std::floor(y);
+}
+
+float World::warmth() const { return cfg_.seasons ? std::sin(kTwoPi * year_phase()) : 0.0f; }
+
+int World::year() const {
+    return cfg_.seasons && cfg_.year_days > 0.0f ? static_cast<int>(std::floor(day() / cfg_.year_days)) : 0;
+}
+
+float World::curriculum() const {
+    return cfg_.curriculum_days > 0.0f ? std::clamp(day() / cfg_.curriculum_days, 0.0f, 1.0f) : 1.0f;
+}
+
+float World::food_rate() const {
+    const float t = curriculum();
+    float rate = cfg_.food_rate_start + (cfg_.food_rate_end - cfg_.food_rate_start) * t;
+    if (!cfg_.seasons) return rate;
+    // Seasons fade in over the curriculum, so a new world's first random
+    // brains are not hit by a winter before anything has evolved.
+    const float warm = warmth();
+    rate *= 1.0f + cfg_.season_strength * t * warm;
+    if ((year_event_ == 1 && warm > 0.0f) || (year_event_ == 2 && warm < 0.0f)) rate *= cfg_.hard_year_factor;
+    return rate;
+}
+
 void World::spawn_food(float dt) {
-    const float t = cfg_.curriculum_days > 0.0f ? std::clamp(day() / cfg_.curriculum_days, 0.0f, 1.0f) : 1.0f;
-    const float rate = cfg_.food_rate_start + (cfg_.food_rate_end - cfg_.food_rate_start) * t;
-    food_accumulator_ += rate * dt;
+    // Roll this year's event once, at the start of the year.
+    if (cfg_.seasons && year() != year_event_for_) {
+        year_event_for_ = year();
+        year_event_ = 0;
+        if (curriculum() >= 1.0f && rng_.chance(cfg_.hard_year_chance)) year_event_ = rng_.chance(0.5f) ? 1 : 2;
+    }
+    food_accumulator_ += food_rate() * dt;
     while (food_accumulator_ >= 1.0f) {
         food_accumulator_ -= 1.0f;
         const Vec2 p = random_food_position();
@@ -347,6 +379,7 @@ void World::think(Creature& c) {
     x[in::kBump] = c.bumped ? 1.0f : 0.0f;
     x[in::kAte] = c.ate ? 1.0f : 0.0f;
     x[in::kClock] = std::sin(kTwoPi * day());
+    x[in::kSeason] = warmth();
     x[in::kNoise] = rng_.range(-1.0f, 1.0f);
     x[in::kBias] = 1.0f;
 
@@ -640,9 +673,14 @@ void World::drop_carcass(Vec2 at) {
     }
 }
 
+// Early in a new world, breeding needs less energy (half full, rising to
+// the full requirement over the curriculum), so the first lucky foragers can
+// found families before the slow, well-fed breeding of a settled world.
 bool World::ready_to_breed(const Creature& c) const {
+    const float need = std::min(cfg_.repro_energy_fraction,
+                                0.5f + (cfg_.repro_energy_fraction - 0.5f) * curriculum());
     return c.alive && c.age_s >= cfg_.maturity_days * cfg_.seconds_per_day && c.repro_cooldown_s <= 0.0f &&
-           c.energy >= cfg_.repro_energy_fraction * c.capacity;
+           c.energy >= need * c.capacity;
 }
 
 // Partners pay half the cost, so they need to be less well fed.
@@ -774,6 +812,12 @@ void World::metabolize(Creature& c, float dt) {
     const Genome& g = c.genome;
     const bool resting = c.act[out::kRest] > 0.5f;
     float cost = cfg_.base_metabolism * std::pow(g.size, 1.5f) * (resting ? cfg_.rest_factor : 1.0f);
+    if (cfg_.seasons) {
+        // Winter cold raises the cost of just being alive; a hard winter
+        // bites twice as hard.
+        const float cold = std::max(0.0f, -warmth()) * cfg_.winter_cold * curriculum() * (year_event_ == 2 ? 2.0f : 1.0f);
+        cost *= 1.0f + cold;
+    }
     cost += cfg_.neuron_cost * static_cast<float>(g.hidden);
     cost += cfg_.vision_cost * g.vision;
     cost += cfg_.move_cost * std::fabs(c.act[out::kThrust]) * g.speed * g.speed * g.size;
@@ -836,6 +880,9 @@ void World::record_stats() {
     s.population = static_cast<int>(creatures_.size());
     s.food = static_cast<int>(food_.size());
     s.births = win_births_;
+    s.food_rate = food_rate();
+    s.warmth = warmth();
+    s.year_event = year_event_;
     s.two_parent_share = win_births_ ? static_cast<float>(win_two_parent_births_) / static_cast<float>(win_births_) : 0.0f;
     s.deaths = win_deaths_;
     s.reseeds = win_reseeds_;

@@ -210,3 +210,31 @@ TEST(crossover_takes_each_neuron_from_one_parent) {
     CHECK(from_a > 0 && from_b > 0);
     CHECK(std::fabs(c.kin_tag[0] - 0.5f * (a.kin_tag[0] + b.kin_tag[0])) < 1e-5f);
 }
+
+TEST(seasons_change_food_growth_and_are_sensed) {
+    Config cfg = empty_config();
+    cfg.food_rate_start = cfg.food_rate_end = 10.0f;
+    cfg.curriculum_days = 0.0f;
+    cfg.hard_year_chance = 0.0f;
+    cfg.year_days = 1.0f;
+    World w(cfg);
+    w.run_ticks(static_cast<uint64_t>(0.25f * cfg.ticks_per_day()));  // midsummer
+    CHECK(w.warmth() > 0.99f);
+    CHECK(std::fabs(w.food_rate() - 10.0f * (1.0f + cfg.season_strength)) < 0.1f);
+    w.run_ticks(static_cast<uint64_t>(0.5f * cfg.ticks_per_day()));   // midwinter
+    CHECK(w.warmth() < -0.99f);
+    CHECK(std::fabs(w.food_rate() - 10.0f * (1.0f - cfg.season_strength)) < 0.1f);
+    CHECK(w.year() == 0);
+    w.run_ticks(static_cast<uint64_t>(0.5f * cfg.ticks_per_day()));
+    CHECK(w.year() == 1);
+}
+
+TEST(seasons_fade_in_over_the_curriculum) {
+    Config cfg = empty_config();
+    cfg.food_rate_start = cfg.food_rate_end = 10.0f;
+    cfg.year_days = 1.0f;
+    cfg.curriculum_days = 8.0f;
+    World w(cfg);
+    w.run_ticks(static_cast<uint64_t>(0.25f * cfg.ticks_per_day()));  // midsummer of year 1, early curriculum
+    CHECK(w.food_rate() < 10.0f * (1.0f + 0.1f * cfg.season_strength));
+}
