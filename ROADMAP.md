@@ -85,8 +85,8 @@ Patrick preferred watching the world in real time over picking moments from a re
 - **Plasticity toggle (rec):** run with and without it on the same seeds and compare, so we know whether learning helps. (Done: "Lifetime learning" switch on the live page. First result: learners forage a little better alone, about 2–5%, and eat about 20% more in the world, but populations are no larger yet and the learning gene drifts slightly down. Expect learning to matter more once the world changes faster than genes can follow.)
 - **Held-object physics for tools (rec):**
   - Hardness and mass of a held object multiply bite force.
-  - Hard-shelled nuts that are rich in calories but only crack above a force threshold.
-  - Length extends reach. Some fruit hangs out of reach without a stick.
+  - Hard-shelled nuts that are rich in calories but only crack above a force threshold. (Done, v10: nut trees drop nuts that only crack when bitten with a held stone or hit by a thrown stone. Nuts carry seed genes for later plant evolution.)
+  - Length extends reach. Some fruit hangs out of reach without a stick. (Done: fruit trees by the water; a branch knocks fruit down. Creatures now see each kind of object, and fruit and nut trees, separately.)
   - Sharpness speeds up eating carcasses.
   - Push as well as grab, since pushing is easier for evolution to find than carrying.
   - Release with force, so a thrown stone deals damage. Useful against wolves too.

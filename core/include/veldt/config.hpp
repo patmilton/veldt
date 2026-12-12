@@ -257,6 +257,27 @@ struct Config {
     float learn_explore = 0.3f;   // size of the random variations a learner tries
     float learn_birth_reward = 0.3f;  // wellbeing felt on having a child
 
+    // --- Trees, nuts and fruit up high (save format v10) --------------------
+    // Fruit grows high in trees near water. A little falls by itself; a
+    // creature holding a branch can knock more down by biting at the tree.
+    // Nut trees drop nuts with hard shells: rich food, but a bite alone does
+    // not crack them. Biting with a stone in the mouth does, and so does a
+    // thrown stone. (Replaces fruit simply falling near water.)
+    bool  trees = true;
+    int   fruit_trees = 10;
+    int   nut_trees = 8;
+    float fruit_grow_rate = 0.04f;    // fruit ripening per tree per second
+    int   max_hanging = 6;
+    float fruit_drop_rate = 0.0025f;  // chance per hanging fruit per second of falling by itself
+    float knock_reach = 1.6f;         // how far past the canopy edge a branch reaches
+    float knock_cooldown_s = 0.4f;
+    float nut_drop_rate = 0.02f;      // nuts per tree per second
+    int   max_nuts_per_tree = 6;      // lying under it
+    float nut_energy = 45.0f;         // plant energy in one nut
+    float nut_hardness = 0.7f;        // average shell
+    float soft_shell = 0.35f;         // shells below this crack with a plain bite
+    float nut_life_days = 6.0f;
+
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
 };

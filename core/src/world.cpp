@@ -53,6 +53,7 @@ World::World(const Config& cfg)
     update_patches(0.0f);
     place_ponds();
     scatter_objects();
+    place_trees();
     for (int i = 0; i < cfg_.initial_food; ++i) add_food(random_food_position());
     for (int i = 0; i < cfg_.initial_creatures; ++i) {
         const Genome g = Genome::random(rng_);
@@ -385,15 +386,25 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         float& slot = x[static_cast<size_t>(in::kWolfSector0 + s)];
         slot = std::max(slot, k * (1.0f - std::sqrt(d2) / vision));
     }
-    // Loose objects in sight.
+    // Loose objects in sight: where (sectors, any kind) and what (each kind).
     for (const auto& o : objects_) {
         if (o.held_by != 0) continue;
         float dist = 0.0f;
         const int s = sector_of(o.pos - c.pos, &dist);
         if (s >= 0) {
+            const float close = 1.0f - dist / vision;
             float& slot = x[static_cast<size_t>(in::kObjectSector0 + s)];
-            slot = std::max(slot, 1.0f - dist / vision);
+            slot = std::max(slot, close);
+            float& kind = x[static_cast<size_t>(in::kStoneSeen + o.kind)];
+            kind = std::max(kind, close);
         }
+    }
+    for (const auto& t : trees_) {
+        float dist = 0.0f;
+        if (sector_of(t.pos - c.pos, &dist) < 0) continue;
+        const float close = 1.0f - std::max(0.0f, dist - t.radius) / vision;
+        if (t.kind == tree::kNutTree) x[in::kNutTree] = std::max(x[in::kNutTree], close);
+        else if (t.hanging >= 1.0f) x[in::kFruitTree] = std::max(x[in::kFruitTree], close);
     }
     // Water: smelled within 40 units, by side, stronger nearer the shore.
     if (!ponds_.empty()) {
@@ -426,7 +437,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     if (c.held != 0) {
         uint8_t kind = 0;
         for (const auto& o : objects_) if (o.id == c.held) { kind = o.kind; break; }
-        x[in::kHolding] = kind == obj::kStone ? 0.33f : kind == obj::kBranch ? 0.67f : 1.0f;
+        x[in::kHolding] = 0.25f * static_cast<float>(kind + 1);
     }
     // Grazers: sight sectors.
     auto check_grazer = [&](const Grazer& z) {
@@ -581,12 +592,30 @@ void World::act(Creature& c, float dt) {
             ++win_eaten_;
             if (fd.kind == 1) ++win_meat_eaten_;
             else c.hydration = std::min(1.0f, c.hydration + cfg_.plant_moisture);
-        } else if (c.held == 0) {
-            // Fruit on the ground (or a loose fruit at the mouth) is eaten whole.
+        } else {
+            // Fruit on the ground is eaten whole. A nut needs its shell
+            // cracked: a plain bite only manages soft ones, a stone held in
+            // the mouth cracks any.
+            uint8_t held_kind = 255;
+            if (c.held != 0)
+                if (const Object* h = find_object(c.held)) held_kind = h->kind;
             for (auto& o : objects_) {
-                if (o.kind != obj::kFruit || o.held_by != 0 || !o.alive) continue;
+                if ((o.kind != obj::kFruit && o.kind != obj::kNut) || o.held_by != 0 || !o.alive) continue;
                 const float r = reach + 0.4f;
                 if ((o.pos - mouth).len2() > r * r) continue;
+                if (o.kind == obj::kNut) {
+                    const bool with_stone = held_kind == obj::kStone;
+                    if (!with_stone && o.plant[plant::kHardness] >= cfg_.soft_shell) continue;
+                    o.alive = false;
+                    const float before = c.energy;
+                    c.energy = std::min(c.capacity, c.energy + o.plant[plant::kCalories] * (1.1f - 0.5f * c.genome.diet));
+                    c.brain.feel((c.energy - before) / c.capacity + 0.2f);
+                    c.ate = true;
+                    c.food_eaten += 3;
+                    win_eaten_ += 3;
+                    if (with_stone) ++win_nuts_cracked_;
+                    break;
+                }
                 o.alive = false;
                 const float before = c.energy;
                 c.energy = std::min(c.capacity, c.energy + cfg_.fruit_energy * (1.1f - 0.5f * c.genome.diet));
@@ -595,6 +624,27 @@ void World::act(Creature& c, float dt) {
                 c.ate = true;
                 c.food_eaten += 2;
                 win_eaten_ += 2;
+                break;
+            }
+        }
+    }
+
+    // Fruit hangs out of reach. Biting at a fruit tree with a branch in the
+    // mouth knocks one down, to land near the biter.
+    if (c.act[out::kBite] > 0.5f && c.held != 0 && !trees_.empty()) {
+        const Object* h = find_object(c.held);
+        if (h && h->kind == obj::kBranch) {
+            const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
+            for (auto& t : trees_) {
+                if (t.kind != tree::kFruitTree || t.hanging < 1.0f || t.knock_cooldown_s > 0.0f) continue;
+                const float reach = t.radius + cfg_.knock_reach;
+                if ((t.pos - mouth).len2() > reach * reach) continue;
+                t.hanging -= 1.0f;
+                t.knock_cooldown_s = cfg_.knock_cooldown_s;
+                const Vec2 toward = c.pos - t.pos;
+                const float d = std::max(0.1f, toward.len());
+                add_object(obj::kFruit, t.pos + toward * (std::min(d, t.radius) / d) + Vec2{rng_.normal(), rng_.normal()} * 0.3f);
+                ++win_fruit_knocked_;
                 break;
             }
         }
@@ -1122,6 +1172,10 @@ void World::record_stats() {
     s.stone_hits = win_stone_hits_;
     s.meat_eaten = win_meat_eaten_;
     win_thirst_deaths_ = win_throws_ = win_stone_hits_ = win_meat_eaten_ = 0;
+    s.nuts_cracked = win_nuts_cracked_;
+    s.nuts_smashed = win_nuts_smashed_;
+    s.fruit_knocked = win_fruit_knocked_;
+    win_nuts_cracked_ = win_nuts_smashed_ = win_fruit_knocked_ = 0;
     for (const auto& sp : species_) s.species += sp.members >= 2;
     for (const auto& c : creatures_)
         if (c.family >= 1 && c.family <= 4) ++s.family_pop[c.family - 1u];
@@ -1259,6 +1313,7 @@ uint64_t World::hash() const {
         f.add(o.pos.x);
         f.add(o.pos.y);
     }
+    for (const auto& t : trees_) f.add(t.hanging);
     return f.h;
 }
 

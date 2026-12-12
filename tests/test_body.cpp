@@ -31,6 +31,9 @@ Config body_arena() {
     cfg.feature_fade_days = 0.0f;
     cfg.terrain = false;
     cfg.learning = false;
+    cfg.fruit_trees = cfg.nut_trees = 0;
+    cfg.fruit_drop_rate = 0.0f;
+    cfg.nut_drop_rate = 0.0f;
     return cfg;
 }
 
@@ -261,4 +264,77 @@ TEST(creature_does_not_immediately_regrab_its_own_thrown_stone) {
     w.run_ticks(15);
     CHECK(!w.stats().empty());
     if (!w.stats().empty()) CHECK(w.stats().back().throws == 1);
+}
+
+TEST(a_hard_nut_needs_a_stone) {
+    Config cfg = body_arena();
+    // A plain bite does nothing to a hard shell.
+    World w(cfg);
+    w.add_object(obj::kNut, {80 + 0.8f + 0.35f, 80});
+    const uint64_t id = w.add_creature(doing(0.0f, true, false), {80, 80}, 0.0f, 0.5f);
+    w.run_ticks(30);
+    CHECK(w.objects().size() == 1);
+    CHECK(by_id(w, id)->food_eaten == 0);
+    // Pick up a stone first, walk on to the nut and bite: it cracks.
+    World w2(cfg);
+    w2.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+    w2.add_object(obj::kNut, {83.5f, 80});
+    const uint64_t id2 = w2.add_creature(doing(0.3f, true, true), {80, 80}, 0.0f, 0.5f);
+    const float e0 = by_id(w2, id2)->energy;
+    w2.run_ticks(30 * 3);
+    bool nut_left = false;
+    for (const auto& o : w2.objects()) nut_left |= o.kind == obj::kNut;
+    CHECK(!nut_left);
+    CHECK(by_id(w2, id2)->energy > e0 + 20.0f);
+}
+
+TEST(a_thrown_stone_cracks_a_nut_into_food) {
+    Config cfg = body_arena();
+    World w(cfg);
+    w.add_object(obj::kNut, {85.0f, 80});
+    w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+    Genome g = doing(0.8f, false, true);
+    g.w_direct[out::kGrab * kInputs + in::kHolding] = -40.0f;  // throw as soon as it is held
+    w.add_creature(g, {80, 80}, 0.0f, 0.8f);
+    w.run_ticks(30);
+    bool nut_left = false;
+    for (const auto& o : w.objects()) nut_left |= o.kind == obj::kNut;
+    CHECK(!nut_left);
+    CHECK(w.food().size() >= 3);
+}
+
+TEST(a_branch_knocks_fruit_out_of_a_tree) {
+    Config cfg = body_arena();
+    auto fruit_count = [](const World& w) {
+        int n = 0;
+        for (const auto& o : w.objects()) n += o.kind == obj::kFruit;
+        return n;
+    };
+    // Biting at the tree without a branch: the fruit stays up.
+    World w(cfg);
+    w.add_tree({84, 80}, tree::kFruitTree);
+    w.add_creature(doing(0.0f, true, false), {80, 80}, 0.0f, 0.5f);
+    w.run_ticks(30 * 2);
+    CHECK(fruit_count(w) == 0);
+    // With a branch in the mouth, fruit comes down.
+    World w2(cfg);
+    w2.add_tree({84, 80}, tree::kFruitTree);
+    w2.add_object(obj::kBranch, {80 + 0.8f + 0.45f, 80});
+    w2.add_creature(doing(0.0f, true, true), {80, 80}, 0.0f, 0.5f);
+    w2.run_ticks(30 * 2);
+    CHECK(fruit_count(w2) + static_cast<int>(w2.creatures()[0].food_eaten) >= 2);
+}
+
+TEST(creatures_can_tell_a_stone_from_a_nut) {
+    Config cfg = body_arena();
+    World w(cfg);
+    w.add_object(obj::kStone, {85, 80});
+    const uint64_t id = w.add_creature(doing(0.0f, false, false), {80, 80}, 0.0f, 0.5f);
+    const auto b = w.inspect_brain(id);
+    CHECK(b && b->inputs[in::kStoneSeen] > 0.5f);
+    CHECK(b->inputs[in::kNutSeen] == 0.0f && b->inputs[in::kFruitSeen] == 0.0f);
+    w.add_tree({80, 90}, tree::kNutTree);  // off to the side, out of sight
+    w.add_tree({90, 80}, tree::kFruitTree);
+    const auto b2 = w.inspect_brain(id);
+    CHECK(b2->inputs[in::kFruitTree] > 0.0f && b2->inputs[in::kNutTree] == 0.0f);
 }

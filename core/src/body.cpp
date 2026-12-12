@@ -11,8 +11,8 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 constexpr float kTwoPi = 6.28318530718f;
-constexpr float kObjectRadius[3] = {0.45f, 0.55f, 0.4f};  // stone, branch, fruit
-constexpr float kObjectMass[3] = {0.8f, 0.4f, 0.3f};
+constexpr float kObjectRadius[4] = {0.45f, 0.55f, 0.4f, 0.3f};  // stone, branch, fruit, nut
+constexpr float kObjectMass[4] = {0.8f, 0.4f, 0.3f, 0.2f};
 
 }  // namespace
 
@@ -75,6 +75,12 @@ uint64_t World::add_object(uint8_t kind, Vec2 pos) {
     o.id = next_id_++;
     o.kind = kind;
     o.pos = clamp_to_world(pos, kObjectRadius[kind], nullptr);
+    if (kind == obj::kNut) {
+        o.plant[plant::kCalories] = cfg_.nut_energy;
+        o.plant[plant::kHardness] = cfg_.nut_hardness;
+        o.plant[plant::kGrowth] = 1.0f;
+        o.plant[plant::kHardiness] = 0.5f;
+    }
     objects_.push_back(o);
     return o.id;
 }
@@ -99,10 +105,91 @@ void World::scatter_objects() {
     for (int i = 0; i < cfg_.branch_count; ++i) add_object(obj::kBranch, dry_spot());
 }
 
+// ---------------------------------------------------------------------------
+// Trees: fruit trees by the water, nut trees on open ground
+// ---------------------------------------------------------------------------
+
+void World::add_tree(Vec2 pos, uint8_t kind) {
+    Tree t;
+    t.pos = pos;
+    t.kind = kind;
+    t.hanging = static_cast<float>(cfg_.max_hanging);
+    t.plant[plant::kCalories] = kind == tree::kNutTree ? cfg_.nut_energy * (0.8f + 0.4f * rng_.uniform()) : cfg_.fruit_energy;
+    t.plant[plant::kHardness] = kind == tree::kNutTree ? std::clamp(cfg_.nut_hardness + 0.15f * rng_.normal(), 0.0f, 1.0f) : 0.0f;
+    t.plant[plant::kGrowth] = 0.8f + 0.4f * rng_.uniform();
+    t.plant[plant::kHardiness] = rng_.uniform();
+    trees_.push_back(t);
+}
+
+void World::place_trees() {
+    trees_.clear();
+    if (!cfg_.trees || !cfg_.objects) return;
+    const float s = cfg_.world_size;
+    auto clear_of = [&](Vec2 p) {
+        if (in_water(p)) return false;
+        for (const auto& t : trees_)
+            if ((t.pos - p).len2() < 36.0f) return false;
+        return true;
+    };
+    for (int i = 0; i < cfg_.fruit_trees && !ponds_.empty(); ++i)
+        for (int k = 0; k < 30; ++k) {
+            const Pond& p = ponds_[static_cast<size_t>(rng_.below(static_cast<int>(ponds_.size())))];
+            const Vec2 at = p.center + Vec2::from_angle(rng_.range(-kPi, kPi)) * (p.radius + rng_.range(2.5f, 7.0f));
+            if (at.x < 3 || at.y < 3 || at.x > s - 3 || at.y > s - 3 || !clear_of(at)) continue;
+            add_tree(at, tree::kFruitTree);
+            break;
+        }
+    for (int i = 0; i < cfg_.nut_trees; ++i)
+        for (int k = 0; k < 30; ++k) {
+            const Vec2 at{rng_.range(8.0f, s - 8.0f), rng_.range(8.0f, s - 8.0f)};
+            if (!clear_of(at)) continue;
+            bool far = true;  // nut trees grow away from the water's edge
+            for (const auto& p : ponds_) far &= (p.center - at).len() > p.radius + 10.0f;
+            if (!far) continue;
+            add_tree(at, tree::kNutTree);
+            break;
+        }
+}
+
+void World::update_trees(float dt) {
+    if (trees_.empty()) return;
+    const float season = 0.6f + 0.4f * std::max(0.0f, warmth());
+    for (auto& t : trees_) {
+        t.knock_cooldown_s = std::max(0.0f, t.knock_cooldown_s - dt);
+        const float growth = t.plant[plant::kGrowth] * season * dt;
+        if (t.kind == tree::kFruitTree) {
+            t.hanging = std::min(static_cast<float>(cfg_.max_hanging), t.hanging + cfg_.fruit_grow_rate * growth);
+            // Now and then a ripe fruit falls by itself.
+            if (t.hanging >= 1.0f && rng_.chance(cfg_.fruit_drop_rate * std::floor(t.hanging) * dt)) {
+                t.hanging -= 1.0f;
+                add_object(obj::kFruit, t.pos + Vec2::from_angle(rng_.range(-kPi, kPi)) * rng_.range(0.5f, t.radius + 1.0f));
+            }
+        } else if (rng_.chance(cfg_.nut_drop_rate * growth)) {
+            int lying = 0;
+            for (const auto& o : objects_)
+                if (o.kind == obj::kNut && (o.pos - t.pos).len2() < 64.0f) ++lying;
+            if (lying >= cfg_.max_nuts_per_tree) continue;
+            const uint64_t id = add_object(obj::kNut, t.pos + Vec2::from_angle(rng_.range(-kPi, kPi)) * rng_.range(0.5f, t.radius + 1.5f));
+            Object& n = objects_.back();
+            (void)id;
+            n.plant = t.plant;
+            n.plant[plant::kHardness] = std::clamp(t.plant[plant::kHardness] + 0.05f * rng_.normal(), 0.0f, 1.0f);
+        }
+    }
+}
+
+void World::smash_nut(Object& nut) {
+    nut.alive = false;
+    // The kernel falls out in pieces, as plant food.
+    const int pieces = std::max(1, static_cast<int>(std::lround(nut.plant[plant::kCalories] / cfg_.food_energy)));
+    for (int k = 0; k < pieces; ++k) add_food(nut.pos + Vec2{rng_.normal(), rng_.normal()} * 0.4f, 0);
+}
+
 void World::add_new_features() {
     features_from_day_ = std::max(day(), 1e-3f);
     if (ponds_.empty()) place_ponds();
     if (objects_.empty()) scatter_objects();
+    if (trees_.empty()) place_trees();
     for (auto& c : creatures_) {
         c.hydration = 1.0f;
         c.body_temp = 0.0f;
@@ -131,8 +218,9 @@ float World::food_energy_for(const Creature& c, uint8_t food_kind) const {
 
 void World::update_objects(float dt) {
     if (!cfg_.objects) return;
-    // Fruit falls near water, where the trees would be.
-    if (!ponds_.empty()) {
+    update_trees(dt);
+    // Without trees, fruit simply falls near water.
+    if (!ponds_.empty() && !cfg_.trees) {
         int fruit = 0;
         for (const auto& o : objects_) fruit += o.kind == obj::kFruit;
         fruit_accumulator_ += cfg_.fruit_rate * dt * (0.6f + 0.4f * std::max(0.0f, warmth()));
@@ -149,6 +237,7 @@ void World::update_objects(float dt) {
     for (auto& o : objects_) {
         o.age_s += dt;
         if (o.kind == obj::kFruit && o.age_s > fruit_life && o.held_by == 0) o.alive = false;
+        if (o.kind == obj::kNut && o.age_s > cfg_.nut_life_days * cfg_.seconds_per_day && o.held_by == 0) o.alive = false;
         if (o.held_by != 0) continue;
         if (o.vel.len2() < 1e-4f) { o.vel = {}; continue; }
         bool hit = false;
@@ -173,6 +262,19 @@ void World::update_objects(float dt) {
                 ++win_stone_hits_;
                 break;
             }
+            if (o.thrown_by == 0) continue;
+            // A thrown stone cracks a nut it lands on.
+            if (o.kind == obj::kStone)
+                for (auto& n : objects_) {
+                    if (n.kind != obj::kNut || !n.alive || n.held_by != 0) continue;
+                    const float r = kObjectRadius[obj::kStone] + kObjectRadius[obj::kNut];
+                    if ((n.pos - o.pos).len2() > r * r) continue;
+                    smash_nut(n);
+                    ++win_nuts_smashed_;
+                    o.vel = o.vel * 0.3f;
+                    o.thrown_by = 0;
+                    break;
+                }
             if (o.thrown_by == 0) continue;
             for (auto& z : grazers_) {
                 const float r = cfg_.grazer_radius + kObjectRadius[o.kind];

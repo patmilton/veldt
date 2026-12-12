@@ -48,6 +48,15 @@ Each creature's brain now changes during its life. A learner adds small random v
 - First comparison (6 seeds, 40 days each, plus your world for 30 days): learners eat about 20% more food per creature and forage 2–5% better alone, but the population is not larger and the learning gene drifts down a little. So far, instinct is nearly as good in this world.
 - Save format is now v9. v8 worlds and saved families load, with the learning gene at 1.0.
 
+## Tools that pay off (Phase 2, step 2)
+
+- **Fruit trees** grow by the water, with ripe fruit up high (red dots on the canopy). Some falls by itself. A creature that bites at the tree with a **branch** in its mouth knocks one down.
+- **Nut trees** grow on open ground and drop **nuts** (brown). A nut is worth more than a fruit, but a plain bite does not crack its shell. Biting it with a **stone** held in the mouth does, and so does a **thrown stone** that lands on it (the kernel falls out as food).
+- Creatures now **see what things are**: separate senses for stones, branches, fruit and nuts in view, and for fruit trees and nut trees. Before, every loose object looked the same until picked up.
+- Nuts are seeds: each carries genes from its tree (food value, shell hardness, growth, hardiness), ready for plants that sprout and evolve later.
+- The *Tools* chart counts nuts cracked with a stone, nuts hit by a thrown stone and fruit knocked down. So far these happen by accident a few times a day; they will show up more if creatures evolve or learn them.
+- Save format is now v10. Older worlds load and get trees.
+
 ## Extinction, new worlds and saved families
 
 - **Allow extinction** (checkbox under the map). Normally a world that falls below 30 creatures is refilled from its best past creatures. Tick this and it never is, so your creatures can die out. When they do, the world pauses and says on which day.

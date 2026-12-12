@@ -19,6 +19,7 @@
 #include "snapshot_v6.hpp"
 #include "snapshot_v7.hpp"
 #include "snapshot_v8.hpp"
+#include "snapshot_v9.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -30,8 +31,8 @@ constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
 // v4 adds calls and family scent (see the converter below).
 // v5 adds mate choice and wolf scent (see its converter).
 // v6 adds seasons, v7 grazers, v8 water, body state, objects and species,
-// v9 lifetime learning.
-constexpr uint32_t kVersion = 9;
+// v9 lifetime learning, v10 trees and nuts.
+constexpr uint32_t kVersion = 10;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
@@ -45,6 +46,7 @@ static_assert(std::is_trivially_copyable_v<StatsSample>);
 static_assert(std::is_trivially_copyable_v<Object>);
 static_assert(std::is_trivially_copyable_v<Pond>);
 static_assert(std::is_trivially_copyable_v<Species>);
+static_assert(std::is_trivially_copyable_v<Tree>);
 
 class Writer {
 public:
@@ -83,9 +85,15 @@ void set_error(std::string* error, const std::string& msg) {
 
 // Layout fingerprint: guards against loading a file written by a build whose
 // structs differ without a version bump.
-uint32_t layout_v9() {
+uint32_t layout_v10() {
     return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample) +
-                                 sizeof(Grazer) * 5u + sizeof(Object) * 11u + sizeof(Species) * 13u + sizeof(Food) * 17u);
+                                 sizeof(Grazer) * 5u + sizeof(Object) * 11u + sizeof(Species) * 13u + sizeof(Food) * 17u +
+                                 sizeof(Tree) * 19u);
+}
+uint32_t layout_v9() {
+    return static_cast<uint32_t>(sizeof(v9::Config) * 31u + sizeof(v9::Creature) * 7u + sizeof(v9::Wolf) * 3u +
+                                 sizeof(v9::StatsSample) + sizeof(v9::Grazer) * 5u + sizeof(v9::Object) * 11u +
+                                 sizeof(v9::Species) * 13u + sizeof(v9::Food) * 17u);
 }
 uint32_t layout_v8() {
     return static_cast<uint32_t>(sizeof(v8::Config) * 31u + sizeof(v8::Creature) * 7u + sizeof(v8::Wolf) * 3u +
@@ -1137,6 +1145,24 @@ Species convert(const v8::Species& o) {
     return sp;
 }
 
+// ---- v9 -> v10: trees and nuts. Only new fields at the end of Config,
+// StatsSample and Object.
+Config convert(const v9::Config& o) {
+    Config c;
+    prefix_copy(c, o, offsetof(Config, trees));
+    return c;
+}
+StatsSample convert(const v9::StatsSample& o) {
+    StatsSample s;
+    prefix_copy(s, o, offsetof(StatsSample, nuts_cracked));
+    return s;
+}
+Object convert(const v9::Object& o) {
+    Object n;
+    prefix_copy(n, o, offsetof(Object, plant));
+    return n;
+}
+
 Food convert(const v7::Food& o) {
     Food f;
     f.pos = o.pos;
@@ -1159,7 +1185,7 @@ bool World::save(const std::string& path, std::string* error) const {
     Writer w(f);
     f.write(kMagic, sizeof kMagic);
     w.value(kVersion);
-    w.value(layout_v9());
+    w.value(layout_v10());
     w.value(cfg_);
     w.value(rng_.state());
     w.value(rng_.increment());
@@ -1205,6 +1231,10 @@ bool World::save(const std::string& path, std::string* error) const {
     w.value(win_throws_);
     w.value(win_stone_hits_);
     w.value(win_meat_eaten_);
+    w.vec(trees_);
+    w.value(win_nuts_cracked_);
+    w.value(win_nuts_smashed_);
+    w.value(win_fruit_knocked_);
     if (!f) { set_error(error, "write failed for " + path); return false; }
     return true;
 }
@@ -1218,7 +1248,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     if (!f || std::memcmp(magic, kMagic, sizeof kMagic) != 0) { set_error(error, path + " is not a Veldt snapshot"); return std::nullopt; }
     uint32_t version = 0, layout = 0;
     if (!r.value(version) || version < 1 || version > kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
-    if (!r.value(layout) || layout != (version == 1 ? layout_v1() : version <= 3 ? layout_v2() : version == 4 ? layout_v4() : version == 5 ? layout_v5() : version == 6 ? layout_v6() : version == 7 ? layout_v7() : version == 8 ? layout_v8() : layout_v9())) {
+    if (!r.value(layout) || layout != (version == 1 ? layout_v1() : version <= 3 ? layout_v2() : version == 4 ? layout_v4() : version == 5 ? layout_v5() : version == 6 ? layout_v6() : version == 7 ? layout_v7() : version == 8 ? layout_v8() : version == 9 ? layout_v9() : layout_v10())) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
     }
@@ -1304,6 +1334,11 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     std::vector<v8::HallOfFameEntry> hof8;
     std::vector<v8::StatsSample> stats8;
     std::vector<v8::Species> species8;
+    std::vector<v9::StatsSample> stats9;
+    std::vector<v9::Object> objects9;  // v8 objects have the same layout
+    static_assert(sizeof(v8::Object) == sizeof(v9::Object) && sizeof(v9::Creature) == sizeof(Creature) &&
+                  sizeof(v9::Species) == sizeof(Species));
+    const bool no_trees = version < 10;
     const bool old = version < 8, v8file = version == 8;
     if (version == 5) {
         v5::Config old_cfg;
@@ -1319,6 +1354,10 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
         cfg = convert(old_cfg);
     } else if (version == 8) {
         v8::Config old_cfg;
+        if (!r.value(old_cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+        cfg = convert(old_cfg);
+    } else if (version == 9) {
+        v9::Config old_cfg;
         if (!r.value(old_cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
         cfg = convert(old_cfg);
     } else if (!r.value(cfg)) {
@@ -1337,16 +1376,18 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
          (old ? r.vec(old_creatures) : v8file ? r.vec(creatures8) : r.vec(w.creatures_)) &&
          (old ? r.vec(old_food) : r.vec(w.food_)) && r.vec(w.patches_) &&
          (old ? r.vec(old_hof) : v8file ? r.vec(hof8) : r.vec(w.hall_of_fame_)) &&
-         (version == 5 ? r.vec(stats5) : version == 6 ? r.vec(stats6) : version == 7 ? r.vec(stats7) : v8file ? r.vec(stats8) : r.vec(w.stats_)) &&
+         (version == 5 ? r.vec(stats5) : version == 6 ? r.vec(stats6) : version == 7 ? r.vec(stats7) : v8file ? r.vec(stats8) : version == 9 ? r.vec(stats9) : r.vec(w.stats_)) &&
          r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_);
     if (ok && version >= 7)
         ok = r.value(w.grazer_reseed_timer_) && r.value(w.win_grazers_caught_) && r.value(w.win_grazers_hunted_) &&
              r.value(w.total_grazers_caught_) && r.value(w.total_grazers_hunted_) && r.vec(w.grazers_) &&
              r.vec(w.grazer_hall_of_fame_);
     if (ok && version >= 8)
-        ok = r.vec(w.ponds_) && r.vec(w.objects_) && (v8file ? r.vec(species8) : r.vec(w.species_)) && r.value(w.next_species_) &&
+        ok = r.vec(w.ponds_) && (no_trees ? r.vec(objects9) : r.vec(w.objects_)) && (v8file ? r.vec(species8) : r.vec(w.species_)) && r.value(w.next_species_) &&
              r.value(w.features_from_day_) && r.value(w.fruit_accumulator_) && r.value(w.win_thirst_deaths_) &&
              r.value(w.win_throws_) && r.value(w.win_stone_hits_) && r.value(w.win_meat_eaten_);
+    if (ok && version >= 10)
+        ok = r.vec(w.trees_) && r.value(w.win_nuts_cracked_) && r.value(w.win_nuts_smashed_) && r.value(w.win_fruit_knocked_);
     if (!ok) { set_error(error, "truncated or corrupt snapshot"); return std::nullopt; }
     for (const auto& x : stats5) w.stats_.push_back(convert(x));
     for (const auto& x : stats6) w.stats_.push_back(convert(x));
@@ -1355,11 +1396,14 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     for (const auto& x : creatures8) w.creatures_.push_back(convert(x));
     for (const auto& e : hof8) w.hall_of_fame_.push_back({e.score, e.generation, convert(e.genome)});
     for (const auto& x : species8) w.species_.push_back(convert(x));
+    for (const auto& x : stats9) w.stats_.push_back(convert(x));
+    for (const auto& x : objects9) w.objects_.push_back(convert(x));
     for (const auto& x : old_creatures) w.creatures_.push_back(convert(x));
     for (const auto& x : old_food) w.food_.push_back(convert(x));
     for (const auto& e : old_hof) w.hall_of_fame_.push_back({e.score, e.generation, convert(e.genome)});
     w.rng_.restore(rng_state, rng_inc);
     if (old) w.add_new_features();
+    else if (no_trees) w.place_trees();
     return w;
 }
 

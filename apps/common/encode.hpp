@@ -80,6 +80,14 @@ inline std::string frame(const World& w) {
         first = false;
         s << static_cast<int>(o.kind) << ',' << q(o.pos.x, 10) << ',' << q(o.pos.y, 10) << ',' << (o.held_by ? 1 : 0);
     }
+    s << "],\"tr\":[";  // trees: kind, x10, y10, r10, fruit hanging
+    first = true;
+    for (const auto& t : w.trees()) {
+        if (!first) s << ',';
+        first = false;
+        s << static_cast<int>(t.kind) << ',' << q(t.pos.x, 10) << ',' << q(t.pos.y, 10) << ',' << q(t.radius, 10) << ','
+          << static_cast<int>(t.hanging);
+    }
     s << "],\"wp\":[";  // ponds: x10, y10, r10
     first = true;
     for (const auto& p : w.ponds()) {
@@ -174,6 +182,9 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("stone_hits", [](const StatsSample& x) { return x.stone_hits; });
     series("meat_eaten", [](const StatsSample& x) { return x.meat_eaten; });
     series("species", [](const StatsSample& x) { return x.species; });
+    series("nuts_cracked", [](const StatsSample& x) { return x.nuts_cracked; });
+    series("nuts_smashed", [](const StatsSample& x) { return x.nuts_smashed; });
+    series("fruit_knocked", [](const StatsSample& x) { return x.fruit_knocked; });
     series("plasticity", [](const StatsSample& x) { return std::round(x.mean_plasticity * 1000) / 1000; });
     series("learned", [](const StatsSample& x) { return std::round(x.mean_learned * 100) / 100; });
     for (int k = 0; k < 4; ++k)

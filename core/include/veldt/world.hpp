@@ -36,7 +36,32 @@ namespace obj {
 constexpr uint8_t kStone = 0;
 constexpr uint8_t kBranch = 1;
 constexpr uint8_t kFruit = 2;
+constexpr uint8_t kNut = 3;    // a seed in a hard shell
 }  // namespace obj
+
+// Seed genes, carried by trees and their nuts (save format v10). Today they
+// set a nut's food value and shell; later, nuts that lie long enough may
+// sprout into new trees with these genes, slightly mutated.
+namespace plant {
+constexpr int kCalories = 0;
+constexpr int kHardness = 1;   // 0 soft .. 1 needs a hard knock
+constexpr int kGrowth = 2;
+constexpr int kHardiness = 3;  // drought and cold tolerance
+}  // namespace plant
+
+namespace tree {
+constexpr uint8_t kFruitTree = 0;  // fruit hangs high: knock it down with a branch, or wait for it to fall
+constexpr uint8_t kNutTree = 1;    // drops hard nuts: crack them with a stone
+}  // namespace tree
+
+struct Tree {
+    Vec2 pos;
+    float radius = 2.2f;            // canopy
+    uint8_t kind = tree::kFruitTree;
+    float hanging = 0.0f;           // ripe fruit up in the tree (whole ones count)
+    float knock_cooldown_s = 0.0f;
+    std::array<float, 4> plant{};   // seed genes
+};
 
 // A loose physical object. Creatures push it by walking into it, carry it
 // with grab, and throw it by letting go.
@@ -49,6 +74,7 @@ struct Object {
     uint64_t thrown_by = 0;    // set while a throw is in flight
     uint8_t kind = obj::kStone;
     bool alive = true;
+    std::array<float, 4> plant{};  // nuts: seed genes from the tree (v10)
 };
 
 struct Species {
@@ -179,6 +205,10 @@ struct StatsSample {
     // Save format v9 (new fields go at the end).
     float mean_plasticity = 0.0f;  // plasticity gene
     float mean_learned = 0.0f;     // mean size of learned link changes x100
+    // Save format v10.
+    int nuts_cracked = 0;          // with a held stone
+    int nuts_smashed = 0;          // by a thrown stone
+    int fruit_knocked = 0;         // knocked down with a branch
 };
 
 struct BrainSnapshot {
@@ -228,6 +258,9 @@ public:
     std::vector<float> altitude_grid(int n) const;
     const std::vector<Pond>& ponds() const { return ponds_; }
     const std::vector<Object>& objects() const { return objects_; }
+    const std::vector<Tree>& trees() const { return trees_; }
+    // For tests and tools: plant a tree (it starts full of fruit or nuts).
+    void add_tree(Vec2 pos, uint8_t kind);
     const std::vector<Species>& species() const { return species_; }
 
     const std::vector<Creature>& creatures() const { return creatures_; }
@@ -316,6 +349,10 @@ private:
     void place_ponds();
     void build_terrain();
     void scatter_objects();
+    void place_trees();
+    void update_trees(float dt);
+    // A stone that cracks a nut: the kernel falls out as food.
+    void smash_nut(Object& nut);
     void update_objects(float dt);
     void act_hands(Creature& c, const Vec2& fwd);
     void body_upkeep(Creature& c, float dt);
@@ -362,11 +399,13 @@ private:
     std::vector<float> height_;  // derived from the seed, not saved
     int height_n_ = 0;
     std::vector<Object> objects_;
+    std::vector<Tree> trees_;
     std::vector<Species> species_;
     uint32_t next_species_ = 1;
     float features_from_day_ = 0.0f;
     float fruit_accumulator_ = 0.0f;
     int win_thirst_deaths_ = 0, win_throws_ = 0, win_stone_hits_ = 0, win_meat_eaten_ = 0;
+    int win_nuts_cracked_ = 0, win_nuts_smashed_ = 0, win_fruit_knocked_ = 0;
 
     // Window accumulators for stats.
     uint64_t win_eaten_ = 0;

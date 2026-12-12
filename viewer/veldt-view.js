@@ -45,6 +45,8 @@ const VV = (() => {
     for (let i = 0; raw.fm && i < raw.fm.length; i += 2) meat.push([raw.fm[i] / 10, raw.fm[i + 1] / 10]);
     const objects = [];
     for (let i = 0; raw.o && i < raw.o.length; i += 4) objects.push({ kind: raw.o[i], x: raw.o[i + 1] / 10, y: raw.o[i + 2] / 10, held: raw.o[i + 3] });
+    const trees = [];
+    for (let i = 0; raw.tr && i < raw.tr.length; i += 5) trees.push({ kind: raw.tr[i], x: raw.tr[i + 1] / 10, y: raw.tr[i + 2] / 10, r: raw.tr[i + 3] / 10, hanging: raw.tr[i + 4] });
     const ponds = [];
     for (let i = 0; raw.wp && i < raw.wp.length; i += 3) ponds.push([raw.wp[i] / 10, raw.wp[i + 1] / 10, raw.wp[i + 2] / 10]);
     const light = raw.s && raw.s.length > 4 ? raw.s[4] / 100 : 1;
@@ -61,7 +63,7 @@ const VV = (() => {
       const phase = ((days / meta.year_days) % 1 + 1) % 1;
       season = { warmth: raw.s[0] / 100, event: raw.s[1], year: raw.s[2], rate: raw.s[3] / 10, phase };
     }
-    return { t: raw.t, creatures, wolves, grazers, food, meat, objects, ponds, light, species, patches, season };
+    return { t: raw.t, creatures, wolves, grazers, food, meat, objects, trees, ponds, light, species, patches, season };
   }
 
   // Blend two decoded frames for smooth motion. Creatures present in both
@@ -126,9 +128,33 @@ const VV = (() => {
     } else if (kind === 1) {
       ctx.beginPath(); ctx.moveTo(-r * 1.8, 0); ctx.lineTo(r * 1.8, 0); ctx.moveTo(r * 0.4, 0); ctx.lineTo(r * 1.1, -r * 0.8);
       ctx.strokeStyle = 'hsl(28, 45%, 30%)'; ctx.lineWidth = Math.max(2, r * 0.45); ctx.lineCap = 'round'; ctx.stroke();
+    } else if (kind === 3) {
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.8, r * 0.65, 0, 0, Math.PI * 2); ctx.fillStyle = 'hsl(30, 45%, 38%)'; ctx.fill();
+      ctx.lineWidth = Math.max(1, r * 0.18); ctx.strokeStyle = 'hsl(30, 40%, 22%)'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-r * 0.5, 0); ctx.lineTo(r * 0.5, 0); ctx.strokeStyle = 'hsl(35, 40%, 58%)'; ctx.lineWidth = Math.max(1, r * 0.12); ctx.stroke();
     } else {
       ctx.beginPath(); ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2); ctx.fillStyle = 'hsl(12, 75%, 52%)'; ctx.fill();
       ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.25, 0, Math.PI * 2); ctx.fillStyle = 'hsla(40, 90%, 85%, 0.8)'; ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // A tree seen from above: a leafy canopy, with ripe fruit (red) or nuts
+  // still on the branches (tan) dotted on top.
+  function drawTree(ctx, x, y, r, kind, hanging, dot) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.globalAlpha = 0.75;
+    for (const [dx, dy, k] of [[-0.35, -0.2, 0.7], [0.35, -0.15, 0.7], [0, 0.35, 0.7], [0, 0, 0.85]]) {
+      ctx.beginPath(); ctx.arc(dx * r, dy * r, k * r, 0, Math.PI * 2);
+      ctx.fillStyle = kind === 1 ? 'hsl(80, 30%, 42%)' : 'hsl(125, 40%, 42%)'; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.strokeStyle = 'hsla(60, 40%, 85%, 0.7)'; ctx.lineWidth = 1.5; ctx.stroke();
+    const n = kind === 1 ? 4 : hanging;
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.4 + 0.5, d = r * (0.3 + 0.4 * ((i * 37) % 10) / 10);
+      ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d, Math.max(2, dot * 0.45), 0, Math.PI * 2);
+      ctx.fillStyle = kind === 1 ? 'hsl(35, 45%, 55%)' : 'hsl(8, 75%, 52%)'; ctx.fill();
     }
     ctx.restore();
   }
@@ -244,6 +270,7 @@ const VV = (() => {
     for (const [fx, fy] of fr.meat || []) { ctx.beginPath(); ctx.arc(X(fx), Y(fy), fs / 2, 0, Math.PI * 2); ctx.fill(); }
     const os = Math.max(3, 0.5 * S * (Z > 1 ? 1 : 1.6));
     for (const o of fr.objects || []) if (!o.held) drawObject(ctx, X(o.x), Y(o.y), o.kind, os, (o.x * 7 + o.y * 3) % 6.28);
+    for (const t of fr.trees || []) drawTree(ctx, X(t.x), Y(t.y), t.r * S * (Z > 1 ? 1 : 1.5), t.kind, t.hanging, os * 1.4);
 
     const scale = Z > 1 ? 1 : DRAW_SCALE;
     // Calls: two thin rings that pulse outward from the caller.
@@ -310,7 +337,7 @@ const VV = (() => {
     if (c.pain > 0.3) parts.push('just bitten by a wolf');
     if (c.flags & 32) parts.push('drinking');
     else if (c.flags & 64) parts.push('wading in water');
-    if (c.body && c.body.held >= 0) parts.push(`carrying a ${['stone', 'branch', 'fruit'][c.body.held]}`);
+    if (c.body && c.body.held >= 0) parts.push(`carrying a ${['stone', 'branch', 'fruit', 'nut'][c.body.held]}`);
     if (c.flags & 1) parts.push('just ate a pellet');
     if (c.flags & 4) parts.push('resting to save energy');
     else if (c.speed > 0.5) parts.push(Math.abs(c.turn) > 0.3 ? `moving and turning ${c.turn > 0 ? 'right' : 'left'}` : 'moving straight ahead');
@@ -583,6 +610,11 @@ const VV = (() => {
         { name: 'hits / d', values: perDay(s.stone_hits), color: '#c0492f', fmt: Math.round },
         { name: 'meat / d', values: perDay(s.meat_eaten), color: '#8a3a3a', fmt: Math.round },
         { name: 'species', values: s.species, color: '#4f9a7d', fmt: Math.round },
+        ...(s.nuts_cracked ? [
+          { name: 'nuts cracked with a stone / d', values: perDay(s.nuts_cracked), color: '#7a5a2e', fmt: Math.round },
+          { name: 'nuts hit by a thrown stone / d', values: perDay(s.nuts_smashed), color: '#b08a50', fmt: Math.round },
+          { name: 'fruit knocked down / d', values: perDay(s.fruit_knocked), color: '#d0603a', fmt: Math.round },
+        ] : []),
       ] : [];
     }
     if (ids.families) {
@@ -664,7 +696,8 @@ const VV = (() => {
     k('k-hurt', c => { drawBody(c, 22, 30, 0, 11, 150, { energy: 0.8 }); c.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; c.fillRect(11, 8, 22, 4); c.fillStyle = 'hsl(5, 75%, 48%)'; c.fillRect(11, 8, 11, 4); });
     k('k-hill', c => { for (const [r, a] of [[22, 0.12], [15, 0.2], [8, 0.3]]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.fillStyle = `rgba(255,255,245,${a})`; c.fill(); c.strokeStyle = 'rgba(255,255,245,0.35)'; c.lineWidth = 1; c.stroke(); } });
     k('k-pond', c => { c.beginPath(); c.arc(26, 26, 20, 0, Math.PI * 2); c.fillStyle = 'hsl(200, 50%, 40%)'; c.fill(); });
-    k('k-objects', c => { drawObject(c, 14, 16, 0, 5); drawObject(c, 30, 34, 1, 5, 0.4); drawObject(c, 40, 14, 2, 5); });
+    k('k-objects', c => { drawObject(c, 14, 16, 0, 5); drawObject(c, 30, 34, 1, 5, 0.4); drawObject(c, 40, 14, 2, 5); drawObject(c, 14, 38, 3, 5); });
+    k('k-trees', c => { drawTree(c, 17, 18, 13, 0, 4, 5); drawTree(c, 36, 36, 12, 1, 0, 5); });
     k('k-meat', c => { c.fillStyle = 'hsl(355, 60%, 42%)'; for (const [x, y] of [[16, 20], [28, 16], [24, 32], [36, 30]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
     k('k-night', c => { drawBody(c, 26, 26, 0, 10, 150, { energy: 0.8 }); c.fillStyle = 'rgba(12, 18, 48, 0.45)'; c.fillRect(0, 0, 52, 52); });
     k('k-cone', c => { c.beginPath(); c.moveTo(8, 26); c.arc(8, 26, 40, -0.6, 0.6); c.closePath(); c.fillStyle = hsl(150, 60, 55, 0.25); c.fill(); c.strokeStyle = hsl(150, 60, 40, 0.6); c.lineWidth = 1.5; c.stroke(); });
