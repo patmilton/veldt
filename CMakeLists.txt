@@ -17,6 +17,7 @@ add_library(veldt_core
   core/src/genome.cpp
   core/src/brain.cpp
   core/src/world.cpp
+  core/src/assay.cpp
 )
 target_include_directories(veldt_core PUBLIC core/include)
 target_compile_options(veldt_core PRIVATE ${VELDT_WARNINGS})

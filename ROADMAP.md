@@ -28,7 +28,7 @@ This roadmap merges the original design blueprint with the ideas from our follow
 
 ---
 
-## Phase 0 — Headless core and debug view (rec, in progress)
+## Phase 0 — Headless core and debug view (rec, done: see README for results)
 
 **Goal:** prove that creatures can evolve to forage before any 3D, Mac app or networking work starts.
 

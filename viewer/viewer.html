@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Veldt · Phase 0 replay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f4f1ea; --panel: #fffdf8; --ink: #2b2a27; --muted: #7a766c; --line: #e2ddd1;
+    --food: #6f9a4b; --patch: #9cbf74; --accent: #3d6b8f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1b1c1a; --panel: #242522; --ink: #e9e6de; --muted: #9a968c; --line: #393a36;
+            --food: #8fbf63; --patch: #6f8f4f; --accent: #8db5d6; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+  header { padding: 16px 24px 4px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  header .sub { color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(320px, 680px) minmax(280px, 1fr); gap: 20px; padding: 12px 24px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  #world { width: 100%; aspect-ratio: 1; display: block; border-radius: 8px; background: var(--bg); }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  button, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+                   border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--muted); }
+  input[type=range] { flex: 1; min-width: 120px; accent-color: var(--accent); }
+  .readout { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .stat { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .chart { width: 100%; height: 150px; display: block; margin-bottom: 14px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: -6px 0 12px; }
+  .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  #drop { display: none; }
+  body.empty #drop { display: block; padding: 60px 24px; text-align: center; color: var(--muted); }
+  body.empty main { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Veldt</h1><span class="sub" id="subtitle">Phase 0 · headless core replay</span>
+</header>
+<div id="drop">Drop a replay <code>.json</code> from <code>veldt_headless --json</code> onto this page.</div>
+<main>
+  <section class="card">
+    <canvas id="world" width="1360" height="1360"></canvas>
+    <div class="controls">
+      <select id="clip"></select>
+      <button id="play">Pause</button>
+      <select id="speed">
+        <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+        <option value="2">2×</option><option value="4">4×</option>
+      </select>
+      <input type="range" id="scrub" min="0" max="0" value="0">
+    </div>
+    <div class="readout">
+      <div class="stat"><b id="r-day">–</b><span>day</span></div>
+      <div class="stat"><b id="r-pop">–</b><span>creatures</span></div>
+      <div class="stat"><b id="r-food">–</b><span>food pellets</span></div>
+      <div class="stat"><b id="r-gen">–</b><span>mean generation</span></div>
+    </div>
+    <p class="note">Each dot is a creature, coloured by a neutral gene that drifts, so related creatures share a colour.
+      The line shows where it faces; a ring means it just ate. Green specks are food, faint circles are fertile patches
+      that drift and wax and wane with the seasons.</p>
+  </section>
+  <section class="card">
+    <h2>Population</h2>
+    <canvas class="chart" id="c-pop"></canvas>
+    <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food ÷ 10</span></div>
+    <h2>Foraging · pellets per creature per minute</h2>
+    <canvas class="chart" id="c-forage"></canvas>
+    <h2>Mean generation</h2>
+    <canvas class="chart" id="c-gen"></canvas>
+    <h2>Genes (relative to start)</h2>
+    <canvas class="chart" id="c-genes"></canvas>
+    <div class="legend" id="gene-legend"></div>
+  </section>
+</main>
+<script>
+const REPLAY = /*REPLAY_DATA*/null;
+
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.body).getPropertyValue(name).trim();
+let data = null, clipIdx = 0, frameIdx = 0, playing = true, accum = 0, last = 0;
+
+function load(d) {
+  data = d;
+  document.body.classList.remove('empty');
+  const m = d.meta;
+  $('subtitle').textContent = `seed ${m.seed} · ${m.days} days · ${m.control ? 'control run (no heredity)' : 'evolution run'}`;
+  const sel = $('clip');
+  sel.innerHTML = '';
+  d.clips.forEach((c, i) => { const o = document.createElement('option'); o.value = i; o.textContent = c.label; sel.appendChild(o); });
+  clipIdx = d.clips.length - 1; sel.value = clipIdx;
+  setClip(clipIdx);
+  drawCharts();
+}
+
+function setClip(i) {
+  clipIdx = +i; frameIdx = 0;
+  $('scrub').max = Math.max(0, data.clips[clipIdx].frames.length - 1);
+  $('scrub').value = 0;
+  drawFrame();
+}
+
+function hueColor(h, alpha) { return `hsla(${h}, 55%, 52%, ${alpha})`; }
+
+function drawFrame() {
+  const clip = data.clips[clipIdx];
+  if (!clip || !clip.frames.length) return;
+  const f = clip.frames[frameIdx];
+  const cv = $('world'), ctx = cv.getContext('2d');
+  const S = cv.width / data.meta.world_size;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+
+  // Fertile patches.
+  const pr = data.meta.patch_radius;
+  for (let i = 0; i < f.p.length; i += 3) {
+    ctx.beginPath();
+    ctx.arc(f.p[i] / 10 * S, f.p[i + 1] / 10 * S, pr * S, 0, Math.PI * 2);
+    ctx.fillStyle = css('--patch'); ctx.globalAlpha = 0.06 + 0.12 * f.p[i + 2] / 100; ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Food.
+  ctx.fillStyle = css('--food');
+  const fr = Math.max(1.5, 0.35 * S);
+  for (let i = 0; i < f.f.length; i += 2) ctx.fillRect(f.f[i] / 10 * S - fr / 2, f.f[i + 1] / 10 * S - fr / 2, fr, fr);
+
+  // Creatures: x, y, heading*100, radius*100, hue, energy%, generation, ate.
+  let gen = 0;
+  for (let i = 0; i < f.c.length; i += 8) {
+    const x = f.c[i] / 10 * S, y = f.c[i + 1] / 10 * S, h = f.c[i + 2] / 100;
+    const r = Math.max(3, f.c[i + 3] / 100 * S), hue = f.c[i + 4], e = f.c[i + 5] / 100;
+    gen += f.c[i + 6];
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = hueColor(hue, 0.35 + 0.65 * Math.min(1, e)); ctx.fill();
+    ctx.strokeStyle = hueColor(hue, 1); ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(h) * r * 1.8, y + Math.sin(h) * r * 1.8); ctx.stroke();
+    if (f.c[i + 7]) { ctx.beginPath(); ctx.arc(x, y, r * 2, 0, Math.PI * 2); ctx.strokeStyle = css('--food'); ctx.lineWidth = 2; ctx.stroke(); }
+  }
+  const n = f.c.length / 8;
+  const tpd = data.meta.ticks_per_second * data.meta.seconds_per_day;
+  $('r-day').textContent = (f.t / tpd).toFixed(2);
+  $('r-pop').textContent = n;
+  $('r-food').textContent = f.f.length / 2;
+  $('r-gen').textContent = n ? (gen / n).toFixed(1) : '–';
+  $('scrub').value = frameIdx;
+}
+
+function lineChart(id, xs, series, opts = {}) {
+  const cv = $(id), dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  const L = 38, R = 8, T = 8, B = 20;
+  let lo = opts.min ?? Infinity, hi = -Infinity;
+  for (const s of series) for (const v of s.values) { if (opts.min === undefined) lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (!isFinite(lo)) lo = 0; if (hi <= lo) hi = lo + 1;
+  const pad = (hi - lo) * 0.05; hi += pad; if (opts.min === undefined) lo -= pad;
+  const x0 = xs[0] ?? 0, x1 = xs[xs.length - 1] ?? 1;
+  const X = v => L + (v - x0) / (x1 - x0 || 1) * (w - L - R);
+  const Y = v => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+  ctx.font = '11px -apple-system, sans-serif'; ctx.fillStyle = css('--muted'); ctx.strokeStyle = css('--line'); ctx.lineWidth = 1;
+  for (let k = 0; k <= 3; k++) {
+    const v = lo + (hi - lo) * k / 3, y = Y(v);
+    ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(w - R, y); ctx.stroke();
+    ctx.textAlign = 'right'; ctx.fillText(Math.abs(hi - lo) < 5 ? v.toFixed(2) : Math.round(v), L - 6, y + 4);
+  }
+  ctx.textAlign = 'center';
+  const days = Math.ceil(x1);
+  const step = Math.max(1, Math.ceil(days / Math.max(1, Math.floor((w - L - R) / 48))));
+  for (let d = 0; d <= days; d += step) ctx.fillText(d === 0 ? 'day 0' : d, X(d), h - 5);
+  for (const s of series) {
+    ctx.beginPath(); ctx.strokeStyle = s.color; ctx.lineWidth = 2;
+    s.values.forEach((v, i) => { const x = X(xs[i]), y = Y(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+}
+
+function smooth(v, k = 6) {
+  return v.map((_, i) => { let s = 0, n = 0; for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++) { s += v[j]; n++; } return s / n; });
+}
+
+function drawCharts() {
+  const s = data.stats, d = s.day;
+  lineChart('c-pop', d, [{ values: s.population, color: css('--accent') }, { values: s.food.map(v => v / 10), color: css('--food') }], { min: 0 });
+  lineChart('c-forage', d, [{ values: smooth(s.food_per_min), color: css('--accent') }], { min: 0 });
+  lineChart('c-gen', d, [{ values: s.mean_generation, color: css('--accent') }], { min: 0 });
+  const genes = [
+    ['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
+    ['leg speed', s.mean_speed, '#8a5fa8'], ['vision range', s.mean_vision, '#4f9a7d'],
+  ];
+  lineChart('c-genes', d, genes.map(([, v, c]) => ({ values: v.map(x => x / (v[0] || 1)), color: c })));
+  $('gene-legend').innerHTML = genes.map(([n, , c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
+}
+
+function tick(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (data && playing) {
+    const clip = data.clips[clipIdx];
+    const fps = data.meta.ticks_per_second / data.meta.record_every;
+    accum += dt * fps * +$('speed').value;
+    while (accum >= 1) { accum -= 1; frameIdx = (frameIdx + 1) % clip.frames.length; }
+    drawFrame();
+  }
+  requestAnimationFrame(tick);
+}
+
+$('clip').onchange = e => setClip(e.target.value);
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; };
+$('scrub').oninput = e => { frameIdx = +e.target.value; drawFrame(); };
+window.addEventListener('resize', () => data && drawCharts());
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (data) { drawCharts(); drawFrame(); } });
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0]; if (!file) return;
+  file.text().then(t => load(JSON.parse(t)));
+});
+
+if (REPLAY) load(REPLAY); else document.body.classList.add('empty');
+requestAnimationFrame(t => { last = t; tick(t); });
+</script>
+</body>
+</html>
