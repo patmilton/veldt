@@ -85,7 +85,8 @@ void World::think_grazer(Grazer& z) {
     std::array<float, kWolfInputs> x{};
     const Vec2 fwd = Vec2::from_angle(z.heading);
     const Vec2 left{-fwd.y, fwd.x};
-    const float half = cfg_.grazer_fov * 0.5f, vision = cfg_.grazer_vision;
+    const float half = cfg_.grazer_fov * 0.5f;
+    const float vision = cfg_.grazer_vision * (1.0f - (1.0f - cfg_.night_vision) * (1.0f - light()) * feature_fade());
     food_hash_.query(z.pos, vision, [&](uint32_t idx) {
         const Food& f = food_[idx];
         if (!f.alive) return;
@@ -143,7 +144,7 @@ void World::think_grazer(Grazer& z) {
 void World::act_grazer(Grazer& z, float dt) {
     if (!z.alive) return;
     z.heading = wrap(z.heading + z.act[wout::kTurn] * cfg_.grazer_turn_rate * dt);
-    const float target = z.act[wout::kThrust] * cfg_.grazer_max_speed;
+    const float target = z.act[wout::kThrust] * cfg_.grazer_max_speed * (in_water(z.pos) ? cfg_.wade_factor : 1.0f);
     z.speed += (target - z.speed) * std::min(1.0f, 4.0f * dt);
     Vec2 fwd = Vec2::from_angle(z.heading);
     bool hit = false;
@@ -257,6 +258,7 @@ void World::drop_meat(Vec2 at, int pellets) {
         Food f;
         f.pos = clamp_to_world(at + Vec2::from_angle(a) * r, 0.2f, nullptr);
         f.age_s = std::max(0.0f, food_life - rot_after);
+        f.kind = 1;
         food_.push_back(f);
     }
 }

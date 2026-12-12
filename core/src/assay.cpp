@@ -22,6 +22,7 @@ float forage_assay(const Genome& g, const Config& base, const AssaySettings& s) 
         cfg.stats_interval_ticks = 0;
         cfg.wolves_enabled = false;  // foraging skill only
         cfg.grazers_enabled = false;
+        cfg.water = cfg.temperature = cfg.day_night = cfg.objects = false;  // foraging only
         cfg.seasons = false;
         World w(cfg);
         const float mid = cfg.world_size * 0.5f;

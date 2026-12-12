@@ -59,19 +59,19 @@ Patrick preferred watching the world in real time over picking moments from a re
 
 ## Phase 1 — Living world and playable v1
 
-**Done so far:** neural wolves with guardrails, creature health and fighting back, meat from dead wolves, longer lives, calls with directional hearing, family scent, old saves converting forward (see README for results). mate choice, wolves that smell prey and avoid walls, seasons with droughts and hard winters, grazers that wolves and creatures can hunt.
+**Done so far:** neural wolves with guardrails, creature health and fighting back, meat from dead wolves, longer lives, calls with directional hearing, family scent, old saves converting forward (see README for results). mate choice, wolves that smell prey and avoid walls, seasons with droughts and hard winters, grazers that wolves and creatures can hunt, water and thirst, day and night, body temperature with a coat gene and huddling, fat and stamina, a plant/meat diet gene, loose stones, branches and fruit that can be carried and thrown, a watch-or-eat tradeoff, and species. **Left in Phase 1:** terrain height and wind, scent fields on grids, and the Mac app.
 
-- Terrain heightmap, water, temperature, day/night and seasons.
-- Environmental fields on bilinear grids: temperature, wind, moisture, and 4 scent channels (plant, meat, smoke, social pheromone).
-- Loose physical objects: fruit and seeds, wood and branches, stones, meat and carcasses. Each has mass, radius, friction, flammability and nutrition.
-- Full body homeostasis: energy, fat, hydration, body temperature, health, stamina, age.
-- Evolvable body genes: size, leg/speed ratio, coat insulation, plant/meat digestion, sensory cone, plasticity rate.
+- Terrain heightmap (not yet), water (done: ponds), temperature (done), day/night (done) and seasons (done).
+- Environmental fields on bilinear grids: temperature, wind, moisture, and 4 scent channels (plant, meat, smoke, social pheromone). Not yet: scent is computed directly from nearby things for now (plant, meat, water, prey).
+- Loose physical objects: fruit and seeds, wood and branches, stones, meat and carcasses. Each has mass, radius, friction, flammability and nutrition. (Done: stones, branches and fruit that can be pushed, carried and thrown; meat as pellets. Flammability waits for fire in Phase 2.)
+- Full body homeostasis: energy, fat, hydration, body temperature, health, stamina, age. (Done.)
+- Evolvable body genes: size, leg/speed ratio, coat insulation, plant/meat digestion, sensory cone, plasticity rate. (Done except sensory cone and plasticity rate.)
 - Sexual reproduction with mate choice (rec), so useful traits from two lineages can merge.
-- Speciation by genetic distance, with protection for young species (rec).
+- Speciation by genetic distance, with protection for young species (rec). (Done: species census every 30 seconds; no protection for young species yet.)
 - Kin scent (rec): relatives smell alike, so helping family can evolve.
 - **Neural wildlife (rec):** grazers and wolves on tiny nets (about 12 inputs, 8 hidden, 3 outputs). Cheap senses from the spatial hash instead of rays, brain updates about 5 times a second, no plasticity. Guardrails: cap wolf mutation rate and reseed wolves or grazers when numbers crash, so neither side wipes the other out.
 - **Group defense as physics (rec):** bites from several attackers stack, wolves pay a real cost when attacked, and the signal actuator carries sound. Mobbing and alarm calls can then evolve on their own.
-- **Watchfulness tradeoff (rec):** looking around (wide vision) and eating (head down) compete, so groups can share watch duty.
+- **Watchfulness tradeoff (rec):** looking around (wide vision) and eating (head down) compete, so groups can share watch duty. (Done: while biting, wolves beside and behind are sensed at 30%.)
 - Core embedded in the Swift app as a library, called directly (rec). This replaces the child process and local WebSocket from the blueprint. The headless runner stays for fast-forward and experiments.
 - Mac app: Swift shell with `WKWebView`, Three.js diorama at 30 fps, Play/Pause/Speed, 3-card sidebar (Vitals, Inspector, Highlights).
 

@@ -7,7 +7,7 @@ WolfBrain, Wolf, WolfHallOfFameEntry), with N = the current save version.
 Then bump kVersion in snapshot.cpp and write a converter from vN.
 Also prints `c.field = o.field;` lines for each struct to paste into it.
 
-Usage: python3 tools/freeze_structs.py 5
+Usage: python3 tools/freeze_structs.py 7
 """
 import re
 import sys
@@ -17,10 +17,10 @@ import os
 if os.path.exists(f'core/src/snapshot_v{v}.hpp'):
     sys.exit(f'core/src/snapshot_v{v}.hpp already exists: a frozen version must never be regenerated')
 root = 'core/include/veldt/'
-src = {f: open(root + f).read() for f in ['config.hpp', 'genome.hpp', 'brain.hpp', 'world.hpp', 'wolf.hpp']}
-plan = [('config.hpp', 'Config'), ('genome.hpp', 'Genome'), ('brain.hpp', 'Brain'), ('world.hpp', 'Creature'),
+src = {f: open(root + f).read() for f in ['config.hpp', 'genome.hpp', 'brain.hpp', 'world.hpp', 'wolf.hpp', 'grazer.hpp']}
+plan = [('world.hpp', 'Food'), ('world.hpp', 'FoodPatch'), ('config.hpp', 'Config'), ('genome.hpp', 'Genome'), ('brain.hpp', 'Brain'), ('world.hpp', 'Creature'),
         ('world.hpp', 'HallOfFameEntry'), ('world.hpp', 'StatsSample'), ('wolf.hpp', 'WolfGenome'),
-        ('wolf.hpp', 'WolfBrain'), ('wolf.hpp', 'Wolf'), ('wolf.hpp', 'WolfHallOfFameEntry')]
+        ('wolf.hpp', 'WolfBrain'), ('wolf.hpp', 'Wolf'), ('wolf.hpp', 'WolfHallOfFameEntry'), ('grazer.hpp', 'Grazer')]
 
 
 def struct(text, name):
@@ -56,5 +56,5 @@ namespace veldt::v{v} {{
     f'\n\n}}  // namespace veldt::v{v}\n'
 open(f'core/src/snapshot_v{v}.hpp', 'w').write(hdr)
 for (f, n), p in zip(plan, parts):
-    fields = re.findall(r'\n\s+(?:uint64_t|uint32_t|uint8_t|int|float|bool|Vec2|std::array<[^>]*>|\w+Genome|\w*Brain)\s+(\w+)', p)
+    fields = re.findall(r'\n\s+(?:uint64_t|uint32_t|uint16_t|uint8_t|int32_t|int|float|bool|Vec2|std::array<[^>]*>|\w+Genome|\w*Brain)\s+(\w+)', p)
     print(f'// {n}: ' + ' '.join(fields))

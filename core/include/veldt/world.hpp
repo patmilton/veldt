@@ -24,6 +24,39 @@ struct Food {
     Vec2 pos;
     float age_s = 0.0f;
     bool alive = true;
+    uint8_t kind = 0;  // 0 plant, 1 meat
+};
+
+struct Pond {
+    Vec2 center;
+    float radius = 6.0f;
+};
+
+namespace obj {
+constexpr uint8_t kStone = 0;
+constexpr uint8_t kBranch = 1;
+constexpr uint8_t kFruit = 2;
+}  // namespace obj
+
+// A loose physical object. Creatures push it by walking into it, carry it
+// with grab, and throw it by letting go.
+struct Object {
+    uint64_t id = 0;
+    Vec2 pos;
+    Vec2 vel;
+    float age_s = 0.0f;
+    uint64_t held_by = 0;      // creature id, 0 if loose
+    uint64_t thrown_by = 0;    // set while a throw is in flight
+    uint8_t kind = obj::kStone;
+    bool alive = true;
+};
+
+struct Species {
+    uint32_t id = 0;
+    uint32_t members = 0;
+    float born_day = 0.0f;
+    float hue = 0.0f;          // members' mean hue, for drawing
+    Genome rep;                // a current member, compared against at each census
 };
 
 struct FoodPatch {
@@ -55,6 +88,16 @@ struct Creature {
 
     float health = 100.0f;
     float pain = 0.0f;  // 1 just after a wolf bite, fades over half a second
+
+    // Body state.
+    float hydration = 1.0f;
+    float body_temp = 0.0f;  // -1 freezing, 0 comfortable, +1 overheating
+    float fat = 0.0f;        // energy stored as fat
+    float stamina = 1.0f;
+    uint64_t held = 0;       // id of the object in the mouth, 0 if none
+    uint32_t species = 0;
+    bool drank = false;
+    bool in_water = false;
 
     // Per-tick sensory flags.
     bool bumped = false;
@@ -115,6 +158,19 @@ struct StatsSample {
     int grazers_caught = 0;   // by wolves, in the window
     int grazers_hunted = 0;   // by creatures, in the window
     float warmth = 0.0f;      // +1 midsummer, -1 midwinter
+    // Water, temperature, body and objects.
+    float mean_hydration = 0.0f;
+    float mean_body_temp = 0.0f;
+    float mean_fat = 0.0f;       // share of fat store filled
+    float mean_coat = 0.0f;
+    float mean_diet = 0.0f;
+    int thirst_deaths = 0;       // in the window
+    int holding = 0;             // creatures holding something now
+    int throws = 0;              // in the window
+    int stone_hits = 0;          // thrown objects that hit a wolf or grazer, in the window
+    int meat_eaten = 0;          // in the window
+    int species = 0;             // species with at least 2 members
+    float light = 1.0f;
     int year_event = 0;       // 0 none, 1 drought, 2 hard winter
     // Share of births in the window that had two parents.
     float two_parent_share = 0.0f;
@@ -142,6 +198,17 @@ public:
     float food_rate() const;
     // 0 at the start of a new world, 1 once the curriculum is over.
     float curriculum() const;
+    // 0 when features arrived in this world (or it began), 1 once they have
+    // faded in fully.
+    float feature_fade() const;
+    // 0 midnight .. 1 midday.
+    float light() const;
+    // Outside temperature here and now, -1 freezing .. +1 hot.
+    float ambient_temp(Vec2 at) const;
+    bool in_water(Vec2 p) const;
+    const std::vector<Pond>& ponds() const { return ponds_; }
+    const std::vector<Object>& objects() const { return objects_; }
+    const std::vector<Species>& species() const { return species_; }
 
     const std::vector<Creature>& creatures() const { return creatures_; }
     const std::vector<Food>& food() const { return food_; }
@@ -170,7 +237,10 @@ public:
     // Setup helpers for tests and, later, god tools.
     uint64_t add_creature(const Genome& g, Vec2 pos, float heading, float energy_fraction,
                           uint32_t generation = 0, uint64_t parent_id = 0);
-    void add_food(Vec2 pos);
+    void add_food(Vec2 pos, uint8_t kind = 0);
+    uint64_t add_object(uint8_t kind, Vec2 pos);
+    void add_pond(Vec2 center, float radius) { ponds_.push_back({center, radius}); }
+    void clear_ponds() { ponds_.clear(); }
     uint64_t add_wolf(const WolfGenome& g, Vec2 pos, float heading, uint32_t generation = 0, uint64_t parent_id = 0);
     uint64_t add_grazer(const WolfGenome& g, Vec2 pos, float heading, uint32_t generation = 0, uint64_t parent_id = 0);
 
@@ -205,6 +275,16 @@ private:
     void reseed_grazers(float dt);
     void drop_meat(Vec2 at, int pellets);
     void reseed_if_needed();
+    void place_ponds();
+    void scatter_objects();
+    void update_objects(float dt);
+    void act_hands(Creature& c, const Vec2& fwd);
+    void body_upkeep(Creature& c, float dt);
+    void census();
+    float food_energy_for(const Creature& c, uint8_t food_kind) const;
+    Object* find_object(uint64_t id);
+    // Arrives in an old world: ponds, objects, fresh body state.
+    void add_new_features();
     void record_stats();
     Vec2 clamp_to_world(Vec2 p, float r, bool* hit) const;
 
@@ -238,6 +318,14 @@ private:
     float food_accumulator_ = 0.0f;
     int year_event_ = 0;
     int year_event_for_ = -1;  // the year year_event_ was rolled for
+
+    std::vector<Pond> ponds_;
+    std::vector<Object> objects_;
+    std::vector<Species> species_;
+    uint32_t next_species_ = 1;
+    float features_from_day_ = 0.0f;
+    float fruit_accumulator_ = 0.0f;
+    int win_thirst_deaths_ = 0, win_throws_ = 0, win_stone_hits_ = 0, win_meat_eaten_ = 0;
 
     // Window accumulators for stats.
     uint64_t win_eaten_ = 0;

@@ -22,6 +22,7 @@ Config arena() {
     cfg.wolves_from_day = 0.0f;
     cfg.min_wolves = 0;  // only the wolves a test adds
     cfg.grazers_enabled = false;
+    cfg.water = cfg.temperature = cfg.day_night = cfg.objects = false;
     return cfg;
 }
 
@@ -299,8 +300,8 @@ TEST(calling_costs_energy) {
     Genome quiet = still_creature(false), loud = still_creature(false);
     loud.b_out[out::kSignal] = 10.0f;
     World w(arena());
-    w.add_creature(quiet, {40, 40}, 0.0f, 1.0f);
-    w.add_creature(loud, {120, 120}, 0.0f, 1.0f);
+    w.add_creature(quiet, {40, 40}, 0.0f, 0.8f);  // below the fat store line
+    w.add_creature(loud, {120, 120}, 0.0f, 0.8f);
     w.run_ticks(300);
     CHECK(w.creatures()[1].energy < w.creatures()[0].energy - 2.0f);
 }

@@ -24,6 +24,8 @@ const VV = (() => {
         age: g('age_days100') / 100, eaten: g('food_eaten'), children: g('children'), hidden: g('hidden'),
         vision: g('vision10') / 10, speed: g('speed10') / 10, turn: g('turn100') / 100, parent: g('parent'), parent2: F.parent2 != null ? g('parent2') : 0, mates: F.mates != null ? g('mates') : 0,
         health: F.health_pct != null ? g('health_pct') / 100 : 1, pain: F.pain100 != null ? g('pain100') / 100 : 0,
+        body: F.hydration_pct != null ? { hyd: g('hydration_pct') / 100, temp: g('temp100') / 100, fat: g('fat_pct') / 100,
+          stamina: g('stamina_pct') / 100, coat: g('coat100') / 100, diet: g('diet100') / 100, species: g('species'), held: g('held_kind') } : null,
       });
     }
     const wolves = [];
@@ -37,6 +39,14 @@ const VV = (() => {
     }
     const food = [];
     for (let i = 0; i < raw.f.length; i += 2) food.push([raw.f[i] / 10, raw.f[i + 1] / 10]);
+    const meat = [];
+    for (let i = 0; raw.fm && i < raw.fm.length; i += 2) meat.push([raw.fm[i] / 10, raw.fm[i + 1] / 10]);
+    const objects = [];
+    for (let i = 0; raw.o && i < raw.o.length; i += 4) objects.push({ kind: raw.o[i], x: raw.o[i + 1] / 10, y: raw.o[i + 2] / 10, held: raw.o[i + 3] });
+    const ponds = [];
+    for (let i = 0; raw.wp && i < raw.wp.length; i += 3) ponds.push([raw.wp[i] / 10, raw.wp[i + 1] / 10, raw.wp[i + 2] / 10]);
+    const light = raw.s && raw.s.length > 4 ? raw.s[4] / 100 : 1;
+    const species = raw.s && raw.s.length > 5 ? raw.s[5] : null;
     const patches = [];
     for (let i = 0; i < raw.p.length; i += 3) patches.push([raw.p[i] / 10, raw.p[i + 1] / 10, raw.p[i + 2] / 100]);
     const grazers = [];
@@ -49,7 +59,7 @@ const VV = (() => {
       const phase = ((days / meta.year_days) % 1 + 1) % 1;
       season = { warmth: raw.s[0] / 100, event: raw.s[1], year: raw.s[2], rate: raw.s[3] / 10, phase };
     }
-    return { t: raw.t, creatures, wolves, grazers, food, patches, season };
+    return { t: raw.t, creatures, wolves, grazers, food, meat, objects, ponds, light, species, patches, season };
   }
 
   // Blend two decoded frames for smooth motion. Creatures present in both
@@ -75,6 +85,22 @@ const VV = (() => {
       return { ...z, x: p.x + (z.x - p.x) * k, y: p.y + (z.y - p.y) * k, h: p.h + dh * k };
     });
     return { ...b, creatures, wolves, grazers };
+  }
+
+  // Loose objects: grey stone, brown branch, red fruit.
+  function drawObject(ctx, x, y, kind, r, angle = 0) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+    if (kind === 0) {
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.1, r * 0.85, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'hsl(30, 6%, 62%)'; ctx.fill(); ctx.lineWidth = Math.max(1, r * 0.2); ctx.strokeStyle = 'hsl(30, 6%, 35%)'; ctx.stroke();
+    } else if (kind === 1) {
+      ctx.beginPath(); ctx.moveTo(-r * 1.8, 0); ctx.lineTo(r * 1.8, 0); ctx.moveTo(r * 0.4, 0); ctx.lineTo(r * 1.1, -r * 0.8);
+      ctx.strokeStyle = 'hsl(28, 45%, 30%)'; ctx.lineWidth = Math.max(2, r * 0.45); ctx.lineCap = 'round'; ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2); ctx.fillStyle = 'hsl(12, 75%, 52%)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.25, 0, Math.PI * 2); ctx.fillStyle = 'hsla(40, 90%, 85%, 0.8)'; ctx.fill();
+    }
+    ctx.restore();
   }
 
   // A grazer: small tan oval with a darker head and a white tail tuft.
@@ -155,6 +181,13 @@ const VV = (() => {
       ctx.fillStyle = css('--patch'); ctx.globalAlpha = 0.25 + 0.45 * rich; ctx.fill();
     }
     ctx.globalAlpha = 1;
+    for (const [px, py, r] of fr.ponds || []) {
+      ctx.beginPath(); ctx.arc(X(px), Y(py), (r + 0.8) * S, 0, Math.PI * 2); ctx.fillStyle = 'hsl(85, 25%, 42%)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(X(px), Y(py), r * S, 0, Math.PI * 2);
+      const g = ctx.createRadialGradient(X(px), Y(py), 0, X(px), Y(py), r * S);
+      g.addColorStop(0, 'hsl(205, 55%, 32%)'); g.addColorStop(1, 'hsl(195, 50%, 48%)');
+      ctx.fillStyle = g; ctx.fill();
+    }
 
     if (sel) {
       const fov = meta.fov || 2.4;
@@ -172,6 +205,10 @@ const VV = (() => {
     ctx.fillStyle = css('--food');
     const fs = Math.max(4, 0.7 * S * (Z > 1 ? 1 : 1.4));
     for (const [fx, fy] of fr.food) { ctx.beginPath(); ctx.arc(X(fx), Y(fy), fs / 2, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = 'hsl(355, 60%, 42%)';
+    for (const [fx, fy] of fr.meat || []) { ctx.beginPath(); ctx.arc(X(fx), Y(fy), fs / 2, 0, Math.PI * 2); ctx.fill(); }
+    const os = Math.max(3, 0.5 * S * (Z > 1 ? 1 : 1.6));
+    for (const o of fr.objects || []) if (!o.held) drawObject(ctx, X(o.x), Y(o.y), o.kind, os, (o.x * 7 + o.y * 3) % 6.28);
 
     const scale = Z > 1 ? 1 : DRAW_SCALE;
     // Calls: two thin rings that pulse outward from the caller.
@@ -193,6 +230,15 @@ const VV = (() => {
     }
     for (const w of fr.wolves || []) {
       drawWolf(ctx, X(w.x), Y(w.y), w.h, Math.max(7, (meta.wolf_radius || 1.1) * S * scale), { bit: w.bit, pain: w.pain, health: w.health });
+    }
+    for (const c of fr.creatures) {
+      if (!c.body || c.body.held < 0) continue;
+      const r = Math.max(5, c.r * S * scale);
+      drawObject(ctx, X(c.x) + Math.cos(c.h) * r * 1.7, Y(c.y) + Math.sin(c.h) * r * 1.7, c.body.held, os, c.h);
+    }
+    // Night: the map darkens.
+    if (fr.light != null && fr.light < 1) {
+      ctx.fillStyle = `rgba(12, 18, 48, ${0.5 * (1 - fr.light)})`; ctx.fillRect(0, 0, cv.width, cv.height);
     }
     // Creatures that are hurt get a small red health bar.
     for (const c of fr.creatures) {
@@ -222,6 +268,9 @@ const VV = (() => {
   function describe(c, meta) {
     const parts = [];
     if (c.pain > 0.3) parts.push('just bitten by a wolf');
+    if (c.flags & 32) parts.push('drinking');
+    else if (c.flags & 64) parts.push('wading in water');
+    if (c.body && c.body.held >= 0) parts.push(`carrying a ${['stone', 'branch', 'fruit'][c.body.held]}`);
     if (c.flags & 1) parts.push('just ate a pellet');
     if (c.flags & 4) parts.push('resting to save energy');
     else if (c.speed > 0.5) parts.push(Math.abs(c.turn) > 0.3 ? `moving and turning ${c.turn > 0 ? 'right' : 'left'}` : 'moving straight ahead');
@@ -255,6 +304,14 @@ const VV = (() => {
         <span>Body size</span><span>${(c.r / 0.8).toFixed(2)}× the original</span>
         <span>Parents</span><span>${!c.parent ? 'none (started the world)' : c.parent2 ? '#' + c.parent + ' and #' + c.parent2 : '#' + c.parent + ' (bred alone)'}</span>
         <span>Children with a mate</span><span>${c.mates}</span>
+        ${c.body ? `
+        <span>Water</span><span>${Math.round(c.body.hyd * 100)}%<div class="bar"><div style="width:${c.body.hyd * 100}%;background:hsl(200, 60%, 45%)"></div></div></span>
+        <span>Body heat</span><span>${c.body.temp < -0.3 ? 'cold' : c.body.temp > 0.5 ? 'overheating' : 'comfortable'} (${c.body.temp.toFixed(2)})</span>
+        <span>Fat store</span><span>${Math.round(c.body.fat * 100)}%<div class="bar"><div style="width:${c.body.fat * 100}%;background:hsl(45, 70%, 50%)"></div></div></span>
+        <span>Stamina</span><span>${Math.round(c.body.stamina * 100)}%</span>
+        <span>Coat</span><span>${c.body.coat.toFixed(2)} (started at 0.30)</span>
+        <span>Diet</span><span>${c.body.diet < 0.35 ? 'plant eater' : c.body.diet > 0.65 ? 'meat eater' : 'eats both'} (${c.body.diet.toFixed(2)})</span>
+        <span>Species</span><span>#${c.body.species}</span>` : ''}
       </div>`;
   }
 
@@ -356,7 +413,25 @@ const VV = (() => {
         { name: 'family closeness of nearest neighbour (x100)', values: smooth(s.neighbor_kinship.map(v => v * 100)), color: '#4f9a7d', fmt: Math.round },
       ] : [];
     }
-    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls]);
+    if (ids.body) {
+      defs[ids.body] = s => s.hydration ? [
+        { name: 'water (% full)', values: smooth(s.hydration.map(v => v * 100)), color: '#3d6b8f', fmt: Math.round },
+        { name: 'fat store (% full)', values: smooth(s.fat.map(v => v * 100)), color: '#c9a227', fmt: Math.round },
+        { name: 'coat thickness (x100)', values: s.coat.map(v => v * 100), color: '#8a5fa8', fmt: Math.round },
+        { name: 'meat in diet (x100)', values: s.diet.map(v => v * 100), color: '#c0492f', fmt: Math.round },
+      ] : [];
+    }
+    if (ids.objects) {
+      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
+      defs[ids.objects] = s => s.holding ? [
+        { name: 'creatures carrying something', values: s.holding, color: '#6b625a', fmt: Math.round },
+        { name: 'throws per day', values: perDay(s.throws), color: '#c07a3c', fmt: Math.round },
+        { name: 'thrown hits on wolves or grazers per day', values: perDay(s.stone_hits), color: '#c0492f', fmt: Math.round },
+        { name: 'meat pellets eaten per day', values: perDay(s.meat_eaten), color: '#8a3a3a', fmt: Math.round },
+        { name: 'species', values: s.species, color: '#4f9a7d', fmt: Math.round },
+      ] : [];
+    }
+    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects]);
     const hover = {};
     const one = id => {
       const s = getStats(); if (!s || !s.day.length) return;
@@ -392,6 +467,10 @@ const VV = (() => {
     k('k-wolf', c => drawWolf(c, 28, 26, 0, 9, { health: 1 }));
     k('k-call', c => { drawBody(c, 26, 26, 0, 8, 200, { energy: 0.8 }); for (const r of [13, 20]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.strokeStyle = 'hsla(200, 70%, 45%, 0.6)'; c.lineWidth = 1.5; c.stroke(); } });
     k('k-hurt', c => { drawBody(c, 22, 30, 0, 11, 150, { energy: 0.8 }); c.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; c.fillRect(11, 8, 22, 4); c.fillStyle = 'hsl(5, 75%, 48%)'; c.fillRect(11, 8, 11, 4); });
+    k('k-pond', c => { c.beginPath(); c.arc(26, 26, 20, 0, Math.PI * 2); c.fillStyle = 'hsl(200, 50%, 40%)'; c.fill(); });
+    k('k-objects', c => { drawObject(c, 14, 16, 0, 5); drawObject(c, 30, 34, 1, 5, 0.4); drawObject(c, 40, 14, 2, 5); });
+    k('k-meat', c => { c.fillStyle = 'hsl(355, 60%, 42%)'; for (const [x, y] of [[16, 20], [28, 16], [24, 32], [36, 30]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
+    k('k-night', c => { drawBody(c, 26, 26, 0, 10, 150, { energy: 0.8 }); c.fillStyle = 'rgba(12, 18, 48, 0.45)'; c.fillRect(0, 0, 52, 52); });
     k('k-cone', c => { c.beginPath(); c.moveTo(8, 26); c.arc(8, 26, 40, -0.6, 0.6); c.closePath(); c.fillStyle = hsl(150, 60, 55, 0.25); c.fill(); c.strokeStyle = hsl(150, 60, 40, 0.6); c.lineWidth = 1.5; c.stroke(); });
   }
 
@@ -403,6 +482,7 @@ const VV = (() => {
     const ev = s.event === 1 ? ' · drought year' : s.event === 2 ? ' · hard winter year' : '';
     return `${n}, year ${s.year + 1}${ev}`;
   }
+  function timeOfDay(light) { return light == null ? '' : light < 0.15 ? 'night' : light < 0.5 ? 'dusk or dawn' : 'day'; }
 
-  return { css, hsl, decode, blend, seasonName, drawBody, drawWolf, drawGrazer, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
+  return { css, hsl, decode, blend, seasonName, timeOfDay, drawObject, drawBody, drawWolf, drawGrazer, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
 })();

@@ -20,7 +20,8 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 // Names of the per-creature numbers in each frame, in order.
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
-           "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\"]";
+           "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\","
+           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\"]";
 }
 
 inline const char* wolf_fields() {
@@ -28,7 +29,8 @@ inline const char* wolf_fields() {
            "\"pain100\",\"age_days100\"]";
 }
 
-// flags: 1 = just ate, 2 = biting, 4 = resting, 8 = wants to reproduce, 16 = calling.
+// flags: 1 = just ate, 2 = biting, 4 = resting, 8 = wants to reproduce, 16 = calling,
+// 32 = drinking, 64 = in water.
 inline std::string frame(const World& w) {
     const Config& cfg = w.config();
     std::ostringstream s;
@@ -38,20 +40,51 @@ inline std::string frame(const World& w) {
         if (!first) s << ',';
         first = false;
         const int flags = (c.ate ? 1 : 0) | (c.act[out::kBite] > 0.5f ? 2 : 0) | (c.act[out::kRest] > 0.5f ? 4 : 0) |
-                          (c.act[out::kReproduce] > 0.5f ? 8 : 0) | (c.act[out::kSignal] > 0.5f ? 16 : 0);
+                          (c.act[out::kReproduce] > 0.5f ? 8 : 0) | (c.act[out::kSignal] > 0.5f ? 16 : 0) |
+                          (c.drank ? 32 : 0) | (c.in_water ? 64 : 0);
+        int held_kind = -1;
+        if (c.held != 0)
+            for (const auto& o : w.objects())
+                if (o.id == c.held) { held_kind = o.kind; break; }
+        const float fat_cap = cfg.fat_share * c.capacity;
         s << c.id << ',' << q(c.pos.x, 10) << ',' << q(c.pos.y, 10) << ',' << q(c.heading, 100) << ','
           << q(c.radius, 100) << ',' << q(c.genome.hue, 360) << ',' << q(c.energy / c.capacity, 100) << ','
           << c.generation << ',' << flags << ',' << q(c.age_s / cfg.seconds_per_day, 100) << ',' << c.food_eaten
           << ',' << c.children << ',' << c.genome.hidden << ',' << q(c.genome.vision, 10) << ',' << q(c.speed, 10)
           << ',' << q(c.act[out::kTurn], 100) << ',' << c.parent_id << ',' << q(c.health / c.max_health, 100) << ','
-          << q(c.pain, 100) << ',' << c.parent2_id << ',' << c.mates;
+          << q(c.pain, 100) << ',' << c.parent2_id << ',' << c.mates << ',' << q(c.hydration, 100) << ','
+          << q(c.body_temp, 100) << ',' << q(fat_cap > 0.0f ? c.fat / fat_cap : 0.0f, 100) << ',' << q(c.stamina, 100)
+          << ',' << q(c.genome.coat, 100) << ',' << q(c.genome.diet, 100) << ',' << c.species << ',' << held_kind;
     }
     s << "],\"f\":[";
     first = true;
     for (const auto& f : w.food()) {
+        if (f.kind != 0) continue;
         if (!first) s << ',';
         first = false;
         s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
+    }
+    s << "],\"fm\":[";  // meat
+    first = true;
+    for (const auto& f : w.food()) {
+        if (f.kind != 1) continue;
+        if (!first) s << ',';
+        first = false;
+        s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
+    }
+    s << "],\"o\":[";  // loose objects: kind, x10, y10, held (0/1)
+    first = true;
+    for (const auto& o : w.objects()) {
+        if (!first) s << ',';
+        first = false;
+        s << static_cast<int>(o.kind) << ',' << q(o.pos.x, 10) << ',' << q(o.pos.y, 10) << ',' << (o.held_by ? 1 : 0);
+    }
+    s << "],\"wp\":[";  // ponds: x10, y10, r10
+    first = true;
+    for (const auto& p : w.ponds()) {
+        if (!first) s << ',';
+        first = false;
+        s << q(p.center.x, 10) << ',' << q(p.center.y, 10) << ',' << q(p.radius, 10);
     }
     s << "],\"w\":[";
     first = true;
@@ -81,8 +114,11 @@ inline std::string frame(const World& w) {
     }
     // Season: warmth x100 (+100 midsummer, -100 midwinter), this year's event
     // (0 none, 1 drought, 2 hard winter), year number, food grown per second x10.
+    // Then light x100 (0 midnight, 100 midday) and living species (2+ members).
+    int species = 0;
+    for (const auto& sp : w.species()) species += sp.members >= 2;
     s << "],\"s\":[" << q(w.warmth(), 100) << ',' << w.year_event() << ',' << w.year() << ',' << q(w.food_rate(), 10)
-      << "]}";
+      << ',' << q(w.light(), 100) << ',' << species << "]}";
     return s.str();
 }
 
@@ -126,6 +162,17 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("grazers_hunted", [](const StatsSample& x) { return x.grazers_hunted; });
     series("two_parent", [](const StatsSample& x) { return std::round(x.two_parent_share * 1000) / 10; });
     series("neighbor_kinship", [](const StatsSample& x) { return std::round(x.mean_neighbor_kinship * 100) / 100; });
+    series("hydration", [](const StatsSample& x) { return std::round(x.mean_hydration * 100) / 100; });
+    series("body_temp", [](const StatsSample& x) { return std::round(x.mean_body_temp * 100) / 100; });
+    series("fat", [](const StatsSample& x) { return std::round(x.mean_fat * 100) / 100; });
+    series("coat", [](const StatsSample& x) { return std::round(x.mean_coat * 1000) / 1000; });
+    series("diet", [](const StatsSample& x) { return std::round(x.mean_diet * 1000) / 1000; });
+    series("thirst_deaths", [](const StatsSample& x) { return x.thirst_deaths; });
+    series("holding", [](const StatsSample& x) { return x.holding; });
+    series("throws", [](const StatsSample& x) { return x.throws; });
+    series("stone_hits", [](const StatsSample& x) { return x.stone_hits; });
+    series("meat_eaten", [](const StatsSample& x) { return x.meat_eaten; });
+    series("species", [](const StatsSample& x) { return x.species; });
     series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
     s << '}';
     return s.str();

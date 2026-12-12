@@ -1,0 +1,225 @@
+// Water, light, body temperature, fat, diet, loose objects and species.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+
+#include "test.hpp"
+#include "veldt/world.hpp"
+
+using namespace veldt;
+
+namespace {
+
+// An empty arena with every Phase 1 body feature on, no random ponds or
+// objects, and the features fully faded in.
+Config body_arena() {
+    Config cfg;
+    cfg.initial_creatures = 0;
+    cfg.initial_food = 0;
+    cfg.min_creatures = 0;
+    cfg.food_rate_start = cfg.food_rate_end = 0.0f;
+    cfg.wolves_enabled = false;
+    cfg.grazers_enabled = false;
+    cfg.seasons = false;
+    cfg.day_night = false;
+    cfg.pond_count = 0;
+    cfg.stone_count = cfg.branch_count = 0;
+    cfg.fruit_rate = 0.0f;
+    cfg.curriculum_days = 0.0f;
+    cfg.feature_fade_days = 0.0f;
+    return cfg;
+}
+
+// Ignores its senses and always does the given actions.
+Genome doing(float thrust, bool bite, bool grab, bool rest = false) {
+    Genome g;
+    g.hidden = 1;
+    for (int o = 0; o < kOutputs; ++o) g.b_out[o] = -10.0f;
+    g.b_out[out::kThrust] = std::atanh(std::clamp(thrust, -0.29f, 0.999f));
+    g.b_out[out::kTurn] = 0.0f;
+    g.b_out[out::kBite] = bite ? 10.0f : -10.0f;
+    g.b_out[out::kGrab] = grab ? 10.0f : -10.0f;
+    g.b_out[out::kRest] = rest ? 10.0f : -10.0f;
+    return g;
+}
+
+const Creature* by_id(const World& w, uint64_t id) {
+    for (const auto& c : w.creatures())
+        if (c.id == id) return &c;
+    return nullptr;
+}
+
+}  // namespace
+
+TEST(thirst_grows_and_drinking_in_a_pond_quenches_it) {
+    Config cfg = body_arena();
+    World w(cfg);
+    w.add_pond({100, 80}, 6.0f);
+    const uint64_t dry = w.add_creature(doing(0, false, false), {40, 80}, 0.0f, 0.8f);
+    const uint64_t drinker = w.add_creature(doing(0, true, false), {93.5f, 80}, 0.0f, 0.8f);  // mouth in the pond
+    w.run_ticks(30 * 20);
+    CHECK(by_id(w, dry)->hydration < 0.9f);
+    CHECK(by_id(w, drinker)->hydration > 0.99f);
+    CHECK(by_id(w, drinker)->drank);
+}
+
+TEST(a_creature_without_water_loses_health) {
+    Config cfg = body_arena();
+    cfg.thirst_days = 0.05f;  // dry in 6 seconds
+    World w(cfg);
+    w.add_pond({150, 150}, 5.0f);
+    const uint64_t id = w.add_creature(doing(0, false, false), {40, 40}, 0.0f, 0.8f);
+    w.run_ticks(30 * 15);
+    const Creature* c = by_id(w, id);
+    CHECK(c && c->hydration == 0.0f);
+    CHECK(c && c->health < c->max_health - 5.0f);
+}
+
+TEST(wading_is_slow) {
+    Config cfg = body_arena();
+    World w(cfg);
+    w.add_pond({80, 80}, 20.0f);
+    const uint64_t wet = w.add_creature(doing(0.5f, false, false), {80, 80}, 0.0f, 0.8f);
+    const uint64_t dry = w.add_creature(doing(0.5f, false, false), {10, 10}, 0.0f, 0.8f);
+    w.run_ticks(30 * 2);
+    CHECK(by_id(w, wet)->speed < 0.6f * by_id(w, dry)->speed);
+}
+
+TEST(light_runs_from_midday_to_midnight) {
+    Config cfg = body_arena();
+    cfg.day_night = true;
+    World w(cfg);
+    w.run_ticks(static_cast<uint64_t>(0.25f * cfg.ticks_per_day()));
+    CHECK(w.light() > 0.99f);
+    w.run_ticks(static_cast<uint64_t>(0.5f * cfg.ticks_per_day()));
+    CHECK(w.light() < 0.01f);
+}
+
+TEST(a_thick_coat_and_a_huddle_keep_a_body_warm_in_the_cold) {
+    Config cfg = body_arena();
+    cfg.seasons = true;
+    cfg.year_days = 10.0f;
+    World w(cfg);
+    w.run_ticks(static_cast<uint64_t>(7.5f * cfg.ticks_per_day()));  // midwinter
+    Genome thin = doing(0, false, false, true), thick = thin;
+    thick.coat = 1.0f;
+    const uint64_t a = w.add_creature(thin, {30, 30}, 0.0f, 0.8f);
+    const uint64_t b = w.add_creature(thick, {130, 30}, 0.0f, 0.8f);
+    const uint64_t h1 = w.add_creature(thin, {80, 130}, 0.0f, 0.8f);  // a huddle of four
+    w.add_creature(thin, {81.5f, 130}, 0.0f, 0.8f);
+    w.add_creature(thin, {80, 131.5f}, 0.0f, 0.8f);
+    w.add_creature(thin, {81.5f, 131.5f}, 0.0f, 0.8f);
+    w.run_ticks(30 * 40);
+    CHECK(by_id(w, a)->body_temp < -0.3f);
+    CHECK(by_id(w, b)->body_temp > by_id(w, a)->body_temp + 0.5f);
+    CHECK(by_id(w, h1)->body_temp > by_id(w, a)->body_temp + 0.2f);
+}
+
+TEST(a_well_fed_body_stores_fat_and_burns_it_when_hungry) {
+    Config cfg = body_arena();
+    World w(cfg);
+    const uint64_t id = w.add_creature(doing(0, false, false), {80, 80}, 0.0f, 1.0f);
+    w.run_ticks(30 * 5);
+    const Creature* c = by_id(w, id);
+    CHECK(c->fat > 5.0f);
+    CHECK(c->energy <= cfg.fat_store_above * c->capacity + 0.5f);
+    const float fat = c->fat;
+    w.run_ticks(30 * 60);  // a fast, down to the burning line
+    c = by_id(w, id);
+    CHECK(c && c->fat < fat);
+}
+
+TEST(meat_is_worth_more_to_a_meat_eater) {
+    Config cfg = body_arena();
+    World w(cfg);
+    Genome plant = doing(0, true, false), meat = plant;
+    plant.diet = 0.0f;
+    meat.diet = 1.0f;
+    const uint64_t a = w.add_creature(plant, {40, 40}, 0.0f, 0.3f);
+    const uint64_t b = w.add_creature(meat, {120, 40}, 0.0f, 0.3f);
+    const float ea = by_id(w, a)->energy, eb = by_id(w, b)->energy;
+    w.add_food({40 + 0.8f + 0.3f, 40}, 1);
+    w.add_food({120 + 0.8f + 0.3f, 40}, 1);
+    w.step();
+    CHECK(w.food().empty());
+    const float ga = by_id(w, a)->energy - ea, gb = by_id(w, b)->energy - eb;
+    CHECK(gb > 2.5f * ga);
+}
+
+TEST(grab_carries_a_stone_and_letting_go_throws_it) {
+    Config cfg = body_arena();
+    World w(cfg);
+    const uint64_t stone = w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+    const uint64_t id = w.add_creature(doing(0.6f, false, true), {80, 80}, 0.0f, 0.8f);
+    w.step();
+    CHECK(by_id(w, id)->held == stone);
+    w.run_ticks(30 * 2);
+    const Object* o = nullptr;
+    for (const auto& ob : w.objects()) if (ob.id == stone) o = &ob;
+    CHECK(o && o->pos.x > 85.0f);  // carried along
+    // Now let go: replace the creature's brain by one that does not grab.
+    World w2(cfg);
+    w2.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+    Genome g = doing(0.8f, false, true);
+    g.w_direct[out::kGrab * kInputs + in::kHolding] = -40.0f;  // drop it as soon as it is held
+    w2.add_creature(g, {80, 80}, 0.0f, 0.8f);
+    bool flew = false;
+    for (int t = 0; t < 30; ++t) {
+        w2.step();
+        for (const auto& ob : w2.objects()) flew |= ob.vel.len() > 2.0f && ob.held_by == 0;
+    }
+    CHECK(flew);
+}
+
+TEST(a_thrown_stone_hurts_a_wolf) {
+    Config cfg = body_arena();
+    cfg.wolves_enabled = true;
+    cfg.wolves_from_day = 0.0f;
+    cfg.min_wolves = 0;
+    World w(cfg);
+    WolfGenome still;  // stands and does nothing
+    w.add_wolf(still, {86, 80}, 0.0f);
+    w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+    Genome g = doing(0.8f, false, true);
+    g.w_direct[out::kGrab * kInputs + in::kHolding] = -40.0f;
+    w.add_creature(g, {80, 80}, 0.0f, 0.8f);
+    w.run_ticks(30);
+    CHECK(w.wolves()[0].health < cfg.wolf_health);
+}
+
+TEST(very_different_creatures_form_separate_species) {
+    Config cfg = body_arena();
+    cfg.census_every_ticks = 30;
+    World w(cfg);
+    Rng rng(4);
+    const Genome a = Genome::random(rng), b = Genome::random(rng);
+    for (int i = 0; i < 4; ++i) {
+        w.add_creature(a, {20.0f + 5.0f * static_cast<float>(i), 20}, 0.0f, 0.8f);
+        w.add_creature(b, {20.0f + 5.0f * static_cast<float>(i), 120}, 0.0f, 0.8f);
+    }
+    w.run_ticks(31);
+    CHECK(w.species().size() == 2);
+    CHECK(w.creatures()[0].species != w.creatures()[1].species);
+    CHECK(w.creatures()[0].species == w.creatures()[2].species);
+}
+
+TEST(world_with_every_feature_resumes_exactly) {
+    Config cfg;
+    cfg.seed = 21;
+    World a(cfg), b(cfg);
+    a.run_ticks(4000);
+    b.run_ticks(2000);
+    const std::string path = (std::filesystem::temp_directory_path() / "veldt_body_test.veldt").string();
+    CHECK(b.save(path));
+    auto c = World::load(path);
+    CHECK(c.has_value());
+    if (c) {
+        c->run_ticks(2000);
+        CHECK(c->hash() == a.hash());
+        CHECK(c->ponds().size() == a.ponds().size());
+        CHECK(c->objects().size() == a.objects().size());
+    }
+    std::remove(path.c_str());
+}

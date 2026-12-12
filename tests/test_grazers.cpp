@@ -18,6 +18,7 @@ Config field() {
     cfg.wolves_enabled = false;
     cfg.min_grazers = 0;
     cfg.seasons = false;
+    cfg.water = cfg.temperature = cfg.day_night = cfg.objects = false;
     return cfg;
 }
 

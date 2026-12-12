@@ -57,6 +57,8 @@ Genome Genome::random(Rng& rng, int hidden_count) {
     g.vision = std::clamp(14.0f + rng.normal() * 1.0f, 6.0f, 24.0f);
     g.hue = rng.uniform();
     for (auto& t : g.kin_tag) t = rng.normal() * 10.0f;  // unrelated to everyone
+    g.coat = std::clamp(0.3f + rng.normal() * 0.05f, 0.0f, 1.5f);
+    g.diet = std::clamp(0.2f + rng.normal() * 0.05f, 0.0f, 1.0f);
     zero_spare_inputs(g.w_in);
     zero_spare_inputs(g.w_direct);
     return g;
@@ -81,6 +83,8 @@ Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
     if (rng.chance(0.5f)) c.speed = b.speed;
     if (rng.chance(0.5f)) c.vision = b.vision;
     if (rng.chance(0.5f)) c.hue = b.hue;
+    if (rng.chance(0.5f)) c.coat = b.coat;
+    if (rng.chance(0.5f)) c.diet = b.diet;
     for (size_t i = 0; i < c.kin_tag.size(); ++i) c.kin_tag[i] = 0.5f * (a.kin_tag[i] + b.kin_tag[i]);
     return c;
 }
@@ -113,6 +117,8 @@ Genome Genome::mutated(Rng& rng, const Config& cfg) const {
     c.hue = hue + rng.normal() * 0.02f;
     c.hue -= std::floor(c.hue);
     for (auto& t : c.kin_tag) t += rng.normal() * 0.1f;
+    c.coat = std::clamp(coat + rng.normal() * cfg.mut_body_sigma * 0.5f, 0.0f, 1.5f);
+    c.diet = std::clamp(diet + rng.normal() * cfg.mut_body_sigma * 0.5f, 0.0f, 1.0f);
     return c;
 }
 
@@ -146,6 +152,8 @@ float Genome::distance(const Genome& o) const {
     add(size, o.size);
     add(speed, o.speed);
     add(vision * 0.1f, o.vision * 0.1f);
+    add(coat, o.coat);
+    add(diet, o.diet);
     return n ? static_cast<float>(sum / static_cast<double>(n)) : 0.0f;
 }
 

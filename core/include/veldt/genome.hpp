@@ -15,8 +15,8 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // Brains are laid out for kInputs senses, of which kUsedInputs exist today.
 // The spare columns stay zero and are skipped, so a future sense can be
 // added without changing the save format.
-constexpr int kInputs = 40;
-constexpr int kUsedInputs = 39;
+constexpr int kInputs = 64;
+constexpr int kUsedInputs = 55;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -46,6 +46,18 @@ constexpr int kMateNear = 31;                 // closeness of the nearest creatu
 constexpr int kMateCondition = 32;            // how well fed that creature is
 constexpr int kSeason = 33;                   // +1 midsummer, -1 midwinter
 constexpr int kGrazerSector0 = 34;            // 34..38: closeness of nearest grazer per sector
+constexpr int kThirst = 39;                   // 0 just drunk, 1 parched
+constexpr int kWaterLeft = 40;                // water nearby, by side
+constexpr int kWaterRight = 41;
+constexpr int kInWater = 42;
+constexpr int kLight = 43;                    // 0 night, 1 full day
+constexpr int kBodyTemp = 44;                 // -1 freezing, 0 comfortable, +1 overheating
+constexpr int kFat = 45;                      // share of the fat store filled
+constexpr int kStamina = 46;
+constexpr int kMeatScentLeft = 47;
+constexpr int kMeatScentRight = 48;
+constexpr int kObjectSector0 = 49;            // 49..53: closeness of nearest loose object per sector
+constexpr int kHolding = 54;                  // 0 nothing, 0.33 stone, 0.67 branch, 1 fruit
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.
@@ -53,7 +65,7 @@ namespace out {
 constexpr int kThrust = 0;
 constexpr int kTurn = 1;
 constexpr int kBite = 2;
-constexpr int kGrab = 3;       // reserved: no loose objects yet (Phase 1)
+constexpr int kGrab = 3;       // above 0.5 picks up / keeps holding; letting go throws
 constexpr int kSignal = 4;     // call: above 0.5 the creature calls, louder the higher
 constexpr int kRest = 5;
 constexpr int kReproduce = 6;
@@ -75,6 +87,8 @@ struct Genome {
     // Family scent: a neutral marker that drifts fast enough to tell close
     // relatives from distant ones. Others sense it as kinship.
     std::array<float, 3> kin_tag{};
+    float coat = 0.3f;     // insulation: warm in winter, hot in summer
+    float diet = 0.2f;     // 0 plants only .. 1 meat only
 
     static Genome random(Rng& rng, int hidden = 8);
     // A child of two parents: each hidden neuron (with all its links), each

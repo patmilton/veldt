@@ -127,6 +127,22 @@ In the day-400 world, the population now swings between about 60 in winter and 1
 - Over 8 new worlds, grazers cost the creatures about 5% of their numbers.
 - The live page draws grazers and charts how many are alive, caught by wolves and hunted by creatures.
 
+## Water, night, bodies, objects and species (Phase 1, step 6)
+
+- **Water.** 7 ponds. Creatures get thirsty, drink by biting with their mouth in a pond, and get a little moisture from plant food and more from fruit. Running dry stops healing and slowly hurts. Everyone wades at half speed, wolves too. Creatures smell water by side.
+- **Day and night.** One night per simulated day. In the dark creatures and grazers see 45% as far, wolves 85%.
+- **Body temperature.** Weather (season, time of day, a hard winter, being in water) sets the outside temperature. A body is warmed by its coat gene, fat, effort, and up to three creatures touching it. Cold raises the cost of living; heat makes thirst faster. This replaces the old flat winter cost.
+- **Fat and stamina.** Energy above 90% turns into fat (a store 60% the size of the energy tank), burned when energy falls below 30%. Fat is heavy and warm. Sprinting above 0.6 thrust gives up to 15% more speed and wears out stamina.
+- **Diet gene.** From plants only (0) to meat only (1), starting at 0.2. Meat comes from dead wolves and grazers.
+- **Loose objects.** 60 stones, 40 branches, and fruit that falls near water. Creatures push them by walking into them. The grab output picks one up and carries it; letting go throws it, harder the faster the thrust. A thrown stone hurts the wolf or grazer it hits; a held stone doubles bite damage on wolves; a held branch adds reach.
+- **Watch or eat.** While biting, a creature senses wolves beside and behind it at 30%.
+- **Species.** Every 30 seconds creatures are grouped by how different their genes are.
+- **16 new senses:** thirst, water left/right, in water, light, body temperature, fat, stamina, meat scent left/right, 5 object sectors, and what it is holding.
+- These features arrive in an old world on the day it is loaded and fade in over 8 days. A new world fades them in over its curriculum.
+- Old saves (v1 to v7) load; the save format is now v8.
+
+Early results: in your day-400 world the population averaged about 60 over 30 days once everything arrived (it was about 95 before), with 5 days at the reseed floor. New worlds average 40 to 65. Drinking has not clearly evolved yet in 80 days.
+
 ## What's in the core
 
 | Part | Where |

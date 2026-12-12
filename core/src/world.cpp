@@ -50,12 +50,15 @@ World::World(const Config& cfg)
         patches_.push_back(p);
     }
     update_patches(0.0f);
+    place_ponds();
+    scatter_objects();
     for (int i = 0; i < cfg_.initial_food; ++i) add_food(random_food_position());
     for (int i = 0; i < cfg_.initial_creatures; ++i) {
         const Genome g = Genome::random(rng_);
         add_creature(g, {rng_.range(2.0f, s - 2.0f), rng_.range(2.0f, s - 2.0f)},
                      rng_.range(-kPi, kPi), 0.6f);
     }
+    census();
 }
 
 uint64_t World::add_creature(const Genome& g, Vec2 pos, float heading, float energy_fraction,
@@ -90,9 +93,10 @@ uint64_t World::add_wolf(const WolfGenome& g, Vec2 pos, float heading, uint32_t 
     return w.id;
 }
 
-void World::add_food(Vec2 pos) {
+void World::add_food(Vec2 pos, uint8_t kind) {
     Food f;
     f.pos = clamp_to_world(pos, kFoodRadius, nullptr);
+    f.kind = kind;
     food_.push_back(f);
 }
 
@@ -151,6 +155,9 @@ void World::step() {
         if (!c.alive) {
             consider_hall_of_fame(c);
             ++win_deaths_;
+            if (c.hydration <= 0.0f && !c.killed_by_wolf) ++win_thirst_deaths_;
+            if (c.held != 0)
+                if (Object* o = find_object(c.held)) o->held_by = 0;
         }
     }
     std::erase_if(creatures_, [](const Creature& c) { return !c.alive; });
@@ -189,8 +196,10 @@ void World::step() {
     reseed_if_needed();
     reseed_wolves(dt);
     reseed_grazers(dt);
+    update_objects(dt);
 
     ++tick_;
+    if (cfg_.census_every_ticks > 0 && tick_ % static_cast<uint64_t>(cfg_.census_every_ticks) == 0) census();
     if (cfg_.stats_interval_ticks > 0 && tick_ % static_cast<uint64_t>(cfg_.stats_interval_ticks) == 0) {
         record_stats();
     }
@@ -272,7 +281,7 @@ void World::spawn_food(float dt) {
     while (food_accumulator_ >= 1.0f) {
         food_accumulator_ -= 1.0f;
         const Vec2 p = random_food_position();
-        if (static_cast<int>(food_.size()) < cfg_.max_food) add_food(p);
+        if (static_cast<int>(food_.size()) < cfg_.max_food && !in_water(p)) add_food(p);
     }
 }
 
@@ -286,7 +295,8 @@ void World::think(Creature& c) {
     const Vec2 fwd = Vec2::from_angle(c.heading);
     const Vec2 left{-fwd.y, fwd.x};
     const float half_fov = cfg_.fov * 0.5f;
-    const float vision = g.vision;
+    const float dark = 1.0f - light();
+    const float vision = g.vision * (1.0f - (1.0f - cfg_.night_vision) * dark * feature_fade());
     const float vision2 = vision * vision;
     const float scent2 = cfg_.scent_range * cfg_.scent_range;
 
@@ -302,13 +312,15 @@ void World::think(Creature& c) {
     // Food: sight sectors plus two nostrils for a smell gradient.
     const Vec2 nose_l = c.pos + fwd * (c.radius * 0.5f) + left * (c.radius * 0.7f);
     const Vec2 nose_r = c.pos + fwd * (c.radius * 0.5f) - left * (c.radius * 0.7f);
-    float scent_l = 0.0f, scent_r = 0.0f;
+    float scent_l = 0.0f, scent_r = 0.0f, meat_l = 0.0f, meat_r = 0.0f;
     food_hash_.query(c.pos, std::max(vision, cfg_.scent_range), [&](uint32_t idx) {
         const Food& f = food_[idx];
         const Vec2 d = f.pos - c.pos;
         if (d.len2() < scent2) {
-            scent_l += 1.0f / (1.0f + 0.25f * (f.pos - nose_l).len2());
-            scent_r += 1.0f / (1.0f + 0.25f * (f.pos - nose_r).len2());
+            const float l = 1.0f / (1.0f + 0.25f * (f.pos - nose_l).len2());
+            const float r = 1.0f / (1.0f + 0.25f * (f.pos - nose_r).len2());
+            if (f.kind == 1) { meat_l += l; meat_r += r; }
+            else { scent_l += l; scent_r += r; }
         }
         float dist = 0.0f;
         const int s = sector_of(d, &dist);
@@ -347,16 +359,61 @@ void World::think(Creature& c) {
     // beside or behind, it lands in the outermost sector on its side (0 is
     // right, 4 is left), so "turn away from that side" works from any angle.
     // Range is the creature's vision. There are few wolves, so a plain loop.
+    // Watch or eat: with its head down biting, a creature senses wolves
+    // beside and behind it much less well.
+    const float behind = c.act[out::kBite] > 0.5f ? cfg_.head_down_hearing : 1.0f;
     for (const auto& w : wolves_) {
         const Vec2 d = w.pos - c.pos;
         const float d2 = d.len2();
         if (d2 >= vision2) continue;
         const float ang = std::atan2(d.dot(left), d.dot(fwd));
         int s;
+        float k = 1.0f;
         if (std::fabs(ang) < half_fov) s = std::min(kSectors - 1, static_cast<int>((ang + half_fov) / cfg_.fov * kSectors));
-        else s = ang > 0.0f ? kSectors - 1 : 0;
+        else { s = ang > 0.0f ? kSectors - 1 : 0; k = behind; }
         float& slot = x[static_cast<size_t>(in::kWolfSector0 + s)];
-        slot = std::max(slot, 1.0f - std::sqrt(d2) / vision);
+        slot = std::max(slot, k * (1.0f - std::sqrt(d2) / vision));
+    }
+    // Loose objects in sight.
+    for (const auto& o : objects_) {
+        if (o.held_by != 0) continue;
+        float dist = 0.0f;
+        const int s = sector_of(o.pos - c.pos, &dist);
+        if (s >= 0) {
+            float& slot = x[static_cast<size_t>(in::kObjectSector0 + s)];
+            slot = std::max(slot, 1.0f - dist / vision);
+        }
+    }
+    // Water: smelled within 40 units, by side, stronger nearer the shore.
+    if (!ponds_.empty()) {
+        float wl = 0.0f, wr = 0.0f;
+        for (const auto& pd : ponds_) {
+            const Vec2 d = pd.center - c.pos;
+            const float dist = std::sqrt(d.len2());
+            const float shore = std::max(0.0f, dist - pd.radius);
+            if (shore >= 40.0f) continue;
+            const float strength = 1.0f - shore / 40.0f;
+            const float side = dist > 1e-4f ? d.dot(left) / dist : 0.0f;
+            const float ahead = dist > 1e-4f ? d.dot(fwd) / dist : 1.0f;
+            const float lean = ahead > 0.0f ? side : (side >= 0.0f ? 1.0f : -1.0f);
+            wl += strength * 0.5f * (1.0f + lean);
+            wr += strength * 0.5f * (1.0f - lean);
+        }
+        x[in::kWaterLeft] = std::min(1.0f, wl);
+        x[in::kWaterRight] = std::min(1.0f, wr);
+    }
+    x[in::kThirst] = 1.0f - c.hydration;
+    x[in::kInWater] = c.in_water ? 1.0f : 0.0f;
+    x[in::kLight] = light();
+    x[in::kBodyTemp] = std::clamp(c.body_temp, -1.0f, 1.0f);
+    x[in::kFat] = c.fat / std::max(1.0f, cfg_.fat_share * c.capacity);
+    x[in::kStamina] = c.stamina;
+    x[in::kMeatScentLeft] = std::tanh(meat_l * 0.25f);
+    x[in::kMeatScentRight] = std::tanh(meat_r * 0.25f);
+    if (c.held != 0) {
+        uint8_t kind = 0;
+        for (const auto& o : objects_) if (o.id == c.held) { kind = o.kind; break; }
+        x[in::kHolding] = kind == obj::kStone ? 0.33f : kind == obj::kBranch ? 0.67f : 1.0f;
     }
     // Grazers: sight sectors.
     grazer_hash_.query(c.pos, vision, [&](uint32_t idx) {
@@ -424,13 +481,30 @@ void World::act(Creature& c, float dt) {
     c.act[out::kThrust] = thrust;  // store what was actually applied (for metabolism)
 
     c.heading = wrap_angle(c.heading + turn * cfg_.turn_rate * dt);
-    const float target = thrust * cfg_.max_speed * g.speed;
+    // Sprinting above 0.6 thrust needs stamina; without it, 0.6 is the limit.
+    if (c.stamina <= 0.0f) thrust = std::min(thrust, 0.6f);
+    float top = cfg_.max_speed * g.speed * (1.0f + cfg_.sprint_bonus * std::max(0.0f, thrust - 0.6f) / 0.4f);
+    const float fat_cap = cfg_.fat_share * c.capacity;
+    if (fat_cap > 0.0f) top *= 1.0f - 0.25f * c.fat / fat_cap;  // fat is heavy
+    if (c.held != 0) top *= 0.9f;
+    c.in_water = !ponds_.empty() && in_water(c.pos);
+    if (c.in_water) top *= cfg_.wade_factor;
+    const float target = thrust * top;
     c.speed += (target - c.speed) * std::min(1.0f, 6.0f * dt);
     const Vec2 fwd = Vec2::from_angle(c.heading);
     bool hit = false;
     c.pos = clamp_to_world(c.pos + fwd * (c.speed * dt), c.radius, &hit);
     c.bumped = hit;
     if (hit) c.speed *= 0.5f;
+
+    // Drinking: biting with the mouth in water.
+    c.drank = false;
+    const Vec2 snout = c.pos + fwd * (c.radius + 0.3f);
+    if (c.act[out::kBite] > 0.5f && !ponds_.empty() && in_water(snout)) {
+        c.hydration = std::min(1.0f, c.hydration + cfg_.drink_rate * dt);
+        c.drank = true;
+    }
+    act_hands(c, fwd);
 
     // Bite: eat the closest pellet in front of the mouth.
     c.ate = false;
@@ -446,11 +520,28 @@ void World::act(Creature& c, float dt) {
             if (d2 < best) { best = d2; best_idx = static_cast<int>(idx); }
         });
         if (best_idx >= 0) {
-            food_[static_cast<size_t>(best_idx)].alive = false;
-            c.energy = std::min(c.capacity, c.energy + cfg_.food_energy);
+            Food& fd = food_[static_cast<size_t>(best_idx)];
+            fd.alive = false;
+            c.energy = std::min(c.capacity, c.energy + food_energy_for(c, fd.kind));
             c.ate = true;
             ++c.food_eaten;
             ++win_eaten_;
+            if (fd.kind == 1) ++win_meat_eaten_;
+            else c.hydration = std::min(1.0f, c.hydration + cfg_.plant_moisture);
+        } else if (c.held == 0) {
+            // Fruit on the ground (or a loose fruit at the mouth) is eaten whole.
+            for (auto& o : objects_) {
+                if (o.kind != obj::kFruit || o.held_by != 0 || !o.alive) continue;
+                const float r = reach + 0.4f;
+                if ((o.pos - mouth).len2() > r * r) continue;
+                o.alive = false;
+                c.energy = std::min(c.capacity, c.energy + cfg_.fruit_energy * (1.1f - 0.5f * c.genome.diet));
+                c.hydration = std::min(1.0f, c.hydration + 15.0f * cfg_.plant_moisture);
+                c.ate = true;
+                c.food_eaten += 2;
+                win_eaten_ += 2;
+                break;
+            }
         }
     }
 
@@ -458,11 +549,18 @@ void World::act(Creature& c, float dt) {
     // creatures add up, which is what makes mobbing a wolf possible.
     if (c.act[out::kBite] > 0.5f && !wolves_.empty()) {
         const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
+        float mult = 1.0f, extra = 0.0f;
+        if (c.held != 0)
+            for (const auto& o : objects_)
+                if (o.id == c.held) {
+                    if (o.kind == obj::kStone) mult = cfg_.held_stone_bite;
+                    if (o.kind == obj::kBranch) extra = cfg_.branch_reach;
+                }
         for (auto& w : wolves_) {
             if (!w.alive) continue;
-            const float reach = cfg_.wolf_radius + 0.5f * c.radius;
+            const float reach = cfg_.wolf_radius + 0.5f * c.radius + extra;
             if ((w.pos - mouth).len2() > reach * reach) continue;
-            w.health -= cfg_.creature_bite_dps * c.genome.size * dt;
+            w.health -= cfg_.creature_bite_dps * c.genome.size * mult * dt;
             w.pain = 1.0f;
             if (w.health <= 0.0f) {
                 w.alive = false;
@@ -506,7 +604,8 @@ void World::think_wolf(Wolf& w) {
     std::array<float, kWolfInputs> x{};
     const Vec2 fwd = Vec2::from_angle(w.heading);
     const Vec2 left{-fwd.y, fwd.x};
-    const float half = cfg_.wolf_fov * 0.5f, vision = cfg_.wolf_vision;
+    const float half = cfg_.wolf_fov * 0.5f;
+    const float vision = cfg_.wolf_vision * (1.0f - (1.0f - cfg_.wolf_night_vision) * (1.0f - light()) * feature_fade());
     // Prey is creatures and grazers alike. Only creatures count toward the
     // crowd (a mob that can bite back).
     int crowd = 0;
@@ -573,7 +672,7 @@ void World::think_wolf(Wolf& w) {
 void World::act_wolf(Wolf& w, float dt) {
     if (!w.alive) return;  // killed by creatures earlier this tick
     w.heading = wrap_angle(w.heading + w.act[wout::kTurn] * cfg_.wolf_turn_rate * dt);
-    const float target = w.act[wout::kThrust] * cfg_.wolf_max_speed;
+    const float target = w.act[wout::kThrust] * cfg_.wolf_max_speed * (in_water(w.pos) ? cfg_.wade_factor : 1.0f);
     w.speed += (target - w.speed) * std::min(1.0f, 4.0f * dt);
     const Vec2 fwd = Vec2::from_angle(w.heading);
     bool hit = false;
@@ -737,6 +836,7 @@ void World::drop_carcass(Vec2 at) {
         Food f;
         f.pos = clamp_to_world(at + Vec2::from_angle(a) * r, 0.2f, nullptr);
         f.age_s = std::max(0.0f, food_life - rot_after);
+        f.kind = 1;
         food_.push_back(f);
     }
 }
@@ -814,6 +914,9 @@ void World::try_reproduce(Creature& c) {
     child.pos = clamp_to_world(c.pos + back + Vec2{rng_.range(-0.3f, 0.3f), rng_.range(-0.3f, 0.3f)},
                                child.radius, nullptr);
     child.heading = rng_.range(-kPi, kPi);
+    child.species = c.species;
+    child.hydration = std::max(0.5f, c.hydration);
+    child.body_temp = c.body_temp;
     child.genome = std::move(child_genome);
     births_.push_back(std::move(child));
     ++win_births_;
@@ -880,7 +983,7 @@ void World::metabolize(Creature& c, float dt) {
     const Genome& g = c.genome;
     const bool resting = c.act[out::kRest] > 0.5f;
     float cost = cfg_.base_metabolism * std::pow(g.size, 1.5f) * (resting ? cfg_.rest_factor : 1.0f);
-    if (cfg_.seasons) {
+    if (cfg_.seasons && !cfg_.temperature) {
         // Winter cold raises the cost of just being alive; a hard winter
         // bites twice as hard.
         const float cold = std::max(0.0f, -warmth()) * cfg_.winter_cold * curriculum() * (year_event_ == 2 ? 2.0f : 1.0f);
@@ -891,13 +994,14 @@ void World::metabolize(Creature& c, float dt) {
     cost += cfg_.move_cost * std::fabs(c.act[out::kThrust]) * g.speed * g.speed * g.size;
     if (c.act[out::kBite] > 0.5f) cost += cfg_.bite_cost;
     if (c.act[out::kSignal] > 0.5f) cost += cfg_.call_cost * c.act[out::kSignal];
-    if (c.health < c.max_health) {
+    if (c.health < c.max_health && c.hydration > 0.0f) {  // no healing while parched
         const float regen = std::min(c.max_health - c.health, cfg_.health_regen * (resting ? 2.0f : 1.0f) * dt);
         c.health += regen;
         c.energy -= regen * cfg_.regen_energy_cost;
     }
     c.pain = std::max(0.0f, c.pain - 2.0f * dt);
     c.energy -= cost * dt;
+    body_upkeep(c, dt);
     c.age_s += dt;
     c.repro_cooldown_s = std::max(0.0f, c.repro_cooldown_s - dt);
     if (c.energy <= 0.0f || c.health <= 0.0f || c.age_s > cfg_.lifespan_days * cfg_.seconds_per_day) c.alive = false;
@@ -953,6 +1057,30 @@ void World::record_stats() {
     s.grazers_hunted = win_grazers_hunted_;
     win_grazers_caught_ = win_grazers_hunted_ = 0;
     s.food_rate = food_rate();
+    s.light = light();
+    s.thirst_deaths = win_thirst_deaths_;
+    s.throws = win_throws_;
+    s.stone_hits = win_stone_hits_;
+    s.meat_eaten = win_meat_eaten_;
+    win_thirst_deaths_ = win_throws_ = win_stone_hits_ = win_meat_eaten_ = 0;
+    for (const auto& sp : species_) s.species += sp.members >= 2;
+    if (!creatures_.empty()) {
+        double hy = 0, bt = 0, ft = 0, co = 0, di = 0;
+        for (const auto& c : creatures_) {
+            hy += c.hydration;
+            bt += c.body_temp;
+            ft += c.fat / std::max(1.0f, cfg_.fat_share * c.capacity);
+            co += c.genome.coat;
+            di += c.genome.diet;
+            s.holding += c.held != 0;
+        }
+        const double n = static_cast<double>(creatures_.size());
+        s.mean_hydration = static_cast<float>(hy / n);
+        s.mean_body_temp = static_cast<float>(bt / n);
+        s.mean_fat = static_cast<float>(ft / n);
+        s.mean_coat = static_cast<float>(co / n);
+        s.mean_diet = static_cast<float>(di / n);
+    }
     s.warmth = warmth();
     s.year_event = year_event_;
     s.two_parent_share = win_births_ ? static_cast<float>(win_two_parent_births_) / static_cast<float>(win_births_) : 0.0f;
@@ -1054,6 +1182,17 @@ uint64_t World::hash() const {
     for (const auto& fd : food_) {
         f.add(fd.pos.x);
         f.add(fd.pos.y);
+    }
+    for (const auto& c : creatures_) {
+        f.add(c.hydration);
+        f.add(c.body_temp);
+        f.add(c.fat);
+        f.add(c.held);
+    }
+    for (const auto& o : objects_) {
+        f.add(o.id);
+        f.add(o.pos.x);
+        f.add(o.pos.y);
     }
     return f.h;
 }

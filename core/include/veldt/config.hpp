@@ -27,7 +27,7 @@ struct Config {
     // Curriculum: plenty of food at first so random brains survive long
     // enough for selection to start, then scarcer.
     float food_rate_start = 40.0f;    // pellets per second at day 0
-    float food_rate_end = 16.0f;      // pellets per second after the curriculum
+    float food_rate_end = 19.0f;      // pellets per second after the curriculum
     float curriculum_days = 8.0f;
     float food_energy = 12.0f;
     float food_lifetime_days = 1.5f;
@@ -46,6 +46,60 @@ struct Config {
     float winter_cold = 0.15f;        // extra metabolism share in midwinter
     float hard_year_chance = 0.3f;    // each year: chance of a drought or a hard winter
     float hard_year_factor = 0.5f;    // food multiplier on top during a drought summer or hard winter
+
+    // --- Water, day and night, body temperature ------------------------------
+    // Features added after a world began fade in over feature_fade_days from
+    // the day they arrived, so an old world's creatures can adapt.
+    float feature_fade_days = 8.0f;
+    bool  water = true;
+    int   pond_count = 7;
+    float pond_radius_min = 5.0f;
+    float pond_radius_max = 9.0f;
+    float thirst_days = 1.0f;         // full to empty hydration, before food moisture
+    float plant_moisture = 0.02f;     // hydration from one plant pellet (fruit: 15x)
+    float drink_rate = 0.6f;          // hydration per second while drinking
+    float dehydration_dps = 1.5f;     // health lost per second when dry
+    float wade_factor = 0.5f;         // speed multiplier in water (wolves too)
+    bool  day_night = true;
+    float night_vision = 0.45f;       // creatures' and grazers' sight at darkest, as a share
+    float wolf_night_vision = 0.85f;  // wolves see better in the dark
+    bool  temperature = true;
+    float body_heat_rate = 0.06f;     // how fast body temperature follows its target, per second
+    float huddle_warmth = 0.15f;      // per touching neighbour, up to 3
+    float cold_cost = 0.6f;           // extra metabolism share per unit of chill below -0.3
+    float heat_thirst = 2.0f;         // extra thirst share per unit of heat above 0.5
+
+    // --- Fat and stamina ------------------------------------------------------
+    float fat_share = 0.6f;           // fat store size as a share of energy capacity
+    float fat_store_above = 0.9f;     // energy share above which surplus turns to fat
+    float fat_rate = 2.0f;            // energy per second moved into or out of fat
+    float fat_burn_below = 0.3f;      // energy share below which fat is burned
+    float sprint_bonus = 0.15f;       // extra top speed while stamina lasts
+    float stamina_drain = 0.25f;      // per second at full sprint
+    float stamina_regen = 0.12f;      // per second when not sprinting (double when resting)
+
+    // --- Diet -------------------------------------------------------------------
+    // The diet gene runs from 0 (plants only) to 1 (meat only). Plant energy
+    // x (1.1 - 0.5 diet), meat energy x (0.3 + 0.7 diet).
+    float meat_energy = 24.0f;        // a meat pellet, before the diet factor
+
+    // --- Loose objects --------------------------------------------------------
+    bool  objects = true;
+    int   stone_count = 60;
+    int   branch_count = 40;
+    float fruit_rate = 0.15f;         // fruit falling per second, near water
+    int   max_fruit = 40;
+    float fruit_energy = 30.0f;       // plant energy in one fruit
+    float carry_cost = 0.15f;         // energy per second while holding something
+    float throw_speed = 6.0f;         // added to the thrower's own speed
+    float stone_hit_damage = 12.0f;   // at throw speed
+    float held_stone_bite = 2.0f;     // bite damage multiplier holding a stone
+    float branch_reach = 1.2f;        // extra bite reach holding a branch
+    float head_down_hearing = 0.3f;   // share of wolf sense behind you while eating
+
+    // --- Species ----------------------------------------------------------------
+    float species_distance = 0.35f;   // genome distance that splits a species
+    int   census_every_ticks = 900;   // every 30 simulated seconds
 
     // --- Population -------------------------------------------------------
     int  initial_creatures = 150;
