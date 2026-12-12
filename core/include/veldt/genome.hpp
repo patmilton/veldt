@@ -16,7 +16,7 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // The spare columns stay zero and are skipped, so a future sense can be
 // added without changing the save format.
 constexpr int kInputs = 64;
-constexpr int kUsedInputs = 55;
+constexpr int kUsedInputs = 57;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -58,6 +58,8 @@ constexpr int kMeatScentLeft = 47;
 constexpr int kMeatScentRight = 48;
 constexpr int kObjectSector0 = 49;            // 49..53: closeness of nearest loose object per sector
 constexpr int kHolding = 54;                  // 0 nothing, 0.33 stone, 0.67 branch, 1 fruit
+constexpr int kAltitude = 55;                 // 0 valley floor, 1 hilltop
+constexpr int kSlopeAhead = 56;               // + uphill ahead, - downhill
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.

@@ -1070,7 +1070,9 @@ Food convert(const v7::Food& o) {
 
 World::World(const Config& cfg, NoInit)
     : cfg_(cfg), rng_(cfg.seed), food_hash_(cfg.world_size, 10.0f), creature_hash_(cfg.world_size, 10.0f),
-      grazer_hash_(cfg.world_size, 10.0f) {}
+      grazer_hash_(cfg.world_size, 10.0f) {
+    build_terrain();
+}
 
 bool World::save(const std::string& path, std::string* error) const {
     std::ofstream f(path, std::ios::binary | std::ios::trunc);

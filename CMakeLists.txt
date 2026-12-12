@@ -22,6 +22,7 @@ add_library(veldt_core
   core/src/wolf.cpp
   core/src/grazer.cpp
   core/src/body.cpp
+  core/src/terrain.cpp
 )
 target_include_directories(veldt_core PUBLIC core/include)
 target_compile_options(veldt_core PRIVATE ${VELDT_WARNINGS})

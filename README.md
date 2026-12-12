@@ -140,6 +140,7 @@ In the day-400 world, the population now swings between about 60 in winter and 1
 - **16 new senses:** thirst, water left/right, in water, light, body temperature, fat, stamina, meat scent left/right, 5 object sectors, and what it is holding.
 - These features arrive in an old world on the day it is loaded and fade in over 8 days. A new world fades them in over its curriculum.
 - Old saves (v1 to v7) load; the save format is now v8.
+- **Hills.** Made from the world seed, so a world always has the same ones. Climbing is slower and running downhill faster, hilltops are colder and grow less food, and new worlds put their ponds in valleys. Creatures sense their height and the slope ahead.
 
 Early results: in your day-400 world the population averaged about 60 over 30 days once everything arrived (it was about 95 before), with 5 days at the reseed floor. New worlds average 40 to 65. Drinking has not clearly evolved yet in 80 days.
 

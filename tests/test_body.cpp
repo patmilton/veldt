@@ -29,6 +29,7 @@ Config body_arena() {
     cfg.fruit_rate = 0.0f;
     cfg.curriculum_days = 0.0f;
     cfg.feature_fade_days = 0.0f;
+    cfg.terrain = false;
     return cfg;
 }
 
@@ -222,4 +223,28 @@ TEST(world_with_every_feature_resumes_exactly) {
         CHECK(c->objects().size() == a.objects().size());
     }
     std::remove(path.c_str());
+}
+
+TEST(hills_are_slow_to_climb_and_cold_on_top) {
+    Config cfg;
+    cfg.seed = 9;
+    World w(cfg);
+    // Find the highest and lowest sample points.
+    Vec2 top, low;
+    float hi = -1.0f, lo = 2.0f;
+    for (float y = 5; y < cfg.world_size; y += 5)
+        for (float x = 5; x < cfg.world_size; x += 5) {
+            const float h = w.altitude({x, y});
+            if (h > hi) { hi = h; top = {x, y}; }
+            if (h < lo) { lo = h; low = {x, y}; }
+        }
+    CHECK(hi > 0.9f && lo < 0.1f);
+    CHECK(w.ambient_temp(top) < w.ambient_temp(low) - 0.25f);
+    // Walking toward the top from partway down is slower than walking away.
+    const Vec2 mid = low + (top - low) * 0.5f;
+    const Vec2 up = (top - mid) * (1.0f / (top - mid).len());
+    CHECK(w.slope_factor(mid, up) < w.slope_factor(mid, up * -1.0f));
+    // Same seed, same hills.
+    World w2(cfg);
+    CHECK(w2.altitude(mid) == w.altitude(mid));
 }

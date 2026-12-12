@@ -194,6 +194,14 @@ inline std::string world_meta(const World& w) {
       << ",\"grazer_radius\":" << c.grazer_radius
       << ",\"wolves_from_day\":" << c.wolves_from_day << ",\"wolves_enabled\":" << (c.wolves_enabled ? "true" : "false")
       << ",\"creature_fields\":" << creature_fields() << ",\"wolf_fields\":" << wolf_fields();
+    if (c.terrain) {
+        // Ground height on an 81 x 81 grid, 0..100, for drawing hills.
+        constexpr int n = 81;
+        const auto g = w.altitude_grid(n);
+        s << ",\"terrain_n\":" << n << ",\"terrain\":[";
+        for (size_t i = 0; i < g.size(); ++i) s << (i ? "," : "") << q(g[i], 100);
+        s << ']';
+    }
     return s.str();
 }
 

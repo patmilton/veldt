@@ -27,7 +27,7 @@ struct Config {
     // Curriculum: plenty of food at first so random brains survive long
     // enough for selection to start, then scarcer.
     float food_rate_start = 40.0f;    // pellets per second at day 0
-    float food_rate_end = 19.0f;      // pellets per second after the curriculum
+    float food_rate_end = 22.0f;      // pellets per second after the curriculum
     float curriculum_days = 8.0f;
     float food_energy = 12.0f;
     float food_lifetime_days = 1.5f;
@@ -56,7 +56,7 @@ struct Config {
     float pond_radius_min = 5.0f;
     float pond_radius_max = 9.0f;
     float thirst_days = 1.0f;         // full to empty hydration, before food moisture
-    float plant_moisture = 0.02f;     // hydration from one plant pellet (fruit: 15x)
+    float plant_moisture = 0.03f;     // hydration from one plant pellet (fruit: 15x)
     float drink_rate = 0.6f;          // hydration per second while drinking
     float dehydration_dps = 1.5f;     // health lost per second when dry
     float wade_factor = 0.5f;         // speed multiplier in water (wolves too)
@@ -66,8 +66,19 @@ struct Config {
     bool  temperature = true;
     float body_heat_rate = 0.06f;     // how fast body temperature follows its target, per second
     float huddle_warmth = 0.15f;      // per touching neighbour, up to 3
-    float cold_cost = 0.6f;           // extra metabolism share per unit of chill below -0.3
+    float cold_cost = 0.35f;          // extra metabolism share per unit of chill below -0.3
     float heat_thirst = 2.0f;         // extra thirst share per unit of heat above 0.5
+
+    // --- Terrain ----------------------------------------------------------------
+    // Rolling hills made from the world seed (so an old world gets the same
+    // hills every time it loads). Climbing is slow, high ground is colder
+    // and grows less food, ponds lie in the valleys.
+    bool  terrain = true;
+    float terrain_cell = 45.0f;       // typical hill spacing
+    float hill_height = 6.0f;         // height of the tallest hills, in world units
+    float climb_factor = 0.6f;        // speed lost per unit of slope (gained going down)
+    float altitude_cold = 0.35f;      // outside temperature drop at the top
+    float altitude_barren = 0.5f;     // share of food that fails to grow at the top
 
     // --- Fat and stamina ------------------------------------------------------
     float fat_share = 0.6f;           // fat store size as a share of energy capacity

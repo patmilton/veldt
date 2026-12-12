@@ -87,6 +87,34 @@ const VV = (() => {
     return { ...b, creatures, wolves, grazers };
   }
 
+  // Hills: lit from the top left, higher ground paler, with contour lines.
+  // Built once per world into an offscreen canvas.
+  function reliefImage(meta) {
+    if (meta._relief) return meta._relief;
+    const n = meta.terrain_n, R = 400, cv = document.createElement('canvas');
+    cv.width = cv.height = R;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(R, R);
+    const H = (x, y) => {  // bilinear, x and y in 0..1
+      const gx = Math.min(n - 1.001, x * (n - 1)), gy = Math.min(n - 1.001, y * (n - 1));
+      const i = Math.floor(gx), j = Math.floor(gy), fx = gx - i, fy = gy - j, t = meta.terrain;
+      const a = t[j * n + i], b = t[j * n + i + 1], c = t[(j + 1) * n + i], d = t[(j + 1) * n + i + 1];
+      return ((a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy) / 100;
+    };
+    for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+      const h = H(x / R, y / R), d = 4;
+      const shade = (H((x + d) / R, y / R) - H((x - d) / R, y / R)) + (H(x / R, (y + d) / R) - H(x / R, (y - d) / R));
+      const lit = Math.max(-1, Math.min(1, -shade * 12));
+      const contour = Math.abs(((h * 8) % 1) - 0.5) > 0.47 ? 1 : 0;
+      const k = (y * R + x) * 4;
+      const v = 255 * (0.5 + 0.5 * lit);
+      img.data[k] = v; img.data[k + 1] = v; img.data[k + 2] = v * 0.95;
+      img.data[k + 3] = Math.round(255 * (0.05 + 0.13 * h + 0.07 * Math.abs(lit) + 0.08 * contour));
+    }
+    ctx.putImageData(img, 0, 0);
+    meta._relief = cv;
+    return cv;
+  }
+
   // Loose objects: grey stone, brown branch, red fruit.
   function drawObject(ctx, x, y, kind, r, angle = 0) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
@@ -168,6 +196,11 @@ const VV = (() => {
     const X = v => ox + v * S, Y = v => oy + v * S;
 
     ctx.fillStyle = css('--ground'); ctx.fillRect(0, 0, cv.width, cv.height);
+    if (meta.terrain) {
+      const relief = reliefImage(meta);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(relief, X(0), Y(0), meta.world_size * S, meta.world_size * S);
+    }
     // Season tint: frosty in winter, parched in a drought summer.
     if (fr.season) {
       const w = fr.season.warmth;
@@ -467,6 +500,7 @@ const VV = (() => {
     k('k-wolf', c => drawWolf(c, 28, 26, 0, 9, { health: 1 }));
     k('k-call', c => { drawBody(c, 26, 26, 0, 8, 200, { energy: 0.8 }); for (const r of [13, 20]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.strokeStyle = 'hsla(200, 70%, 45%, 0.6)'; c.lineWidth = 1.5; c.stroke(); } });
     k('k-hurt', c => { drawBody(c, 22, 30, 0, 11, 150, { energy: 0.8 }); c.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; c.fillRect(11, 8, 22, 4); c.fillStyle = 'hsl(5, 75%, 48%)'; c.fillRect(11, 8, 11, 4); });
+    k('k-hill', c => { for (const [r, a] of [[22, 0.12], [15, 0.2], [8, 0.3]]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.fillStyle = `rgba(255,255,245,${a})`; c.fill(); c.strokeStyle = 'rgba(255,255,245,0.35)'; c.lineWidth = 1; c.stroke(); } });
     k('k-pond', c => { c.beginPath(); c.arc(26, 26, 20, 0, Math.PI * 2); c.fillStyle = 'hsl(200, 50%, 40%)'; c.fill(); });
     k('k-objects', c => { drawObject(c, 14, 16, 0, 5); drawObject(c, 30, 34, 1, 5, 0.4); drawObject(c, 40, 14, 2, 5); });
     k('k-meat', c => { c.fillStyle = 'hsl(355, 60%, 42%)'; for (const [x, y] of [[16, 20], [28, 16], [24, 32], [36, 30]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });

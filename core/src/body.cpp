@@ -38,6 +38,7 @@ float World::ambient_temp(Vec2 at) const {
     float t = 0.5f * warmth() + 0.3f * (light() - 0.5f);
     if (year_event_ == 2 && warmth() < 0.0f) t -= 0.3f;
     if (in_water(at)) t -= 0.2f;
+    t -= cfg_.altitude_cold * altitude(at);
     return std::clamp(t, -1.2f, 1.2f);
 }
 
@@ -52,15 +53,20 @@ void World::place_ponds() {
     if (!cfg_.water) return;
     const float s = cfg_.world_size;
     for (int i = 0; i < cfg_.pond_count; ++i) {
-        for (int attempt = 0; attempt < 50; ++attempt) {
+        // Water collects low: of a dozen clear spots, take the lowest.
+        Pond best{{0, 0}, -1.0f};
+        float best_h = 1e9f;
+        for (int attempt = 0; attempt < 60; ++attempt) {
             const float r = rng_.range(cfg_.pond_radius_min, cfg_.pond_radius_max);
             const Vec2 c{rng_.range(r + 10.0f, s - r - 10.0f), rng_.range(r + 10.0f, s - r - 10.0f)};
             bool clear = true;
             for (const auto& o : ponds_) clear &= (o.center - c).len() > o.radius + r + 15.0f;
             if (!clear) continue;
-            ponds_.push_back({c, r});
-            break;
+            const float h = altitude(c);
+            if (h < best_h) { best_h = h; best = {c, r}; }
+            if (attempt >= 12 && best.radius > 0.0f) break;
         }
+        if (best.radius > 0.0f) ponds_.push_back(best);
     }
 }
 
@@ -279,7 +285,7 @@ void World::body_upkeep(Creature& c, float dt) {
         });
         const float fat_frac = fat_cap > 0.0f ? c.fat / fat_cap : 0.0f;
         const float target = ambient_temp(c.pos) + (g.coat - 0.3f) + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
-                             cfg_.huddle_warmth * static_cast<float>(std::min(touching, 3)) - 0.1f;
+                             cfg_.huddle_warmth * static_cast<float>(std::min(touching, 3));
         c.body_temp += (target - c.body_temp) * std::min(1.0f, cfg_.body_heat_rate * dt);
         c.body_temp = std::clamp(c.body_temp, -1.5f, 1.5f);
         if (c.body_temp < -0.3f) extra_cost += cfg_.cold_cost * (-0.3f - c.body_temp) * fade;

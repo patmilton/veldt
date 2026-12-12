@@ -144,7 +144,8 @@ void World::think_grazer(Grazer& z) {
 void World::act_grazer(Grazer& z, float dt) {
     if (!z.alive) return;
     z.heading = wrap(z.heading + z.act[wout::kTurn] * cfg_.grazer_turn_rate * dt);
-    const float target = z.act[wout::kThrust] * cfg_.grazer_max_speed * (in_water(z.pos) ? cfg_.wade_factor : 1.0f);
+    const float target = z.act[wout::kThrust] * cfg_.grazer_max_speed * (in_water(z.pos) ? cfg_.wade_factor : 1.0f) *
+                         slope_factor(z.pos, Vec2::from_angle(z.heading));
     z.speed += (target - z.speed) * std::min(1.0f, 4.0f * dt);
     Vec2 fwd = Vec2::from_angle(z.heading);
     bool hit = false;

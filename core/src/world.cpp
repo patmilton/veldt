@@ -41,6 +41,7 @@ World::World(const Config& cfg)
       food_hash_(cfg.world_size, 10.0f),
       creature_hash_(cfg.world_size, 10.0f),
       grazer_hash_(cfg.world_size, 10.0f) {
+    build_terrain();
     const float s = cfg_.world_size;
     for (int i = 0; i < cfg_.patch_count; ++i) {
         FoodPatch p;
@@ -281,7 +282,11 @@ void World::spawn_food(float dt) {
     while (food_accumulator_ >= 1.0f) {
         food_accumulator_ -= 1.0f;
         const Vec2 p = random_food_position();
-        if (static_cast<int>(food_.size()) < cfg_.max_food && !in_water(p)) add_food(p);
+        if (static_cast<int>(food_.size()) >= cfg_.max_food || in_water(p)) continue;
+        // Hilltops are poor ground.
+        const float h = altitude(p);
+        if (h > 0.0f && rng_.chance(cfg_.altitude_barren * h * h)) continue;
+        add_food(p);
     }
 }
 
@@ -403,6 +408,8 @@ void World::think(Creature& c) {
         x[in::kWaterRight] = std::min(1.0f, wr);
     }
     x[in::kThirst] = 1.0f - c.hydration;
+    x[in::kAltitude] = altitude(c.pos);
+    x[in::kSlopeAhead] = std::clamp(altitude_gradient(c.pos).dot(fwd) * cfg_.hill_height, -1.0f, 1.0f);
     x[in::kInWater] = c.in_water ? 1.0f : 0.0f;
     x[in::kLight] = light();
     x[in::kBodyTemp] = std::clamp(c.body_temp, -1.0f, 1.0f);
@@ -489,6 +496,7 @@ void World::act(Creature& c, float dt) {
     if (c.held != 0) top *= 0.9f;
     c.in_water = !ponds_.empty() && in_water(c.pos);
     if (c.in_water) top *= cfg_.wade_factor;
+    top *= slope_factor(c.pos, Vec2::from_angle(c.heading));
     const float target = thrust * top;
     c.speed += (target - c.speed) * std::min(1.0f, 6.0f * dt);
     const Vec2 fwd = Vec2::from_angle(c.heading);
@@ -672,7 +680,8 @@ void World::think_wolf(Wolf& w) {
 void World::act_wolf(Wolf& w, float dt) {
     if (!w.alive) return;  // killed by creatures earlier this tick
     w.heading = wrap_angle(w.heading + w.act[wout::kTurn] * cfg_.wolf_turn_rate * dt);
-    const float target = w.act[wout::kThrust] * cfg_.wolf_max_speed * (in_water(w.pos) ? cfg_.wade_factor : 1.0f);
+    const float target = w.act[wout::kThrust] * cfg_.wolf_max_speed * (in_water(w.pos) ? cfg_.wade_factor : 1.0f) *
+                         slope_factor(w.pos, Vec2::from_angle(w.heading));
     w.speed += (target - w.speed) * std::min(1.0f, 4.0f * dt);
     const Vec2 fwd = Vec2::from_angle(w.heading);
     bool hit = false;

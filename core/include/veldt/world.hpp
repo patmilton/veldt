@@ -206,6 +206,13 @@ public:
     // Outside temperature here and now, -1 freezing .. +1 hot.
     float ambient_temp(Vec2 at) const;
     bool in_water(Vec2 p) const;
+    // Ground height 0 (lowest) .. 1 (highest), and its gradient per world unit.
+    float altitude(Vec2 p) const;
+    Vec2 altitude_gradient(Vec2 p) const;
+    // Speed multiplier for moving along dir (unit) at p.
+    float slope_factor(Vec2 p, Vec2 dir) const;
+    // The height grid the viewer draws: n x n samples across the map.
+    std::vector<float> altitude_grid(int n) const;
     const std::vector<Pond>& ponds() const { return ponds_; }
     const std::vector<Object>& objects() const { return objects_; }
     const std::vector<Species>& species() const { return species_; }
@@ -276,6 +283,7 @@ private:
     void drop_meat(Vec2 at, int pellets);
     void reseed_if_needed();
     void place_ponds();
+    void build_terrain();
     void scatter_objects();
     void update_objects(float dt);
     void act_hands(Creature& c, const Vec2& fwd);
@@ -320,6 +328,8 @@ private:
     int year_event_for_ = -1;  // the year year_event_ was rolled for
 
     std::vector<Pond> ponds_;
+    std::vector<float> height_;  // derived from the seed, not saved
+    int height_n_ = 0;
     std::vector<Object> objects_;
     std::vector<Species> species_;
     uint32_t next_species_ = 1;

@@ -59,9 +59,9 @@ Patrick preferred watching the world in real time over picking moments from a re
 
 ## Phase 1 — Living world and playable v1
 
-**Done so far:** neural wolves with guardrails, creature health and fighting back, meat from dead wolves, longer lives, calls with directional hearing, family scent, old saves converting forward (see README for results). mate choice, wolves that smell prey and avoid walls, seasons with droughts and hard winters, grazers that wolves and creatures can hunt, water and thirst, day and night, body temperature with a coat gene and huddling, fat and stamina, a plant/meat diet gene, loose stones, branches and fruit that can be carried and thrown, a watch-or-eat tradeoff, and species. **Left in Phase 1:** terrain height and wind, scent fields on grids, and the Mac app.
+**Done so far:** neural wolves with guardrails, creature health and fighting back, meat from dead wolves, longer lives, calls with directional hearing, family scent, old saves converting forward (see README for results). mate choice, wolves that smell prey and avoid walls, seasons with droughts and hard winters, grazers that wolves and creatures can hunt, water and thirst, day and night, body temperature with a coat gene and huddling, fat and stamina, a plant/meat diet gene, loose stones, branches and fruit that can be carried and thrown, a watch-or-eat tradeoff, and species. terrain hills. **Left in Phase 1:** wind, scent fields on grids, and the Mac app.
 
-- Terrain heightmap (not yet), water (done: ponds), temperature (done), day/night (done) and seasons (done).
+- Terrain heightmap (done: hills from the world seed), water (done: ponds), temperature (done), day/night (done) and seasons (done).
 - Environmental fields on bilinear grids: temperature, wind, moisture, and 4 scent channels (plant, meat, smoke, social pheromone). Not yet: scent is computed directly from nearby things for now (plant, meat, water, prey).
 - Loose physical objects: fruit and seeds, wood and branches, stones, meat and carcasses. Each has mass, radius, friction, flammability and nutrition. (Done: stones, branches and fruit that can be pushed, carried and thrown; meat as pellets. Flammability waits for fire in Phase 2.)
 - Full body homeostasis: energy, fat, hydration, body temperature, health, stamina, age. (Done.)

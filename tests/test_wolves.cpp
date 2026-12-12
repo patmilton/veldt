@@ -22,7 +22,7 @@ Config arena() {
     cfg.wolves_from_day = 0.0f;
     cfg.min_wolves = 0;  // only the wolves a test adds
     cfg.grazers_enabled = false;
-    cfg.water = cfg.temperature = cfg.day_night = cfg.objects = false;
+    cfg.water = cfg.temperature = cfg.day_night = cfg.objects = cfg.terrain = false;
     return cfg;
 }
 
