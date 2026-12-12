@@ -61,6 +61,8 @@ Wolves are background predators on a small brain of their own (12 senses, 8 hidd
 - New wolves start with a hunting instinct (turn toward prey, run, bite when it is close ahead), which evolution can reshape. The main creatures still start with nothing.
 - A wolf bite takes 30 health. Creatures have health that heals slowly (faster when resting) at a cost in energy.
 - Creatures can see wolves (5 more vision sectors) and feel their own health and pain. They fight back with the same bite they eat with. One creature biting a wolf loses; four biting together kill it. Nothing tells them to group up or flee: that has to evolve.
+- Creatures sense wolves all the way round (beside and behind them too, as if by hearing or smell), not only in their forward view.
+- A wolf that is being bitten flinches and bites at half the rate, so biting back pays off for the biter, not only for the group.
 - Old saves load: creatures from before wolves get the new senses with zero weights, so they behave exactly as before until evolution finds a use for them.
 
 First results, 40 days from a new world, seeds 1 and 2:
@@ -74,6 +76,8 @@ First results, 40 days from a new world, seeds 1 and 2:
 | Skill test score at day 40 | 21.7, 32.0 | 14.4, 23.9 |
 
 Wolves keep the population lower, keep bodies bigger (a bigger body has more health), and the foraging skill came out higher in both seeds. Wolf numbers swing between 4 and 12 in predator-prey cycles. Brains have not grown yet, and creatures do not huddle closer together yet (mean distance to the nearest neighbour is about 4 units either way).
+
+**Do they learn to fear wolves?** A little. In the day-90 world, after the all-round sensing was added, creatures near a wolf move away from it at about a third of the strength of a hand-written flee reflex, and catches fell. A test where half the creatures get a hand-written reflex shows that fear pays: that half grows from 50% to about 75% of the population in 4 days. But fear stops growing at a mild level. Wolves cause only about 1 death in 10, because most creatures starve within a few minutes of being born, so a stronger fear buys little. Fighting back shows no measurable change yet.
 
 ## What's in the core
 

@@ -272,14 +272,21 @@ void World::think(Creature& c) {
         }
     });
 
-    // Wolves: sight sectors (there are few, so a plain loop is cheapest).
+    // Wolves: sensed all the way round, like prey animals that hear and smell
+    // danger behind them. Ahead, a wolf lands in the sight sector it is in;
+    // beside or behind, it lands in the outermost sector on its side (0 is
+    // right, 4 is left), so "turn away from that side" works from any angle.
+    // Range is the creature's vision. There are few wolves, so a plain loop.
     for (const auto& w : wolves_) {
-        float dist = 0.0f;
-        const int s = sector_of(w.pos - c.pos, &dist);
-        if (s >= 0) {
-            float& slot = x[static_cast<size_t>(in::kWolfSector0 + s)];
-            slot = std::max(slot, 1.0f - dist / vision);
-        }
+        const Vec2 d = w.pos - c.pos;
+        const float d2 = d.len2();
+        if (d2 >= vision2) continue;
+        const float ang = std::atan2(d.dot(left), d.dot(fwd));
+        int s;
+        if (std::fabs(ang) < half_fov) s = std::min(kSectors - 1, static_cast<int>((ang + half_fov) / cfg_.fov * kSectors));
+        else s = ang > 0.0f ? kSectors - 1 : 0;
+        float& slot = x[static_cast<size_t>(in::kWolfSector0 + s)];
+        slot = std::max(slot, 1.0f - std::sqrt(d2) / vision);
     }
     x[in::kHealth] = c.health / c.max_health;
     x[in::kHurt] = c.pain;
@@ -468,7 +475,10 @@ void World::metabolize_wolf(Wolf& w, float dt) {
     w.health = std::min(cfg_.wolf_health, w.health + cfg_.wolf_regen * dt);
     w.age_s += dt;
     w.pain = std::max(0.0f, w.pain - 2.0f * dt);
-    w.bite_cooldown_s = std::max(0.0f, w.bite_cooldown_s - dt);
+    // A wolf that is being bitten flinches: it bites at half the rate. This
+    // gives a creature that bites back a direct payoff (it lives longer and
+    // may get away), not only the group.
+    w.bite_cooldown_s = std::max(0.0f, w.bite_cooldown_s - (w.pain > 0.5f ? 0.5f : 1.0f) * dt);
     w.repro_cooldown_s = std::max(0.0f, w.repro_cooldown_s - dt);
     if (w.energy <= 0.0f || w.age_s > cfg_.wolf_lifespan_days * cfg_.seconds_per_day) w.alive = false;
 }

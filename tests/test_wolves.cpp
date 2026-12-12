@@ -231,3 +231,17 @@ TEST(v1_snapshot_converts_without_changing_behaviour) {
     }
     std::remove(path.c_str());
 }
+
+TEST(creatures_sense_wolves_behind_them) {
+    // A creature that only runs when a wolf is in its outer sectors. The wolf
+    // stands behind it, out of sight, and the creature should still bolt.
+    Genome g = still_creature(false);
+    g.b_out[out::kThrust] = -10.0f;
+    g.w_direct[out::kThrust * kInputs + in::kWolfSector0 + 0] = 30.0f;
+    g.w_direct[out::kThrust * kInputs + in::kWolfSector0 + 4] = 30.0f;
+    World w(arena());
+    w.add_creature(g, {80, 80}, 0.0f, 1.0f);              // facing +x
+    w.add_wolf(scripted_wolf(false), {74, 79}, 0.0f);     // behind it
+    w.run_ticks(30);
+    CHECK(w.creatures()[0].pos.x > 81.0f);
+}
