@@ -43,6 +43,8 @@ public:
     }
 
     uint64_t state() const { return state_; }
+    uint64_t increment() const { return inc_; }
+    void restore(uint64_t s, uint64_t inc) { state_ = s; inc_ = inc; }
 
 private:
     uint64_t state_ = 0;

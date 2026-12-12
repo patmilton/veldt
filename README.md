@@ -19,12 +19,23 @@ cmake --build build
 ## Run
 
 ```bash
-./build/veldt_headless --days 30 --seed 1 --html out/seed1.html --csv out/seed1.csv
+./build/veldt_headless --days 30 --seed 1 --save out/world.veldt --html out/run.html
+open out/run.html
 ```
 
-This prints one line of stats per simulated day, then a summary and a foraging assay. `out/seed1.html` is a self-contained replay: open it in a browser to watch clips from the start, middle and end of the run, with population, foraging, generation and gene charts.
+This prints one line of stats per simulated day, then a summary and a foraging assay. `out/run.html` is a self-contained replay page. It plays clips from the start, middle and end of the run. You can click any creature to follow it and see what it is doing, zoom in on it, and read charts that explain themselves. Hover a chart to read values.
 
-`--control` runs the same world without heredity: offspring get random brains. That is the baseline evolution has to beat. `--help` lists every option.
+### Continue a world into later generations
+
+`--save` keeps the world at the end of a run, and `--load` continues it:
+
+```bash
+./build/veldt_headless --load out/world.veldt --days 30 --save out/world.veldt --html out/run.html
+```
+
+`--days` then means "days to add". The charts show the world's whole history. A continued run is bit-for-bit identical to one long run (`snapshot_resume_matches_uninterrupted_run` tests this).
+
+`--control` runs a new world without heredity: offspring get random brains. That is the baseline evolution has to beat. `--help` lists every option.
 
 The runner is single-threaded, so it stays cool. A 30-day run takes about 20 to 30 seconds on an M4.
 
@@ -39,6 +50,7 @@ The runner is single-threaded, so it stays cool. A 30-day run takes about 20 to 
 | Recurrent brain with direct input-output links | `core/src/brain.cpp` |
 | World tick: sense, think, act, collide, metabolize, breed | `core/src/world.cpp` |
 | Foraging assay (standard skill test) | `core/src/assay.cpp` |
+| Save and load | `core/src/snapshot.cpp` |
 | Headless runner and replay writer | `apps/headless/main.cpp` |
 | Replay viewer template | `viewer/viewer.html` |
 
@@ -62,4 +74,4 @@ Mean pellets eaten after 30 simulated days:
 | 2 | 18.2 | 1.3 | 1.0 |
 | 3 | 15.2 | 0.5 | 1.0 |
 
-Evolved creatures forage 8 to 18 times better than random brains, and the control run stays at the random level. Pellets eaten per creature in the live world look flat after day 4. That is expected: the population grows until food runs short, so the live rate reflects how much food there is, not how skilled the creatures are. That's why the assay exists.
+Evolved creatures forage 8 to 18 times better than random brains, and the control run stays at the random level. Evolution keeps going: continuing seed 1 to day 60 raises its score from 8.0 to 27.9. Pellets eaten per creature in the live world look flat after day 4. That is expected: the population grows until food runs short, so the live rate reflects how much food there is, not how skilled the creatures are. That's why the assay exists.

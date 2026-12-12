@@ -18,6 +18,7 @@ add_library(veldt_core
   core/src/brain.cpp
   core/src/world.cpp
   core/src/assay.cpp
+  core/src/snapshot.cpp
 )
 target_include_directories(veldt_core PUBLIC core/include)
 target_compile_options(veldt_core PRIVATE ${VELDT_WARNINGS})
@@ -35,6 +36,7 @@ add_executable(veldt_tests
   tests/test_spatial_hash.cpp
   tests/test_brain.cpp
   tests/test_world.cpp
+  tests/test_snapshot.cpp
 )
 target_link_libraries(veldt_tests PRIVATE veldt_core)
 target_compile_options(veldt_tests PRIVATE ${VELDT_WARNINGS})

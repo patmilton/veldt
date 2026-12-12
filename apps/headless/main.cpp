@@ -3,12 +3,16 @@
 //
 //   veldt_headless --days 30 --seed 7 --html out/run.html --csv out/run.csv
 //   veldt_headless --days 30 --seed 7 --control      # no heredity, for comparison
+//   veldt_headless --days 30 --save out/world.veldt   # keep the world
+//   veldt_headless --load out/world.veldt --days 30 --save out/world.veldt   # continue it
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -32,13 +36,25 @@ struct Options {
     int record_every = 6;        // ticks between recorded frames (5 per sim second)
     float clip_seconds = 60.0f;  // length of each recorded clip
     int assay = 60;              // genomes to test in the foraging assay (0 = skip)
+    std::string load_path;
+    std::string save_path;
+    bool seed_given = false;
+};
+
+struct AssayResult {
+    bool ran = false;
+    size_t n = 0;
+    AssaySummary population;
+    AssaySummary random;
 };
 
 void usage() {
     std::cout <<
         "usage: veldt_headless [options]\n"
         "  --seed N            world seed (default 1)\n"
-        "  --days D            simulated days to run (default 30)\n"
+        "  --days D            simulated days to run (default 30); with --load, days to add\n"
+        "  --load PATH         continue a saved world instead of starting a new one\n"
+        "  --save PATH         save the world at the end, to continue it later\n"
         "  --control           no heredity: offspring get random brains (baseline)\n"
         "  --csv PATH          write stats samples as CSV\n"
         "  --html PATH         write a self-contained replay viewer\n"
@@ -56,7 +72,9 @@ bool parse(int argc, char** argv, Options& o) {
             if (i + 1 >= argc) { std::cerr << "missing value for " << a << "\n"; std::exit(2); }
             return argv[++i];
         };
-        if (a == "--seed") o.seed = std::strtoull(next(), nullptr, 10);
+        if (a == "--seed") { o.seed = std::strtoull(next(), nullptr, 10); o.seed_given = true; }
+        else if (a == "--load") o.load_path = next();
+        else if (a == "--save") o.save_path = next();
         else if (a == "--days") o.days = std::strtof(next(), nullptr);
         else if (a == "--control") o.control = true;
         else if (a == "--quiet") o.quiet = true;
@@ -73,6 +91,18 @@ bool parse(int argc, char** argv, Options& o) {
 }
 
 int q(float v, float scale) { return static_cast<int>(std::lround(v * scale)); }
+
+// Names of the per-creature numbers in each replay frame, in order.
+constexpr const char* kCreatureFields =
+    "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
+    "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\"]";
+
+std::string summary_json(const AssaySummary& a) {
+    std::ostringstream s;
+    s << "{\"mean\":" << a.mean << ",\"median\":" << a.median << ",\"top_quartile\":" << a.top_quartile
+      << ",\"share_eating\":" << a.share_eating << '}';
+    return s.str();
+}
 
 // Replay recording: a few clips (start, middle, end) of compact integer frames.
 struct Recorder {
@@ -100,9 +130,15 @@ struct Recorder {
         for (const auto& c : w.creatures()) {
             if (!first) s << ',';
             first = false;
-            s << q(c.pos.x, 10) << ',' << q(c.pos.y, 10) << ',' << q(c.heading, 100) << ','
+            const Config& cfg = w.config();
+            const int flags = (c.ate ? 1 : 0) | (c.act[out::kBite] > 0.5f ? 2 : 0) |
+                              (c.act[out::kRest] > 0.5f ? 4 : 0) | (c.act[out::kReproduce] > 0.5f ? 8 : 0);
+            // Field order must match kCreatureFields.
+            s << c.id << ',' << q(c.pos.x, 10) << ',' << q(c.pos.y, 10) << ',' << q(c.heading, 100) << ','
               << q(c.radius, 100) << ',' << q(c.genome.hue, 360) << ',' << q(c.energy / c.capacity, 100)
-              << ',' << c.generation << ',' << (c.ate ? 1 : 0);
+              << ',' << c.generation << ',' << flags << ',' << q(c.age_s / cfg.seconds_per_day, 100) << ','
+              << c.food_eaten << ',' << c.children << ',' << c.genome.hidden << ',' << q(c.genome.vision, 10)
+              << ',' << q(c.speed, 10) << ',' << q(c.act[out::kTurn], 100) << ',' << c.parent_id;
         }
         s << "],\"f\":[";
         first = true;
@@ -152,13 +188,20 @@ std::string stats_json(const World& w) {
     return s.str();
 }
 
-std::string replay_json(const World& w, const Options& o, const Recorder& rec) {
+std::string replay_json(const World& w, float start_day, const Recorder& rec, const AssayResult& assay) {
     const Config& c = w.config();
     std::ostringstream s;
-    s << "{\"meta\":{\"seed\":" << c.seed << ",\"days\":" << o.days << ",\"control\":" << (o.control ? "true" : "false")
+    s << "{\"meta\":{\"seed\":" << c.seed << ",\"start_day\":" << start_day << ",\"end_day\":" << w.day()
+      << ",\"control\":" << (c.heredity ? "false" : "true")
       << ",\"world_size\":" << c.world_size << ",\"ticks_per_second\":" << c.ticks_per_second
       << ",\"seconds_per_day\":" << c.seconds_per_day << ",\"record_every\":" << rec.every
-      << ",\"patch_radius\":" << c.patch_radius << "},\"stats\":" << stats_json(w) << ",\"clips\":[";
+      << ",\"lifespan_days\":" << c.lifespan_days << ",\"patch_radius\":" << c.patch_radius
+      << ",\"creature_fields\":" << kCreatureFields << ",\"total_births\":" << w.total_births();
+    if (assay.ran) {
+        s << ",\"assay\":{\"n\":" << assay.n << ",\"population\":" << summary_json(assay.population)
+          << ",\"random\":" << summary_json(assay.random) << '}';
+    }
+    s << "},\"stats\":" << stats_json(w) << ",\"clips\":[";
     for (size_t i = 0; i < rec.clips.size(); ++i) {
         const auto& clip = rec.clips[i];
         if (i) s << ',';
@@ -221,32 +264,52 @@ int main(int argc, char** argv) {
     Options o;
     if (!parse(argc, argv, o)) return 0;
 
-    Config cfg;
-    cfg.seed = o.seed;
-    cfg.heredity = !o.control;
-    World world(cfg);
+    std::optional<World> loaded;
+    if (!o.load_path.empty()) {
+        std::string err;
+        loaded = World::load(o.load_path, &err);
+        if (!loaded) { std::cerr << "could not load " << o.load_path << ": " << err << "\n"; return 1; }
+        if (o.seed_given || o.control) std::cerr << "note: --seed and --control are ignored when continuing a saved world\n";
+    } else {
+        Config cfg;
+        cfg.seed = o.seed;
+        cfg.heredity = !o.control;
+        loaded.emplace(cfg);
+    }
+    World& world = *loaded;
+    const Config& cfg = world.config();
+    const bool control = !cfg.heredity;
 
-    const auto total_ticks = static_cast<uint64_t>(std::llround(o.days * cfg.ticks_per_day()));
+    const uint64_t start_tick = world.tick();
+    const float start_day = world.day();
+    const auto total_ticks = start_tick + static_cast<uint64_t>(std::llround(o.days * cfg.ticks_per_day()));
     const auto clip_ticks = static_cast<uint64_t>(std::llround(o.clip_seconds * cfg.ticks_per_second));
     const bool recording = !o.html_path.empty() || !o.json_path.empty();
 
     Recorder rec;
     rec.every = o.record_every;
     if (recording) {
-        auto add_clip = [&](const char* name, uint64_t start) {
-            start = std::min(start, total_ticks > clip_ticks ? total_ticks - clip_ticks : 0);
+        const uint64_t last_start = total_ticks - start_tick > clip_ticks ? total_ticks - clip_ticks : start_tick;
+        auto add_clip = [&](const char* name, uint64_t at) {
+            at = std::clamp(at, start_tick, last_start);
             char label[64];
-            std::snprintf(label, sizeof label, "%s (day %.1f)", name, static_cast<double>(start) / cfg.ticks_per_day());
-            rec.clips.push_back({label, start, start + clip_ticks, {}});
+            std::snprintf(label, sizeof label, "%s (day %.1f)", name, static_cast<double>(at) / cfg.ticks_per_day());
+            rec.clips.push_back({label, at, at + clip_ticks, {}});
         };
-        add_clip("Start", 0);
-        add_clip("Middle", total_ticks / 2);
-        add_clip("End", total_ticks > clip_ticks ? total_ticks - clip_ticks : 0);
+        add_clip("Start", start_tick);
+        add_clip("Middle", start_tick + (total_ticks - start_tick) / 2);
+        add_clip("End", last_start);
     }
 
     if (!o.quiet) {
-        std::printf("Veldt Phase 0  seed=%llu  days=%.1f  %s\n", static_cast<unsigned long long>(cfg.seed),
-                    static_cast<double>(o.days), o.control ? "CONTROL (no heredity)" : "evolution");
+        if (start_tick > 0) {
+            std::printf("Veldt Phase 0  continuing seed=%llu from day %.1f for %.1f more days  %s\n",
+                        static_cast<unsigned long long>(cfg.seed), static_cast<double>(start_day),
+                        static_cast<double>(o.days), control ? "CONTROL (no heredity)" : "evolution");
+        } else {
+            std::printf("Veldt Phase 0  seed=%llu  days=%.1f  %s\n", static_cast<unsigned long long>(cfg.seed),
+                        static_cast<double>(o.days), control ? "CONTROL (no heredity)" : "evolution");
+        }
         std::printf("%5s %5s %5s %6s %6s %6s %9s %7s %6s %6s %5s %5s %6s\n", "day", "pop", "food", "births",
                     "deaths", "reseed", "food/min", "meanGen", "maxGen", "hidden", "size", "speed", "vision");
     }
@@ -254,7 +317,7 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     const auto ticks_per_day = static_cast<uint64_t>(cfg.ticks_per_day());
     int day_births = 0, day_deaths = 0, day_reseeds = 0;
-    size_t seen_samples = 0;
+    size_t seen_samples = world.stats().size();
     while (world.tick() < total_ticks) {
         if (recording) rec.maybe_record(world);
         world.step();
@@ -277,42 +340,48 @@ int main(int argc, char** argv) {
             day_births = day_deaths = day_reseeds = 0;
         }
     }
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const double secs = std::max(1e-9, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 
     const float d = world.day();
-    const float early = mean_food_rate(world, 0.0f, std::min(1.0f, d));
     const float late = mean_food_rate(world, std::max(0.0f, d - 3.0f), d);
-    std::printf("summary seed=%llu mode=%s days=%.1f pop=%zu births=%llu reseeds=%llu food/min first-day=%.2f "
-                "last-3-days=%.2f hash=%016llx  (%.1fs, %.0f ticks/s)\n",
-                static_cast<unsigned long long>(cfg.seed), o.control ? "control" : "evolve", static_cast<double>(d),
+    std::printf("summary seed=%llu mode=%s day=%.1f pop=%zu births=%llu reseeds=%llu food/min last-3-days=%.2f "
+                "hash=%016llx  (%.1fs, %.0f ticks/s)\n",
+                static_cast<unsigned long long>(cfg.seed), control ? "control" : "evolve", static_cast<double>(d),
                 world.creatures().size(), static_cast<unsigned long long>(world.total_births()),
-                static_cast<unsigned long long>(world.total_reseeds()), static_cast<double>(early),
-                static_cast<double>(late), static_cast<unsigned long long>(world.hash()), secs,
-                static_cast<double>(world.tick()) / secs);
+                static_cast<unsigned long long>(world.total_reseeds()), static_cast<double>(late),
+                static_cast<unsigned long long>(world.hash()), secs,
+                static_cast<double>(world.tick() - start_tick) / secs);
 
+    AssayResult assay;
     if (o.assay > 0 && !world.creatures().empty()) {
         // Same standard arenas for both groups, so the scores are comparable.
         const auto& cs = world.creatures();
-        std::vector<Genome> evolved, random;
+        std::vector<Genome> current, random;
         const size_t n = std::min(cs.size(), static_cast<size_t>(o.assay));
-        for (size_t i = 0; i < n; ++i) evolved.push_back(cs[i * cs.size() / n].genome);
+        for (size_t i = 0; i < n; ++i) current.push_back(cs[i * cs.size() / n].genome);
         Rng rng(4242);
         for (size_t i = 0; i < n; ++i) random.push_back(Genome::random(rng));
-        const AssaySummary a = summarize_assay(evolved, cfg);
-        const AssaySummary b = summarize_assay(random, cfg);
-        std::printf("assay (pellets eaten alone in 60s, %zu each)  %-8s mean=%5.2f median=%5.2f top25%%=%5.2f eating=%3.0f%%\n",
-                    n, o.control ? "final" : "evolved", static_cast<double>(a.mean), static_cast<double>(a.median),
-                    static_cast<double>(a.top_quartile), static_cast<double>(a.share_eating * 100));
-        std::printf("assay (pellets eaten alone in 60s, %zu each)  %-8s mean=%5.2f median=%5.2f top25%%=%5.2f eating=%3.0f%%\n",
-                    n, "random", static_cast<double>(b.mean), static_cast<double>(b.median),
-                    static_cast<double>(b.top_quartile), static_cast<double>(b.share_eating * 100));
+        assay = {true, n, summarize_assay(current, cfg), summarize_assay(random, cfg)};
+        for (int k = 0; k < 2; ++k) {
+            const AssaySummary& a = k == 0 ? assay.population : assay.random;
+            std::printf("assay (pellets eaten alone in 60s, %zu each)  %-8s mean=%5.2f median=%5.2f top25%%=%5.2f eating=%3.0f%%\n",
+                        n, k == 0 ? (control ? "final" : "evolved") : "random", static_cast<double>(a.mean),
+                        static_cast<double>(a.median), static_cast<double>(a.top_quartile),
+                        static_cast<double>(a.share_eating * 100));
+        }
     }
 
     if (!o.csv_path.empty()) write_csv(o.csv_path, world);
     if (recording) {
-        const std::string json = replay_json(world, o, rec);
+        const std::string json = replay_json(world, start_day, rec, assay);
         if (!o.json_path.empty() && !write_file(o.json_path, json)) return 1;
         if (!o.html_path.empty() && !write_html(o.html_path, json)) return 1;
+    }
+    if (!o.save_path.empty()) {
+        std::string err;
+        if (!world.save(o.save_path, &err)) { std::cerr << "could not save: " << err << "\n"; return 1; }
+        std::printf("saved world at day %.1f to %s (continue with --load %s)\n", static_cast<double>(d),
+                    o.save_path.c_str(), o.save_path.c_str());
     }
     return 0;
 }

@@ -5,6 +5,8 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "veldt/brain.hpp"
@@ -110,12 +112,21 @@ public:
     // the runs are (with overwhelming likelihood) identical.
     uint64_t hash() const;
 
+    // Snapshot of the complete state. Loading a snapshot and stepping on gives
+    // exactly the same world as never having stopped. The format is a raw
+    // binary dump for this build and machine, not a portable file format.
+    bool save(const std::string& path, std::string* error = nullptr) const;
+    static std::optional<World> load(const std::string& path, std::string* error = nullptr);
+
     // Setup helpers for tests and, later, god tools.
     uint64_t add_creature(const Genome& g, Vec2 pos, float heading, float energy_fraction,
                           uint32_t generation = 0, uint64_t parent_id = 0);
     void add_food(Vec2 pos);
 
 private:
+    struct NoInit {};
+    World(const Config& cfg, NoInit);
+
     void update_patches(float dt);
     void spawn_food(float dt);
     Vec2 random_food_position();

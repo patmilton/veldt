@@ -2,41 +2,60 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Veldt · Phase 0 replay</title>
+<title>Veldt · replay</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
     --bg: #f4f1ea; --panel: #fffdf8; --ink: #2b2a27; --muted: #7a766c; --line: #e2ddd1;
-    --food: #6f9a4b; --patch: #9cbf74; --accent: #3d6b8f;
+    --ground: #ece6d6; --food: #5f8f3a; --patch: #b9d39a; --accent: #3d6b8f; --warn: #b4582e;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #1b1c1a; --panel: #242522; --ink: #e9e6de; --muted: #9a968c; --line: #393a36;
-            --food: #8fbf63; --patch: #6f8f4f; --accent: #8db5d6; }
+            --ground: #20221f; --food: #8fbf63; --patch: #3f5a32; --accent: #8db5d6; --warn: #e08a5f; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
   header { padding: 16px 24px 4px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-  header h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 600; }
   header .sub { color: var(--muted); }
-  main { display: grid; grid-template-columns: minmax(320px, 680px) minmax(280px, 1fr); gap: 20px; padding: 12px 24px 24px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  #world { width: 100%; aspect-ratio: 1; display: block; border-radius: 8px; background: var(--bg); }
+  main { display: grid; grid-template-columns: minmax(340px, 720px) minmax(300px, 1fr); gap: 20px; padding: 12px 24px 24px; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  #world { width: 100%; aspect-ratio: 1; display: block; border-radius: 8px; cursor: crosshair; }
   .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
   button, select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
                    border-radius: 8px; padding: 5px 12px; cursor: pointer; }
   button:hover, select:hover { border-color: var(--muted); }
+  button.on { background: var(--accent); color: var(--panel); border-color: var(--accent); }
   input[type=range] { flex: 1; min-width: 120px; accent-color: var(--accent); }
   .readout { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
   .stat { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
   .stat b { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .stat span { color: var(--muted); font-size: 12px; }
-  h2 { font-size: 13px; font-weight: 600; margin: 0 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
-  .chart { width: 100%; height: 150px; display: block; margin-bottom: 14px; }
-  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: -6px 0 12px; }
-  .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
-  .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .explain { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .chart { width: 100%; height: 140px; display: block; }
+  .chart-block + .chart-block { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  .key { display: grid; grid-template-columns: 26px 1fr; gap: 6px 10px; align-items: center; font-size: 13px; margin-top: 10px; }
+  .key canvas { width: 26px; height: 26px; }
+  .inspector-empty { color: var(--muted); }
+  .rows { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; font-size: 13px; margin-top: 8px; }
+  .rows span:nth-child(odd) { color: var(--muted); }
+  .rows span:nth-child(even) { font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; margin-top: 3px; }
+  .bar > div { height: 100%; background: var(--accent); }
+  .doing { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 13px; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 6px; }
+  .skill { display: grid; grid-template-columns: 130px 1fr 44px; gap: 8px; align-items: center; font-size: 13px; margin-top: 6px; }
+  .skill .bar { height: 14px; margin: 0; }
+  .skill b { text-align: right; font-variant-numeric: tabular-nums; }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details p, details li { color: var(--muted); font-size: 13px; }
   #drop { display: none; }
   body.empty #drop { display: block; padding: 60px 24px; text-align: center; color: var(--muted); }
   body.empty main { display: none; }
@@ -44,126 +63,316 @@
 </head>
 <body>
 <header>
-  <h1>Veldt</h1><span class="sub" id="subtitle">Phase 0 · headless core replay</span>
+  <h1>Veldt</h1><span class="sub" id="subtitle"></span>
 </header>
 <div id="drop">Drop a replay <code>.json</code> from <code>veldt_headless --json</code> onto this page.</div>
 <main>
-  <section class="card">
-    <canvas id="world" width="1360" height="1360"></canvas>
-    <div class="controls">
-      <select id="clip"></select>
-      <button id="play">Pause</button>
-      <select id="speed">
-        <option value="0.5">0.5×</option><option value="1" selected>1×</option>
-        <option value="2">2×</option><option value="4">4×</option>
-      </select>
-      <input type="range" id="scrub" min="0" max="0" value="0">
-    </div>
-    <div class="readout">
-      <div class="stat"><b id="r-day">–</b><span>day</span></div>
-      <div class="stat"><b id="r-pop">–</b><span>creatures</span></div>
-      <div class="stat"><b id="r-food">–</b><span>food pellets</span></div>
-      <div class="stat"><b id="r-gen">–</b><span>mean generation</span></div>
-    </div>
-    <p class="note">Each dot is a creature, coloured by a neutral gene that drifts, so related creatures share a colour.
-      The line shows where it faces; a ring means it just ate. Green specks are food, faint circles are fertile patches
-      that drift and wax and wane with the seasons.</p>
-  </section>
-  <section class="card">
-    <h2>Population</h2>
-    <canvas class="chart" id="c-pop"></canvas>
-    <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food ÷ 10</span></div>
-    <h2>Foraging · pellets per creature per minute</h2>
-    <canvas class="chart" id="c-forage"></canvas>
-    <h2>Mean generation</h2>
-    <canvas class="chart" id="c-gen"></canvas>
-    <h2>Genes (relative to start)</h2>
-    <canvas class="chart" id="c-genes"></canvas>
-    <div class="legend" id="gene-legend"></div>
-  </section>
+  <div class="col">
+    <section class="card">
+      <canvas id="world" width="1440" height="1440"></canvas>
+      <div class="controls">
+        <select id="clip" title="Which part of the run to watch"></select>
+        <button id="play">Pause</button>
+        <select id="speed" title="Playback speed">
+          <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+          <option value="2">2×</option><option value="4">4×</option>
+        </select>
+        <input type="range" id="scrub" min="0" max="0" value="0" title="Scrub through the clip">
+      </div>
+      <div class="controls">
+        <button id="pick-best" title="Select the creature that has eaten the most so far">Follow best forager</button>
+        <button id="pick-random">Follow a random creature</button>
+        <button id="zoom" title="Zoom in on the selected creature">Zoom in</button>
+        <button id="clear">Clear selection</button>
+      </div>
+      <div class="readout">
+        <div class="stat"><b id="r-day">–</b><span>day</span></div>
+        <div class="stat"><b id="r-pop">–</b><span>creatures alive</span></div>
+        <div class="stat"><b id="r-food">–</b><span>food pellets</span></div>
+        <div class="stat"><b id="r-gen">–</b><span>average generation</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>How to read the map</h2>
+      <p class="explain">Top-down view of the whole 160 × 160 arena. Creatures are drawn twice their real size so you can see them. Click any creature to follow it.</p>
+      <div class="key">
+        <canvas id="k-creature" width="52" height="52"></canvas><span><b>Creature.</b> The pointed end is its head. Colour is a family marker: a gene that does nothing but drifts slowly, so relatives share a colour.</span>
+        <canvas id="k-bite" width="52" height="52"></canvas><span><b>Open mouth</b> means it is biting. A green flash means it just ate a pellet.</span>
+        <canvas id="k-rest" width="52" height="52"></canvas><span><b>Faded with a dashed outline</b> means it is resting to save energy.</span>
+        <canvas id="k-food" width="52" height="52"></canvas><span><b>Green specks</b> are food pellets. Each is worth about 6 seconds of life.</span>
+        <canvas id="k-patch" width="52" height="52"></canvas><span><b>Pale circles</b> are fertile patches where most food grows. They drift and get richer and poorer in a 4-day cycle, so creatures cannot just memorize a spot.</span>
+        <canvas id="k-cone" width="52" height="52"></canvas><span><b>Shaded wedge</b> (selected creature only) is what it can see. Its dotted line is where it has been.</span>
+      </div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="card" id="inspector">
+      <h2>Selected creature</h2>
+      <div id="insp-body" class="inspector-empty">Click a creature on the map, or press <i>Follow best forager</i>.</div>
+    </section>
+    <section class="card" id="skill-card">
+      <h2>Skill test</h2>
+      <p class="explain">At the end of the run, creatures were each placed alone in the same test arena with scattered food for 60 seconds. This is the fair way to measure foraging skill, because in the live world food is shared and scarce.</p>
+      <div id="skill"></div>
+    </section>
+    <section class="card">
+      <div class="chart-block">
+        <h2>How many creatures are alive</h2>
+        <p class="explain">Food starts plentiful, so the population booms, eats the food down, then settles at what the food supply can feed. Hover a chart to read values.</p>
+        <canvas class="chart" id="c-pop"></canvas>
+        <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food pellets ÷ 10</span></div>
+      </div>
+      <div class="chart-block">
+        <h2>How many generations have passed</h2>
+        <p class="explain">On average, how many parent-to-child steps separate today's creatures from the first random ones. Every step is a chance for a mutation to be kept or lost.</p>
+        <canvas class="chart" id="c-gen"></canvas>
+      </div>
+      <div class="chart-block">
+        <h2>How bodies and brains are changing</h2>
+        <p class="explain">Average of each gene, divided by its starting value. 1.0 means unchanged, 0.8 means 20% smaller. Each of these costs energy, so they only grow if they pay for themselves.</p>
+        <canvas class="chart" id="c-genes"></canvas>
+        <div class="legend" id="gene-legend"></div>
+      </div>
+      <div class="chart-block">
+        <h2>Food eaten per creature per minute</h2>
+        <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
+        <canvas class="chart" id="c-forage"></canvas>
+      </div>
+    </section>
+    <section class="card">
+      <details>
+        <summary>How to continue this world</summary>
+        <p>Runs are saved with <code>--save</code> and continued with <code>--load</code>. From the Veldt folder in Terminal:</p>
+        <p><code>./build/veldt_headless --load out/world.veldt --days 30 --save out/world.veldt --html out/run.html</code></p>
+        <p>That adds 30 more days to the saved world and writes a new replay. The charts always show the world's whole history. A continued run gives exactly the same result as one long run.</p>
+      </details>
+    </section>
+  </div>
 </main>
 <script>
 const REPLAY = /*REPLAY_DATA*/null;
 
 const $ = id => document.getElementById(id);
 const css = name => getComputedStyle(document.body).getPropertyValue(name).trim();
-let data = null, clipIdx = 0, frameIdx = 0, playing = true, accum = 0, last = 0;
+const DRAW_SCALE = 2;          // creatures drawn larger than life for visibility
+const FOV = 2.4;               // radians, must match Config::fov
+let data = null, F = {}, stride = 0, clipIdx = 0, frameIdx = 0, playing = true, accum = 0, last = 0;
+let selected = null, zoomed = false;
 
 function load(d) {
   data = d;
   document.body.classList.remove('empty');
   const m = d.meta;
-  $('subtitle').textContent = `seed ${m.seed} · ${m.days} days · ${m.control ? 'control run (no heredity)' : 'evolution run'}`;
-  const sel = $('clip');
-  sel.innerHTML = '';
+  F = {}; (m.creature_fields || []).forEach((n, i) => F[n] = i); stride = m.creature_fields.length;
+  const span = m.start_day > 0 ? `days ${(+m.start_day).toFixed(0)} to ${(+m.end_day).toFixed(0)} (continued world)` : `${(+m.end_day).toFixed(0)} days`;
+  $('subtitle').textContent = `world seed ${m.seed} · ${span} · ${m.control ? 'control run: offspring get random brains' : 'evolution run'} · ${m.total_births.toLocaleString()} births so far`;
+  const sel = $('clip'); sel.innerHTML = '';
   d.clips.forEach((c, i) => { const o = document.createElement('option'); o.value = i; o.textContent = c.label; sel.appendChild(o); });
   clipIdx = d.clips.length - 1; sel.value = clipIdx;
   setClip(clipIdx);
-  drawCharts();
+  drawSkill(); drawCharts(); drawKey();
 }
 
 function setClip(i) {
   clipIdx = +i; frameIdx = 0;
   $('scrub').max = Math.max(0, data.clips[clipIdx].frames.length - 1);
-  $('scrub').value = 0;
   drawFrame();
 }
 
-function hueColor(h, alpha) { return `hsla(${h}, 55%, 52%, ${alpha})`; }
+const frames = () => data.clips[clipIdx].frames;
+const frame = () => frames()[frameIdx];
+function creatureAt(f, k) {
+  const c = f.c, o = k * stride, g = n => c[o + F[n]];
+  return {
+    id: g('id'), x: g('x10') / 10, y: g('y10') / 10, h: g('heading100') / 100, r: g('radius100') / 100,
+    hue: g('hue'), energy: g('energy_pct') / 100, gen: g('generation'), flags: g('flags'),
+    age: g('age_days100') / 100, eaten: g('food_eaten'), children: g('children'), hidden: g('hidden'),
+    vision: g('vision10') / 10, speed: g('speed10') / 10, turn: g('turn100') / 100, parent: g('parent'),
+  };
+}
+const count = f => f.c.length / stride;
+function find(f, id) { for (let k = 0; k < count(f); k++) if (f.c[k * stride + F.id] === id) return creatureAt(f, k); return null; }
+
+const hsl = (h, s, l, a = 1) => `hsla(${h}, ${s}%, ${l}%, ${a})`;
+
+function drawBody(ctx, x, y, h, r, hue, opts = {}) {
+  const { energy = 1, biting = false, resting = false, ate = false } = opts;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(h);
+  if (ate) { ctx.beginPath(); ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2); ctx.fillStyle = hsl(95, 50, 50, 0.35); ctx.fill(); }
+  // Teardrop body: round rear, pointed head facing +x.
+  ctx.beginPath();
+  if (biting) {
+    ctx.moveTo(r * 1.55, -r * 0.35); ctx.lineTo(r * 0.75, 0); ctx.lineTo(r * 1.55, r * 0.35);
+  } else {
+    ctx.moveTo(r * 1.6, 0);
+  }
+  ctx.quadraticCurveTo(r * 0.7, r * 0.95, -r * 0.3, r * 0.9);
+  ctx.arc(-r * 0.3, 0, r * 0.9, Math.PI / 2, -Math.PI / 2);
+  ctx.quadraticCurveTo(r * 0.7, -r * 0.95, biting ? r * 1.55 : r * 1.6, biting ? -r * 0.35 : 0);
+  ctx.closePath();
+  ctx.globalAlpha = resting ? 0.45 : 1;
+  ctx.fillStyle = hsl(hue, 50, 40 + 25 * Math.min(1, energy)); ctx.fill();
+  ctx.lineWidth = Math.max(1, r * 0.18); ctx.strokeStyle = hsl(hue, 55, 28);
+  if (resting) ctx.setLineDash([r * 0.4, r * 0.3]);
+  ctx.stroke(); ctx.setLineDash([]);
+  // Eye.
+  ctx.beginPath(); ctx.arc(r * 0.6, 0, r * 0.18, 0, Math.PI * 2); ctx.fillStyle = hsl(hue, 30, 12); ctx.fill();
+  ctx.restore();
+}
 
 function drawFrame() {
-  const clip = data.clips[clipIdx];
-  if (!clip || !clip.frames.length) return;
-  const f = clip.frames[frameIdx];
+  const fr = frames(); if (!fr || !fr.length) return;
+  const f = frame(), m = data.meta;
   const cv = $('world'), ctx = cv.getContext('2d');
-  const S = cv.width / data.meta.world_size;
-  ctx.clearRect(0, 0, cv.width, cv.height);
+  const base = cv.width / m.world_size;
+  const sel = selected != null ? find(f, selected) : null;
+  const Z = zoomed && sel ? 3.5 : 1;
+  const S = base * Z;
+  const ox = zoomed && sel ? cv.width / 2 - sel.x * S : 0, oy = zoomed && sel ? cv.height / 2 - sel.y * S : 0;
+  const X = v => ox + v * S, Y = v => oy + v * S;
+
+  ctx.fillStyle = css('--ground'); ctx.fillRect(0, 0, cv.width, cv.height);
+  // Arena edge when zoomed.
+  ctx.strokeStyle = css('--line'); ctx.lineWidth = 4; ctx.strokeRect(X(0), Y(0), m.world_size * S, m.world_size * S);
 
   // Fertile patches.
-  const pr = data.meta.patch_radius;
   for (let i = 0; i < f.p.length; i += 3) {
-    ctx.beginPath();
-    ctx.arc(f.p[i] / 10 * S, f.p[i + 1] / 10 * S, pr * S, 0, Math.PI * 2);
-    ctx.fillStyle = css('--patch'); ctx.globalAlpha = 0.06 + 0.12 * f.p[i + 2] / 100; ctx.fill();
+    ctx.beginPath(); ctx.arc(X(f.p[i] / 10), Y(f.p[i + 1] / 10), m.patch_radius * S, 0, Math.PI * 2);
+    ctx.fillStyle = css('--patch'); ctx.globalAlpha = 0.25 + 0.45 * f.p[i + 2] / 100; ctx.fill();
   }
   ctx.globalAlpha = 1;
 
+  // Selected creature: vision cone and trail.
+  if (sel) {
+    ctx.beginPath(); ctx.moveTo(X(sel.x), Y(sel.y));
+    ctx.arc(X(sel.x), Y(sel.y), sel.vision * S, sel.h - FOV / 2, sel.h + FOV / 2); ctx.closePath();
+    ctx.fillStyle = hsl(sel.hue, 60, 55, 0.13); ctx.fill();
+    ctx.strokeStyle = hsl(sel.hue, 60, 40, 0.5); ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); let started = false;
+    for (let k = Math.max(0, frameIdx - 60); k <= frameIdx; k++) {
+      const c = find(fr[k], selected); if (!c) { started = false; continue; }
+      started ? ctx.lineTo(X(c.x), Y(c.y)) : ctx.moveTo(X(c.x), Y(c.y)); started = true;
+    }
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = hsl(sel.hue, 60, 35, 0.8); ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]);
+  }
+
   // Food.
   ctx.fillStyle = css('--food');
-  const fr = Math.max(1.5, 0.35 * S);
-  for (let i = 0; i < f.f.length; i += 2) ctx.fillRect(f.f[i] / 10 * S - fr / 2, f.f[i + 1] / 10 * S - fr / 2, fr, fr);
-
-  // Creatures: x, y, heading*100, radius*100, hue, energy%, generation, ate.
-  let gen = 0;
-  for (let i = 0; i < f.c.length; i += 8) {
-    const x = f.c[i] / 10 * S, y = f.c[i + 1] / 10 * S, h = f.c[i + 2] / 100;
-    const r = Math.max(3, f.c[i + 3] / 100 * S), hue = f.c[i + 4], e = f.c[i + 5] / 100;
-    gen += f.c[i + 6];
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = hueColor(hue, 0.35 + 0.65 * Math.min(1, e)); ctx.fill();
-    ctx.strokeStyle = hueColor(hue, 1); ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(h) * r * 1.8, y + Math.sin(h) * r * 1.8); ctx.stroke();
-    if (f.c[i + 7]) { ctx.beginPath(); ctx.arc(x, y, r * 2, 0, Math.PI * 2); ctx.strokeStyle = css('--food'); ctx.lineWidth = 2; ctx.stroke(); }
+  const fs = Math.max(4, 0.7 * S * (Z > 1 ? 1 : 1.4));
+  for (let i = 0; i < f.f.length; i += 2) {
+    ctx.beginPath(); ctx.arc(X(f.f[i] / 10), Y(f.f[i + 1] / 10), fs / 2, 0, Math.PI * 2); ctx.fill();
   }
-  const n = f.c.length / 8;
-  const tpd = data.meta.ticks_per_second * data.meta.seconds_per_day;
+
+  // Creatures.
+  let gen = 0;
+  const n = count(f);
+  for (let k = 0; k < n; k++) {
+    const c = creatureAt(f, k); gen += c.gen;
+    const r = Math.max(5, c.r * S * (Z > 1 ? 1 : DRAW_SCALE));
+    drawBody(ctx, X(c.x), Y(c.y), c.h, r, c.hue, { energy: c.energy, biting: c.flags & 2, resting: c.flags & 4, ate: c.flags & 1 });
+  }
+  if (sel) {
+    const r = Math.max(5, sel.r * S * (Z > 1 ? 1 : DRAW_SCALE));
+    ctx.beginPath(); ctx.arc(X(sel.x), Y(sel.y), r * 2.4, 0, Math.PI * 2);
+    ctx.strokeStyle = css('--ink'); ctx.lineWidth = 3; ctx.stroke();
+  }
+
+  const tpd = m.ticks_per_second * m.seconds_per_day;
   $('r-day').textContent = (f.t / tpd).toFixed(2);
   $('r-pop').textContent = n;
   $('r-food').textContent = f.f.length / 2;
   $('r-gen').textContent = n ? (gen / n).toFixed(1) : '–';
   $('scrub').value = frameIdx;
+  drawInspector(sel);
 }
 
+function describe(c) {
+  const parts = [];
+  if (c.flags & 1) parts.push('just ate a pellet');
+  if (c.flags & 4) parts.push('resting to save energy');
+  else if (c.speed > 0.5) parts.push(Math.abs(c.turn) > 0.3 ? `moving and turning ${c.turn > 0 ? 'right' : 'left'}` : 'moving straight ahead');
+  else if (c.speed < -0.2) parts.push('backing up');
+  else parts.push(Math.abs(c.turn) > 0.3 ? `turning on the spot to the ${c.turn > 0 ? 'right' : 'left'}` : 'standing still');
+  if ((c.flags & 2) && !(c.flags & 1)) parts.push('biting');
+  if (c.flags & 8) parts.push(c.energy >= 0.5 && c.age >= 0.25 ? 'trying to have a child' : 'wants to breed but is not ready');
+  const s = parts.join(', ');
+  return s.charAt(0).toUpperCase() + s.slice(1) + '.';
+}
+
+function drawInspector(c) {
+  const el = $('insp-body');
+  if (selected == null) { el.className = 'inspector-empty'; el.innerHTML = 'Click a creature on the map, or press <i>Follow best forager</i>.'; return; }
+  if (!c) { el.className = 'inspector-empty'; el.innerHTML = `Creature #${selected} is not alive at this moment of the clip. It may have died, or not been born yet.`; return; }
+  el.className = '';
+  const life = data.meta.lifespan_days;
+  el.innerHTML = `
+    <div><span class="swatch" style="background:${hsl(c.hue, 50, 50)}"></span><b>Creature #${c.id}</b> · generation ${c.gen}</div>
+    <div class="doing">${describe(c)}</div>
+    <div class="rows">
+      <span>Energy</span><span>${Math.round(c.energy * 100)}%<div class="bar"><div style="width:${Math.min(100, c.energy * 100)}%"></div></div></span>
+      <span>Age</span><span>${c.age.toFixed(2)} of ${life} days max<div class="bar"><div style="width:${Math.min(100, c.age / life * 100)}%"></div></div></span>
+      <span>Pellets eaten</span><span>${c.eaten}</span>
+      <span>Children</span><span>${c.children}</span>
+      <span>Brain</span><span>${c.hidden} neurons</span>
+      <span>Sight range</span><span>${c.vision.toFixed(1)} units</span>
+      <span>Body size</span><span>${(c.r / 0.8).toFixed(2)}× the original</span>
+      <span>Parent</span><span>${c.parent ? '#' + c.parent : 'none (started the world)'}</span>
+    </div>`;
+}
+
+function select(id) { selected = id; if (id == null) zoomed = false; $('zoom').classList.toggle('on', zoomed); drawFrame(); }
+
+$('world').addEventListener('click', e => {
+  const cv = $('world'), rect = cv.getBoundingClientRect();
+  const px = (e.clientX - rect.left) / rect.width * cv.width, py = (e.clientY - rect.top) / rect.height * cv.height;
+  const f = frame(), m = data.meta, base = cv.width / m.world_size;
+  const cur = selected != null ? find(f, selected) : null;
+  const Z = zoomed && cur ? 3.5 : 1, S = base * Z;
+  const ox = zoomed && cur ? cv.width / 2 - cur.x * S : 0, oy = zoomed && cur ? cv.height / 2 - cur.y * S : 0;
+  const wx = (px - ox) / S, wy = (py - oy) / S;
+  let best = null, bd = (Z > 1 ? 3 : 6) ** 2;
+  for (let k = 0; k < count(f); k++) {
+    const c = creatureAt(f, k), d = (c.x - wx) ** 2 + (c.y - wy) ** 2;
+    if (d < bd) { bd = d; best = c.id; }
+  }
+  if (best != null) select(best);
+});
+$('pick-best').onclick = () => {
+  const f = frame(); let best = null;
+  for (let k = 0; k < count(f); k++) { const c = creatureAt(f, k); if (!best || c.eaten > best.eaten) best = c; }
+  if (best) select(best.id);
+};
+$('pick-random').onclick = () => { const f = frame(), n = count(f); if (n) select(creatureAt(f, Math.floor(Math.random() * n)).id); };
+$('zoom').onclick = () => { if (selected == null) $('pick-best').onclick(); zoomed = !zoomed; $('zoom').classList.toggle('on', zoomed); drawFrame(); };
+$('clear').onclick = () => select(null);
+
+function drawSkill() {
+  const a = data.meta.assay, el = $('skill');
+  if (!a) { $('skill-card').style.display = 'none'; return; }
+  const max = Math.max(a.population.top_quartile, a.random.top_quartile, 1);
+  const row = (label, v, color) => `<div class="skill"><span>${label}</span><div class="bar"><div style="width:${v / max * 100}%;background:${color}"></div></div><b>${v.toFixed(1)}</b></div>`;
+  const who = data.meta.control ? 'This run\'s creatures' : 'Evolved creatures';
+  const ratio = a.random.mean > 0 ? a.population.mean / a.random.mean : 0;
+  el.innerHTML =
+    `<div class="explain" style="margin-top:4px">Average pellets eaten in 60 seconds (${a.n} creatures each):</div>` +
+    row(who, a.population.mean, css('--accent')) +
+    row('Random brains', a.random.mean, css('--muted')) +
+    `<div class="explain" style="margin-top:10px">The best quarter: ${a.population.top_quartile.toFixed(1)} vs ${a.random.top_quartile.toFixed(1)} pellets. ` +
+    `${Math.round(a.population.share_eating * 100)}% ate something, vs ${Math.round(a.random.share_eating * 100)}% of random brains. ` +
+    (data.meta.control ? '' : ratio >= 1.5 ? `Evolution has made them about ${ratio.toFixed(0)}× better foragers.` : 'Not clearly better than random yet.') + `</div>`;
+}
+
+const charts = {};
 function lineChart(id, xs, series, opts = {}) {
   const cv = $(id), dpr = window.devicePixelRatio || 1;
   const w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w * dpr; cv.height = h * dpr;
   const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
-  const L = 38, R = 8, T = 8, B = 20;
+  const L = 40, R = 10, T = 8, B = 20;
   let lo = opts.min ?? Infinity, hi = -Infinity;
   for (const s of series) for (const v of s.values) { if (opts.min === undefined) lo = Math.min(lo, v); hi = Math.max(hi, v); }
   if (!isFinite(lo)) lo = 0; if (hi <= lo) hi = lo + 1;
-  const pad = (hi - lo) * 0.05; hi += pad; if (opts.min === undefined) lo -= pad;
+  const pad = (hi - lo) * 0.06; hi += pad; if (opts.min === undefined) lo -= pad;
   const x0 = xs[0] ?? 0, x1 = xs[xs.length - 1] ?? 1;
   const X = v => L + (v - x0) / (x1 - x0 || 1) * (w - L - R);
   const Y = v => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
@@ -174,13 +383,27 @@ function lineChart(id, xs, series, opts = {}) {
     ctx.textAlign = 'right'; ctx.fillText(Math.abs(hi - lo) < 5 ? v.toFixed(2) : Math.round(v), L - 6, y + 4);
   }
   ctx.textAlign = 'center';
-  const days = Math.ceil(x1);
-  const step = Math.max(1, Math.ceil(days / Math.max(1, Math.floor((w - L - R) / 48))));
-  for (let d = 0; d <= days; d += step) ctx.fillText(d === 0 ? 'day 0' : d, X(d), h - 5);
+  const days = Math.ceil(x1), first = Math.floor(x0);
+  const step = Math.max(1, Math.ceil((days - first) / Math.max(1, Math.floor((w - L - R) / 52))));
+  for (let d = first; d <= days; d += step) ctx.fillText(d === first ? `day ${d}` : d, X(d), h - 5);
+  // Shade the part of history this replay's clips come from.
+  const m = data.meta;
+  if (m.start_day > 0) { ctx.fillStyle = css('--bg'); ctx.globalAlpha = 0.6; ctx.fillRect(X(x0), T, X(m.start_day) - X(x0), h - T - B); ctx.globalAlpha = 1; }
   for (const s of series) {
     ctx.beginPath(); ctx.strokeStyle = s.color; ctx.lineWidth = 2;
     s.values.forEach((v, i) => { const x = X(xs[i]), y = Y(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
     ctx.stroke();
+  }
+  charts[id] = { xs, series, X, Y, L, R, T, B, w, h, opts };
+  if (opts.hover != null) {
+    const i = opts.hover, x = X(xs[i]);
+    ctx.strokeStyle = css('--ink'); ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, h - B); ctx.stroke(); ctx.globalAlpha = 1;
+    const text = `day ${xs[i].toFixed(1)}: ` + series.map(s => `${s.name} ${s.fmt ? s.fmt(s.values[i]) : s.values[i]}`).join(', ');
+    ctx.font = '12px -apple-system, sans-serif'; const tw = ctx.measureText(text).width + 12;
+    const bx = Math.min(Math.max(L, x - tw / 2), w - R - tw);
+    ctx.fillStyle = css('--panel'); ctx.globalAlpha = 0.92; ctx.fillRect(bx, T, tw, 20); ctx.globalAlpha = 1;
+    ctx.fillStyle = css('--ink'); ctx.textAlign = 'left'; ctx.fillText(text, bx + 6, T + 14);
+    for (const s of series) { ctx.beginPath(); ctx.arc(x, Y(s.values[i]), 3.5, 0, Math.PI * 2); ctx.fillStyle = s.color; ctx.fill(); }
   }
 }
 
@@ -188,27 +411,54 @@ function smooth(v, k = 6) {
   return v.map((_, i) => { let s = 0, n = 0; for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++) { s += v[j]; n++; } return s / n; });
 }
 
+let chartDefs = {};
 function drawCharts() {
   const s = data.stats, d = s.day;
-  lineChart('c-pop', d, [{ values: s.population, color: css('--accent') }, { values: s.food.map(v => v / 10), color: css('--food') }], { min: 0 });
-  lineChart('c-forage', d, [{ values: smooth(s.food_per_min), color: css('--accent') }], { min: 0 });
-  lineChart('c-gen', d, [{ values: s.mean_generation, color: css('--accent') }], { min: 0 });
-  const genes = [
-    ['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
-    ['leg speed', s.mean_speed, '#8a5fa8'], ['vision range', s.mean_vision, '#4f9a7d'],
-  ];
-  lineChart('c-genes', d, genes.map(([, v, c]) => ({ values: v.map(x => x / (v[0] || 1)), color: c })));
-  $('gene-legend').innerHTML = genes.map(([n, , c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
+  const r1 = v => v.toFixed(1), r2 = v => v.toFixed(2);
+  chartDefs = {
+    'c-pop': () => [[{ name: 'creatures', values: s.population, color: css('--accent'), fmt: Math.round },
+                     { name: 'food', values: s.food.map(v => v / 10), color: css('--food'), fmt: v => Math.round(v * 10) }], { min: 0 }],
+    'c-gen': () => [[{ name: 'average generation', values: s.mean_generation, color: css('--accent'), fmt: r1 }], { min: 0 }],
+    'c-genes': () => {
+      const genes = [['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
+                     ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d']];
+      $('gene-legend').innerHTML = genes.map(([n, , c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
+      return [genes.map(([n, v, c]) => ({ name: n, values: v.map(x => x / (v[0] || 1)), color: c, fmt: r2 })), {}];
+    },
+    'c-forage': () => [[{ name: 'pellets per minute', values: smooth(s.food_per_min), color: css('--accent'), fmt: r1 }], { min: 0 }],
+  };
+  for (const [id, def] of Object.entries(chartDefs)) { const [series, opts] = def(); lineChart(id, d, series, opts); }
+}
+for (const id of ['c-pop', 'c-gen', 'c-genes', 'c-forage']) {
+  const cv = $(id);
+  cv.addEventListener('mousemove', e => {
+    const c = charts[id]; if (!c) return;
+    const rect = cv.getBoundingClientRect(), x = e.clientX - rect.left;
+    let best = 0, bd = Infinity;
+    c.xs.forEach((v, i) => { const dd = Math.abs(c.X(v) - x); if (dd < bd) { bd = dd; best = i; } });
+    const [series, opts] = chartDefs[id](); lineChart(id, c.xs, series, { ...opts, hover: best });
+  });
+  cv.addEventListener('mouseleave', () => { const [series, opts] = chartDefs[id](); lineChart(id, data.stats.day, series, opts); });
+}
+
+function drawKey() {
+  const k = (id, fn) => { const cv = $(id), ctx = cv.getContext('2d'); ctx.clearRect(0, 0, 52, 52); ctx.fillStyle = css('--ground'); ctx.fillRect(0, 0, 52, 52); fn(ctx); };
+  k('k-creature', c => drawBody(c, 22, 26, 0, 12, 150, { energy: 0.8 }));
+  k('k-bite', c => drawBody(c, 22, 26, 0, 12, 30, { energy: 0.8, biting: true, ate: true }));
+  k('k-rest', c => drawBody(c, 22, 26, 0, 12, 210, { energy: 0.8, resting: true }));
+  k('k-food', c => { c.fillStyle = css('--food'); for (const [x, y] of [[14, 18], [30, 14], [24, 32], [38, 36]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
+  k('k-patch', c => { c.beginPath(); c.arc(26, 26, 22, 0, Math.PI * 2); c.fillStyle = css('--patch'); c.globalAlpha = 0.7; c.fill(); c.globalAlpha = 1; });
+  k('k-cone', c => { c.beginPath(); c.moveTo(8, 26); c.arc(8, 26, 40, -0.6, 0.6); c.closePath(); c.fillStyle = hsl(150, 60, 55, 0.25); c.fill(); c.strokeStyle = hsl(150, 60, 40, 0.6); c.lineWidth = 1.5; c.stroke(); });
 }
 
 function tick(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (data && playing) {
-    const clip = data.clips[clipIdx];
     const fps = data.meta.ticks_per_second / data.meta.record_every;
     accum += dt * fps * +$('speed').value;
-    while (accum >= 1) { accum -= 1; frameIdx = (frameIdx + 1) % clip.frames.length; }
-    drawFrame();
+    let moved = false;
+    while (accum >= 1) { accum -= 1; frameIdx = (frameIdx + 1) % frames().length; moved = true; }
+    if (moved) drawFrame();
   }
   requestAnimationFrame(tick);
 }
@@ -217,7 +467,7 @@ $('clip').onchange = e => setClip(e.target.value);
 $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; };
 $('scrub').oninput = e => { frameIdx = +e.target.value; drawFrame(); };
 window.addEventListener('resize', () => data && drawCharts());
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (data) { drawCharts(); drawFrame(); } });
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (data) { drawCharts(); drawFrame(); drawKey(); drawSkill(); } });
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => {
   e.preventDefault();
