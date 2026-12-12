@@ -1,0 +1,115 @@
+# Veldt Roadmap
+
+Veldt is a calm, one-click Mac sandbox where nothing is scripted. Creatures have bodies, local senses and a handful of muscles. Foraging, sheltering, tool use, group defense and fire use should come out of physics and evolution, not out of rules.
+
+This roadmap merges the original design blueprint with the ideas from our follow-up discussion. Items marked **(rec)** are recommendations that came out of that discussion and have not been formally approved yet. They are easy to drop or reorder.
+
+---
+
+## Guiding principles
+
+1. **No named behaviors.** Creatures only get continuous actuators (thrust, turn, bite, grab, signal, rest, reproduce). Anything interesting must be a physical consequence.
+2. **Local senses only.** No creature reads world truth. Everything it knows comes from rays, scent, sound, touch and its own body.
+3. **Problems before solutions.** A behavior only evolves if the world poses a problem that the behavior solves. Every emergence goal below is paired with the pressure that makes it pay off.
+4. **Deterministic core (rec).** Fixed timestep and seeded random streams. The same seed and settings give the same world, tick for tick. That gives us replays, reproducible bugs and cheap save/load.
+5. **Measure, don't guess (rec).** Every emergence goal has a metric. Highlights fire on metrics, not on hand-written story rules.
+6. **Cool by default.** One or two threads while watching. All-core runs only on explicit fast-forward.
+
+## Targets (rec)
+
+| What | Target |
+| :--- | :--- |
+| Main creatures | 100 to 300 alive at once |
+| Wildlife | up to 1,000 animals on small cheap brains |
+| World | 160 × 160 units, continuous 2D |
+| Sim rate | 30 ticks per simulated second, fixed dt |
+| Watching budget | 1 to 2 cores at 1× to 5× |
+| Fast-forward | at least 100× real time, headless |
+
+---
+
+## Phase 0 — Headless core and debug view (rec, in progress)
+
+**Goal:** prove that creatures can evolve to forage before any 3D, Mac app or networking work starts.
+
+- C++20 core built as a library (`veldt_core`), with a headless command line runner.
+- Deterministic: fixed dt, seeded PCG random streams, stable iteration order, a world hash for tests.
+- Continuous 2D world with a spatial hash.
+- Plants as fertile patches that drop food pellets. Patches drift with the seasons, so a fixed route never stays good.
+- Creatures with energy, age, health, size and speed genes.
+- Recurrent neural brain with an evolvable hidden-unit count and a metabolic cost per neuron (rec).
+- Senses: vision rays, bilateral food scent, body state, and a memory of the last actions.
+- Actuators: all 7 slots wired. Grab and signal are present but have no effect yet.
+- Asexual reproduction with mutation. Hall-of-fame reseeding when the population collapses.
+- Curriculum (rec): start with plenty of food and make it scarcer over the first simulated days, so random brains survive long enough for evolution to get going.
+- Stats over time: population, births, deaths, mean generation, food eaten per creature, brain size.
+- 2D top-down debug view: a single HTML page that replays a recorded run (no install needed).
+- Unit tests for determinism, spatial hash, brain and lifecycle.
+
+**Done when:** a run from random brains reliably ends with creatures that eat clearly more food per lifetime than random brains do, and the same seed gives the same result every time.
+
+## Phase 1 — Living world and playable v1
+
+- Terrain heightmap, water, temperature, day/night and seasons.
+- Environmental fields on bilinear grids: temperature, wind, moisture, and 4 scent channels (plant, meat, smoke, social pheromone).
+- Loose physical objects: fruit and seeds, wood and branches, stones, meat and carcasses. Each has mass, radius, friction, flammability and nutrition.
+- Full body homeostasis: energy, fat, hydration, body temperature, health, stamina, age.
+- Evolvable body genes: size, leg/speed ratio, coat insulation, plant/meat digestion, sensory cone, plasticity rate.
+- Sexual reproduction with mate choice (rec), so useful traits from two lineages can merge.
+- Speciation by genetic distance, with protection for young species (rec).
+- Kin scent (rec): relatives smell alike, so helping family can evolve.
+- **Neural wildlife (rec):** grazers and wolves on tiny nets (about 12 inputs, 8 hidden, 3 outputs). Cheap senses from the spatial hash instead of rays, brain updates about 5 times a second, no plasticity. Guardrails: cap wolf mutation rate and reseed wolves or grazers when numbers crash, so neither side wipes the other out.
+- **Group defense as physics (rec):** bites from several attackers stack, wolves pay a real cost when attacked, and the signal actuator carries sound. Mobbing and alarm calls can then evolve on their own.
+- **Watchfulness tradeoff (rec):** looking around (wide vision) and eating (head down) compete, so groups can share watch duty.
+- Core embedded in the Swift app as a library, called directly (rec). This replaces the child process and local WebSocket from the blueprint. The headless runner stays for fast-forward and experiments.
+- Mac app: Swift shell with `WKWebView`, Three.js diorama at 30 fps, Play/Pause/Speed, 3-card sidebar (Vitals, Inspector, Highlights).
+
+**Emergence goals:** foraging, fleeing wolves, grouping. **Metrics:** food per lifetime, wolf kills per 1,000 creature-days, mean nearest-neighbour distance when a wolf is near.
+
+## Phase 2 — Shelter, fire, tools and learning
+
+- Wind attenuation by piled objects and terrain. Trapped body heat. Shelter becomes a warm, calm spot, with no build rule.
+- Heat and fire: ignition, spread, radiant warmth, cooking meat, wolves avoid heat.
+- **Lifetime plasticity** as reward-modulated Hebbian learning with eligibility traces, driven by drops in homeostatic need.
+- **Plasticity toggle (rec):** run with and without it on the same seeds and compare, so we know whether learning helps.
+- **Held-object physics for tools (rec):**
+  - Hardness and mass of a held object multiply bite force.
+  - Hard-shelled nuts that are rich in calories but only crack above a force threshold.
+  - Length extends reach. Some fruit hangs out of reach without a stick.
+  - Sharpness speeds up eating carcasses.
+  - Push as well as grab, since pushing is easier for evolution to find than carrying.
+  - Release with force, so a thrown stone deals damage. Useful against wolves too.
+  - Tool making stays physically possible (striking stone on stone chips off a sharp flake) but is a stretch goal. Expect it to be rare.
+- **Childhood (rec):** offspring are born small and weak, parents can feed and guard them. A longer childhood gives more time to learn.
+- **Social learning (rec):** creatures sense what nearby creatures are doing and eating. Copying a successful neighbour spreads a discovery without waiting for genes.
+- **Unpredictable world (rec):** food patches move each season, plus occasional droughts and cold years. Instinct wins in a stable world, learning wins in a changing one.
+- Live neural firing graph in the Inspector.
+- Highlights detector built on metrics (rec), for example:
+  - Time spent near objects when cold
+  - Objects carried per creature-day
+  - First nut cracked with a held stone
+  - Share of wolf encounters that end with a group attack
+
+**Emergence goals, honestly ranked:** resting behind rocks to keep warm (likely, early), simple tool use like cracking nuts (plausible), carrying objects to build shelter (hard), tending fire (hard), making tools (stretch).
+
+## Phase 3 — Analytics, fast-forward and god tools
+
+- Analytics view: population and wildlife curves, trait distributions, lineage and speciation tree.
+- 100× headless fast-forward (all cores, explicit only).
+- Hall-of-fame auto-recovery and Harsh Mode.
+- Save/load slots. Determinism makes these small: seed, settings and a snapshot.
+- God tools: drop food, wood or stones, spark fire, cold snap or warm front, raise or lower terrain.
+
+## Phase 4 — Polish and tuning
+
+- Acoustic and pheromone communication polish.
+- Visual polish: animation, water, overlays.
+- M4 Air thermal tuning.
+
+---
+
+## Open questions for Patrick
+
+1. Are the **(rec)** items in? In particular: Phase 0 before the app, core as an in-process library, and wildlife on small neural nets.
+2. Population target of 100 to 300 creatures: right ballpark?
+3. Should the repo go on GitHub? Then other threads can build pieces in parallel.
