@@ -1,6 +1,9 @@
 #include "test.hpp"
 #include "veldt/brain.hpp"
 #include "veldt/genome.hpp"
+#include "veldt/world.hpp"
+
+#include <cmath>
 
 using namespace veldt;
 
@@ -101,4 +104,43 @@ TEST(genome_growing_brain_is_neutral) {
         const auto rb = b.step(grown, x);
         for (int o = 0; o < kOutputs; ++o) CHECK(ra[o] == rb[o]);
     }
+}
+
+TEST(reward_strengthens_the_action_variations_that_paid_off) {
+    // Reward follows whenever output 0 was pushed up while the bias input
+    // was on: the learned change on that link should grow, others not.
+    Config cfg;
+    Rng rng(5);
+    Genome g = Genome::random(rng, 2);
+    Brain b;
+    std::array<float, kInputs> x{};
+    x[in::kBias] = 1.0f;
+    b.learn(g, 1.0f, cfg);
+    for (int t = 0; t < 3000; ++t) {
+        b.step(g, x);
+        std::array<float, kOutputs> wobble{};
+        for (auto& w : wobble) w = rng.normal();
+        b.trace(g, wobble, cfg);
+        if (wobble[0] > 0.5f) b.feel(0.05f);
+        b.learn(g, 1.0f, cfg);
+    }
+    const float target = b.dw_direct[static_cast<size_t>(0 * kInputs + in::kBias)];
+    const float other = b.dw_direct[static_cast<size_t>(1 * kInputs + in::kBias)];
+    CHECK(target > 0.2f);
+    CHECK(std::fabs(other) < target * 0.3f);
+}
+
+TEST(learning_off_leaves_brains_as_born) {
+    Config cfg;
+    cfg.seed = 3;
+    cfg.learning = false;
+    World w(cfg);
+    for (int i = 0; i < 600; ++i) w.step();
+    for (const auto& c : w.creatures()) CHECK(c.brain.learned_amount() == 0.0f);
+    cfg.learning = true;
+    World w2(cfg);
+    for (int i = 0; i < 600; ++i) w2.step();
+    float total = 0.0f;
+    for (const auto& c : w2.creatures()) total += c.brain.learned_amount();
+    CHECK(total > 0.0f);
 }

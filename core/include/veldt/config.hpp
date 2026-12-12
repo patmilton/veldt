@@ -239,6 +239,24 @@ struct Config {
     // --- Stats ------------------------------------------------------------
     int stats_interval_ticks = 300;   // one sample every 10 simulated seconds
 
+    // --- Lifetime learning (save format v9) ---------------------------------
+    // Reward-modulated Hebbian learning on the links into the actions. A
+    // learner adds small random variations to its actions, and each link
+    // keeps a fading trace of "this sense or thought was active while this
+    // action was pushed up (or down)". Eating, drinking and having a child
+    // feel good, and losing health (a bite, thirst, cold) hurts. Recent
+    // traces are strengthened after something better than usual and weakened
+    // after something worse. What is learned is not inherited. New fields go
+    // at the end of Config.
+    bool  learning = true;
+    float learn_rate = 2.0f;      // x the plasticity gene
+    float learn_trace = 0.95f;    // trace kept per tick (about a second at 30 Hz)
+    float learn_gain = 10.0f;     // how hard a reward counts
+    float learn_forget = 0.0002f; // learned changes fade by this share per tick
+    float learn_max = 1.0f;       // largest learned change to one link
+    float learn_explore = 0.3f;   // size of the random variations a learner tries
+    float learn_birth_reward = 0.3f;  // wellbeing felt on having a child
+
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
 };

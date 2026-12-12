@@ -176,6 +176,9 @@ struct StatsSample {
     int year_event = 0;       // 0 none, 1 drought, 2 hard winter
     // Share of births in the window that had two parents.
     float two_parent_share = 0.0f;
+    // Save format v9 (new fields go at the end).
+    float mean_plasticity = 0.0f;  // plasticity gene
+    float mean_learned = 0.0f;     // mean size of learned link changes x100
 };
 
 struct BrainSnapshot {
@@ -265,6 +268,8 @@ public:
     std::vector<Genome> relatives_of(uint64_t id, bool whole_species) const;
     // Switch refilling on or off for this world (the "allow extinction" switch).
     void set_reseed(bool on) { cfg_.reseed = on; }
+    // Switch lifetime learning on or off for this world.
+    void set_learning(bool on) { cfg_.learning = on; }
 
     // Setup helpers for tests and, later, god tools.
     uint64_t add_creature(const Genome& g, Vec2 pos, float heading, float energy_fraction,

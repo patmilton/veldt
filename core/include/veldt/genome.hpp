@@ -91,6 +91,9 @@ struct Genome {
     std::array<float, 3> kin_tag{};
     float coat = 0.3f;     // insulation: warm in winter, hot in summer
     float diet = 0.2f;     // 0 plants only .. 1 meat only
+    // How strongly experience reshapes this brain during its life (x the
+    // world's learn_rate). 0 is pure instinct. Added in save format v9.
+    float plasticity = 1.0f;
 
     static Genome random(Rng& rng, int hidden = 8);
     // A child of two parents: each hidden neuron (with all its links), each

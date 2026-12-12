@@ -130,6 +130,7 @@ struct Shared {
     std::string notice;          // last result of a family save or new world, for the page
     float extinct_day = -1.0f;   // set when the creatures die out with refilling off
     bool reseed = true;
+    bool learning = true;
     uint64_t world_number = 0;   // changes when a new world starts, so the page reloads
 };
 
@@ -499,7 +500,11 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
             const auto part = split(c, '\t');
             if (c == "save") do_save();
             else if (c == "assay") run_assay(world, sh, assay_worker);
-            else if (part[0] == "extinction" && part.size() == 2) {
+            else if (part[0] == "learning" && part.size() == 2) {
+                world.set_learning(part[1] == "1");
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.learning = world.config().learning;
+            } else if (part[0] == "extinction" && part.size() == 2) {
                 world.set_reseed(part[1] != "1");
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.reseed = world.config().reseed;
@@ -571,6 +576,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.brain_json = "null";
                 sh.extinct_day = -1.0f;
                 sh.reseed = world.config().reseed;
+                sh.learning = world.config().learning;
                 ++sh.world_number;
             } else if (part[0] == "load_world" && part.size() == 2) {
                 const std::string& file = part[1];
@@ -614,6 +620,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                         sh.brain_json = "null";
                         sh.extinct_day = (world.creatures().empty() && !world.config().reseed) ? world.day() : -1.0f;
                         sh.reseed = world.config().reseed;
+                        sh.learning = world.config().learning;
                         sh.paused = false;
                         ++sh.world_number;
                     }
@@ -756,7 +763,7 @@ std::string status_json(Shared& sh, const Options& o) {
       << ",\"save_error\":" << encode::json_string(sh.save_error) << ",\"world_path\":" << encode::json_string(o.world_path)
       << ",\"stats_count\":" << sh.stats.size() << ",\"assay_running\":" << (sh.assay_running ? "true" : "false")
       << ",\"assay_day\":" << sh.assay_day << ",\"assay\":" << sh.assay_json
-      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
+      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"learning\":" << (sh.learning ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
       << ",\"world_number\":" << sh.world_number << ",\"highlights_count\":" << sh.highlights_count
       << ",\"notice\":" << encode::json_string(sh.notice) << '}';
     return s.str();
@@ -832,6 +839,7 @@ void handle(int fd, Shared& sh, const Options& o) {
             sh.speed = v;
             sh.paused = false;
         } else if (cmd == "save" || cmd == "assay") sh.commands.push_back(cmd);
+        else if (cmd == "learning") sh.commands.push_back("learning\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "extinction") sh.commands.push_back("extinction\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "save_family") {
             const std::string by = query_param(query, "by") == "species" ? "species" : "family";
@@ -891,6 +899,7 @@ int main(int argc, char** argv) {
     sh.tick = world->tick();
     sh.day = world->day();
     sh.reseed = world->config().reseed;
+    sh.learning = world->config().learning;
     sh.families_json = list_families(o);
     sh.worlds_json = list_worlds(o);
 

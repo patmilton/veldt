@@ -81,8 +81,8 @@ Patrick preferred watching the world in real time over picking moments from a re
 
 - Wind attenuation by piled objects and terrain. Trapped body heat. Shelter becomes a warm, calm spot, with no build rule.
 - Heat and fire: ignition, spread, radiant warmth, cooking meat, wolves avoid heat.
-- **Lifetime plasticity** as reward-modulated Hebbian learning with eligibility traces, driven by drops in homeostatic need.
-- **Plasticity toggle (rec):** run with and without it on the same seeds and compare, so we know whether learning helps.
+- **Lifetime plasticity** as reward-modulated Hebbian learning with eligibility traces, driven by drops in homeostatic need. (Done, save format v9: learners try small random variations on their actions; food, water and children reward them, getting hurt punishes them; a plasticity gene sets how much. Learned changes are not inherited.)
+- **Plasticity toggle (rec):** run with and without it on the same seeds and compare, so we know whether learning helps. (Done: "Lifetime learning" switch on the live page. First result: learners forage a little better alone, about 2–5%, and eat about 20% more in the world, but populations are no larger yet and the learning gene drifts slightly down. Expect learning to matter more once the world changes faster than genes can follow.)
 - **Held-object physics for tools (rec):**
   - Hardness and mass of a held object multiply bite force.
   - Hard-shelled nuts that are rich in calories but only crack above a force threshold.
@@ -94,7 +94,7 @@ Patrick preferred watching the world in real time over picking moments from a re
 - **Childhood (rec):** offspring are born small and weak, parents can feed and guard them. A longer childhood gives more time to learn.
 - **Social learning (rec):** creatures sense what nearby creatures are doing and eating. Copying a successful neighbour spreads a discovery without waiting for genes.
 - **Unpredictable world (rec):** food patches move each season, plus occasional droughts and cold years. Instinct wins in a stable world, learning wins in a changing one.
-- Live neural firing graph in the Inspector.
+- Live neural firing graph in the Inspector. (Done: live brain view.)
 - Highlights detector built on metrics (rec), for example:
   - Time spent near objects when cold
   - Objects carried per creature-day

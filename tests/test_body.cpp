@@ -30,6 +30,7 @@ Config body_arena() {
     cfg.curriculum_days = 0.0f;
     cfg.feature_fade_days = 0.0f;
     cfg.terrain = false;
+    cfg.learning = false;
     return cfg;
 }
 

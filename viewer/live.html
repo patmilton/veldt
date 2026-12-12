@@ -37,6 +37,7 @@
         <button id="clear">Clear selection</button>
         <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
         <label class="check" title="When on, the world is never refilled from its best past creatures, so they can die out"><input type="checkbox" id="extinction"> Allow extinction</label>
+        <label class="check" title="When on, creatures learn during their lives from what felt good or bad. What they learn is not passed on; only the learning gene is."><input type="checkbox" id="learning"> Lifetime learning</label>
       </div>
       <div class="extinct" id="extinct" hidden></div>
       <div class="readout">
@@ -152,8 +153,8 @@
         <div class="legend"></div>
       </div>
       <div class="chart-block" data-tab="bodies">
-        <h2>Bodies: water, fat, coat and diet</h2>
-        <p class="explain">Averages over all creatures. Water and fat are store fullness; coat (insulation) and diet (meat share) are genes that started at about 30 and 20.</p>
+        <h2>Bodies: water, fat, coat, diet and learning</h2>
+        <p class="explain">Averages over all creatures. Water and fat are store fullness; coat (insulation) and diet (meat share) are genes that started at about 30 and 20. The learning gene (started at 100) sets how much a creature changes its own brain during its life from what felt good (food, water, a child) or bad (getting hurt); "learned so far" is how much they have changed. If learning does not pay, the gene drifts down.</p>
         <canvas class="chart" id="c-body"></canvas>
         <div class="legend"></div>
       </div>
@@ -263,6 +264,7 @@ function showStatus() {
   $('play').textContent = s.paused ? 'Play' : 'Pause';
   for (const b of $('speeds').children) b.classList.toggle('on', !s.paused && +b.dataset.x === s.speed);
   $('extinction').checked = !s.reseed;
+  if (s.learning != null) { $('learning').checked = s.learning; meta.learning = s.learning; }
   $('extinct').hidden = !(s.extinct_day >= 0);
   if (s.extinct_day >= 0) $('extinct').textContent = `The creatures died out on day ${s.extinct_day.toFixed(1)}. Start a new world below, perhaps from a saved family.`;
   if (s.notice !== lastNotice) { lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); refreshWorlds(); }
@@ -388,6 +390,7 @@ for (const b of $('chart-tabs').children) b.onclick = () => applyTab(b.dataset.t
 $('save').onclick = () => control('save');
 $('assay').onclick = () => control('assay');
 $('extinction').onchange = e => control('extinction', `&on=${e.target.checked ? 1 : 0}`);
+$('learning').onchange = e => control('learning', `&on=${e.target.checked ? 1 : 0}`);
 const saveAs = by => {
   if (selected == null) return;
   const name = prompt(by === 'species' ? 'Name for this species:' : 'Name for this family:', `Day ${Math.floor(curr.t / (meta.ticks_per_second * meta.seconds_per_day))} ${by}`);

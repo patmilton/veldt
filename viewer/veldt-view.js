@@ -27,6 +27,7 @@ const VV = (() => {
         body: F.hydration_pct != null ? { hyd: g('hydration_pct') / 100, temp: g('temp100') / 100, fat: g('fat_pct') / 100,
           stamina: g('stamina_pct') / 100, coat: g('coat100') / 100, diet: g('diet100') / 100, species: g('species'), held: g('held_kind') } : null,
         family: F.family != null ? g('family') : 0,
+        plasticity: F.plasticity100 != null ? g('plasticity100') / 100 : null, learned: F.learned1000 != null ? g('learned1000') / 1000 : 0,
       });
     }
     const wolves = [];
@@ -351,6 +352,7 @@ const VV = (() => {
         <span>Coat</span><span>${c.body.coat.toFixed(2)} (started at 0.30)</span>
         <span>Diet</span><span>${c.body.diet < 0.35 ? 'plant eater' : c.body.diet > 0.65 ? 'meat eater' : 'eats both'} (${c.body.diet.toFixed(2)})</span>
         <span>Species</span><span>#${c.body.species}</span>` : ''}
+        ${c.plasticity != null ? `<span>Learning</span><span>${c.plasticity === 0 ? 'none (pure instinct)' : `gene ${c.plasticity.toFixed(2)} (started at 1.00)`}${meta.learning === false ? ', switched off' : `, learned so far ${(c.learned * 100).toFixed(1)}`}</span>` : ''}
         ${c.family && meta.families && meta.families[c.family - 1] ? `<span>Founding family</span><span><i class="fam-dot" style="background:${FAMILY_COLORS[c.family - 1]}"></i>${esc(meta.families[c.family - 1])}</span>` : ''}
       </div>`;
   }
@@ -567,6 +569,10 @@ const VV = (() => {
         { name: 'fat store %', values: smooth(s.fat.map(v => v * 100)), color: '#c9a227', fmt: Math.round },
         { name: 'coat ×100', values: s.coat.map(v => v * 100), color: '#8a5fa8', fmt: Math.round },
         { name: 'meat diet ×100', values: s.diet.map(v => v * 100), color: '#c0492f', fmt: Math.round },
+        ...(s.plasticity ? [
+          { name: 'learning gene ×100', values: s.plasticity.map(v => v * 100), color: '#4f9a7d', fmt: Math.round },
+          { name: 'learned so far ×10', values: smooth(s.learned.map(v => v * 10)), color: '#6b625a', fmt: Math.round },
+        ] : []),
       ] : [];
     }
     if (ids.objects) {

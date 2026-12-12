@@ -85,6 +85,7 @@ Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
     if (rng.chance(0.5f)) c.hue = b.hue;
     if (rng.chance(0.5f)) c.coat = b.coat;
     if (rng.chance(0.5f)) c.diet = b.diet;
+    if (rng.chance(0.5f)) c.plasticity = b.plasticity;
     for (size_t i = 0; i < c.kin_tag.size(); ++i) c.kin_tag[i] = 0.5f * (a.kin_tag[i] + b.kin_tag[i]);
     return c;
 }
@@ -119,6 +120,7 @@ Genome Genome::mutated(Rng& rng, const Config& cfg) const {
     for (auto& t : c.kin_tag) t += rng.normal() * 0.1f;
     c.coat = std::clamp(coat + rng.normal() * cfg.mut_body_sigma * 0.5f, 0.0f, 1.5f);
     c.diet = std::clamp(diet + rng.normal() * cfg.mut_body_sigma * 0.5f, 0.0f, 1.0f);
+    c.plasticity = std::clamp(plasticity + rng.normal() * cfg.mut_body_sigma * 2.0f, 0.0f, 4.0f);
     return c;
 }
 
@@ -154,6 +156,7 @@ float Genome::distance(const Genome& o) const {
     add(vision * 0.1f, o.vision * 0.1f);
     add(coat, o.coat);
     add(diet, o.diet);
+    add(plasticity * 0.25f, o.plasticity * 0.25f);
     return n ? static_cast<float>(sum / static_cast<double>(n)) : 0.0f;
 }
 

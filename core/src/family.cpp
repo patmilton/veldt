@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
 
+#include "snapshot_v8.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -48,7 +50,9 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
         set_error(error, path + " is not a Veldt family file");
         return std::nullopt;
     }
-    if (!get(gsize) || gsize != sizeof(Genome)) {
+    // Families saved before lifetime learning (save format v8) hold shorter
+    // genomes; they are widened with the new genes at their defaults.
+    if (!get(gsize) || (gsize != sizeof(Genome) && gsize != sizeof(v8::Genome))) {
         set_error(error, "family was saved by a different build of Veldt");
         return std::nullopt;
     }
@@ -61,7 +65,15 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
         return std::nullopt;
     }
     f.genomes.resize(count);
-    if (!in.read(reinterpret_cast<char*>(f.genomes.data()), static_cast<std::streamsize>(sizeof(Genome) * count))) {
+    if (gsize == sizeof(v8::Genome) && gsize != sizeof(Genome)) {
+        std::vector<v8::Genome> old(count);
+        if (!in.read(reinterpret_cast<char*>(old.data()), static_cast<std::streamsize>(sizeof(v8::Genome) * count))) {
+            set_error(error, "truncated family file");
+            return std::nullopt;
+        }
+        for (size_t i = 0; i < count; ++i)
+            std::memcpy(static_cast<void*>(&f.genomes[i]), &old[i], std::min(sizeof(v8::Genome), offsetof(Genome, plasticity)));
+    } else if (!in.read(reinterpret_cast<char*>(f.genomes.data()), static_cast<std::streamsize>(sizeof(Genome) * count))) {
         set_error(error, "truncated family file");
         return std::nullopt;
     }

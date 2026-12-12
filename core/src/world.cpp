@@ -481,8 +481,20 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
 }
 
 void World::think(Creature& c) {
+    const bool learns = cfg_.learning && cfg_.heredity && c.genome.plasticity > 0.0f;
+    if (learns) {
+        c.brain.learn(c.genome, c.health / c.max_health, cfg_);
+    }
     const auto x = sense(c, rng_.range(-1.0f, 1.0f));
-    const auto& raw = c.brain.step(c.genome, x);
+    auto raw = c.brain.step(c.genome, x);
+    // A learner tries small random variations on what its brain says, and
+    // learns from which variations turned out well (see Brain::trace).
+    std::array<float, kOutputs> wobble{};
+    if (learns)
+        for (int o = 0; o < kOutputs; ++o) {
+            wobble[static_cast<size_t>(o)] = rng_.normal();
+            raw[static_cast<size_t>(o)] += cfg_.learn_explore * std::min(1.0f, c.genome.plasticity) * wobble[static_cast<size_t>(o)];
+        }
     c.act[out::kThrust] = std::clamp(std::tanh(raw[out::kThrust]), -0.3f, 1.0f);
     c.act[out::kTurn] = std::tanh(raw[out::kTurn]);
     c.act[out::kBite] = sigmoid(raw[out::kBite]);
@@ -490,6 +502,9 @@ void World::think(Creature& c) {
     c.act[out::kSignal] = sigmoid(raw[out::kSignal]);
     c.act[out::kRest] = sigmoid(raw[out::kRest]);
     c.act[out::kReproduce] = sigmoid(raw[out::kReproduce]);
+    if (learns) {
+        c.brain.trace(c.genome, wobble, cfg_);
+    }
 }
 
 std::optional<BrainSnapshot> World::inspect_brain(uint64_t id) const {
@@ -535,7 +550,9 @@ void World::act(Creature& c, float dt) {
     c.drank = false;
     const Vec2 snout = c.pos + fwd * (c.radius + 0.3f);
     if (c.act[out::kBite] > 0.5f && !ponds_.empty() && in_water(snout)) {
+        const float before = c.hydration;
         c.hydration = std::min(1.0f, c.hydration + cfg_.drink_rate * dt);
+        c.brain.feel(c.hydration - before);
         c.drank = true;
     }
     act_hands(c, fwd);
@@ -556,7 +573,9 @@ void World::act(Creature& c, float dt) {
         if (best_idx >= 0) {
             Food& fd = food_[static_cast<size_t>(best_idx)];
             fd.alive = false;
+            const float before = c.energy;
             c.energy = std::min(c.capacity, c.energy + food_energy_for(c, fd.kind));
+            c.brain.feel((c.energy - before) / c.capacity);
             c.ate = true;
             ++c.food_eaten;
             ++win_eaten_;
@@ -569,7 +588,9 @@ void World::act(Creature& c, float dt) {
                 const float r = reach + 0.4f;
                 if ((o.pos - mouth).len2() > r * r) continue;
                 o.alive = false;
+                const float before = c.energy;
                 c.energy = std::min(c.capacity, c.energy + cfg_.fruit_energy * (1.1f - 0.5f * c.genome.diet));
+                c.brain.feel((c.energy - before) / c.capacity + 0.2f);
                 c.hydration = std::min(1.0f, c.hydration + 15.0f * cfg_.plant_moisture);
                 c.ate = true;
                 c.food_eaten += 2;
@@ -919,6 +940,7 @@ void World::try_reproduce(Creature& c) {
         const float g1 = c.energy * cfg_.child_energy_share * 0.5f, g2 = mate->energy * cfg_.child_energy_share * 0.5f;
         c.energy -= g1;
         mate->energy -= g2;
+        mate->brain.feel(cfg_.learn_birth_reward);
         gift = g1 + g2;
         mate->repro_cooldown_s = cfg_.repro_cooldown_s;
         ++mate->children;
@@ -929,6 +951,7 @@ void World::try_reproduce(Creature& c) {
         gift = c.energy * cfg_.child_energy_share;
         c.energy -= gift;
     }
+    c.brain.feel(cfg_.learn_birth_reward);
     c.repro_cooldown_s = cfg_.repro_cooldown_s;
     ++c.children;
 
@@ -1103,13 +1126,15 @@ void World::record_stats() {
     for (const auto& c : creatures_)
         if (c.family >= 1 && c.family <= 4) ++s.family_pop[c.family - 1u];
     if (!creatures_.empty()) {
-        double hy = 0, bt = 0, ft = 0, co = 0, di = 0;
+        double hy = 0, bt = 0, ft = 0, co = 0, di = 0, pl = 0, le = 0;
         for (const auto& c : creatures_) {
             hy += c.hydration;
             bt += c.body_temp;
             ft += c.fat / std::max(1.0f, cfg_.fat_share * c.capacity);
             co += c.genome.coat;
             di += c.genome.diet;
+            pl += c.genome.plasticity;
+            le += c.brain.learned_amount();
             s.holding += c.held != 0;
         }
         const double n = static_cast<double>(creatures_.size());
@@ -1118,6 +1143,8 @@ void World::record_stats() {
         s.mean_fat = static_cast<float>(ft / n);
         s.mean_coat = static_cast<float>(co / n);
         s.mean_diet = static_cast<float>(di / n);
+        s.mean_plasticity = static_cast<float>(pl / n);
+        s.mean_learned = static_cast<float>(100.0 * le / n);
     }
     s.warmth = warmth();
     s.year_event = year_event_;

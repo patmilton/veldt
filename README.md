@@ -38,6 +38,16 @@ tools/mac/build_app.sh
 
 builds `Veldt.app` and puts it in `~/Applications`, so you can open Veldt from Launchpad or Spotlight. It needs only the Command Line Tools (`swiftc`), not Xcode. The app runs `veldt_live` on your world (`out/world.veldt` in this folder) in its own window, and quitting the app saves the world. If `veldt_live` is already running from Terminal, the app shows that one instead. Run the script again after pulling changes.
 
+## Lifetime learning (Phase 2, step 1)
+
+Each creature's brain now changes during its life. A learner adds small random variations to its actions. Eating, drinking and having a child feel good; losing health (a bite, thirst, cold) hurts. Links that were active when a variation was followed by something better than usual get stronger; those followed by something worse get weaker. This is reward-modulated Hebbian learning with eligibility traces, on the links into the actions. What a creature learns dies with it; only the **learning gene** (plasticity, starting at 1.0) is inherited, so evolution decides how much learning is worth.
+
+- Switch it off with **Lifetime learning** under the map to compare with pure instinct.
+- The inspector shows a creature's learning gene and how much it has learned. The *Bodies* chart shows both averaged.
+- Moving costs energy, but learners do not feel that as pain: in a first version they quickly learned to stand still.
+- First comparison (6 seeds, 40 days each, plus your world for 30 days): learners eat about 20% more food per creature and forage 2–5% better alone, but the population is not larger and the learning gene drifts down a little. So far, instinct is nearly as good in this world.
+- Save format is now v9. v8 worlds and saved families load, with the learning gene at 1.0.
+
 ## Extinction, new worlds and saved families
 
 - **Allow extinction** (checkbox under the map). Normally a world that falls below 30 creatures is refilled from its best past creatures. Tick this and it never is, so your creatures can die out. When they do, the world pauses and says on which day.

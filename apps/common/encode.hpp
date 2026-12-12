@@ -21,7 +21,7 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
            "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\","
-           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\"]";
+           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\"]";
 }
 
 inline const char* wolf_fields() {
@@ -54,7 +54,8 @@ inline std::string frame(const World& w) {
           << ',' << q(c.act[out::kTurn], 100) << ',' << c.parent_id << ',' << q(c.health / c.max_health, 100) << ','
           << q(c.pain, 100) << ',' << c.parent2_id << ',' << c.mates << ',' << q(c.hydration, 100) << ','
           << q(c.body_temp, 100) << ',' << q(fat_cap > 0.0f ? c.fat / fat_cap : 0.0f, 100) << ',' << q(c.stamina, 100)
-          << ',' << q(c.genome.coat, 100) << ',' << q(c.genome.diet, 100) << ',' << c.species << ',' << held_kind << ',' << static_cast<int>(c.family);
+          << ',' << q(c.genome.coat, 100) << ',' << q(c.genome.diet, 100) << ',' << c.species << ',' << held_kind << ',' << static_cast<int>(c.family)
+          << ',' << q(c.genome.plasticity, 100) << ',' << q(c.brain.learned_amount(), 1000);
     }
     s << "],\"f\":[";
     first = true;
@@ -173,6 +174,8 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("stone_hits", [](const StatsSample& x) { return x.stone_hits; });
     series("meat_eaten", [](const StatsSample& x) { return x.meat_eaten; });
     series("species", [](const StatsSample& x) { return x.species; });
+    series("plasticity", [](const StatsSample& x) { return std::round(x.mean_plasticity * 1000) / 1000; });
+    series("learned", [](const StatsSample& x) { return std::round(x.mean_learned * 100) / 100; });
     for (int k = 0; k < 4; ++k)
         series(("family" + std::to_string(k + 1)).c_str(), [k](const StatsSample& x) { return x.family_pop[static_cast<size_t>(k)]; });
     series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
@@ -206,7 +209,8 @@ inline std::string world_meta(const World& w) {
       << ",\"grazer_radius\":" << c.grazer_radius
       << ",\"wolves_from_day\":" << c.wolves_from_day << ",\"wolves_enabled\":" << (c.wolves_enabled ? "true" : "false")
       << ",\"creature_fields\":" << creature_fields() << ",\"wolf_fields\":" << wolf_fields()
-      << ",\"reseed\":" << (c.reseed ? "true" : "false") << ",\"families\":[";
+      << ",\"reseed\":" << (c.reseed ? "true" : "false") << ",\"learning\":" << (c.learning ? "true" : "false")
+      << ",\"families\":[";
     {
         int last = -1;
         for (int k = 0; k < 4; ++k) if (c.family_names[k][0]) last = k;
