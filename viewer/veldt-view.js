@@ -370,13 +370,101 @@ const VV = (() => {
       (control ? '' : ratio >= 1.5 ? `Evolution has made them about ${ratio.toFixed(0)}× better foragers.` : 'Not clearly better than random yet.') + '</div>';
   }
 
+  // ---- Live brain inspector --------------------------------------------------
+  function brainHTML(b) {
+    if (!b || !b.act || !b.in) return '';
+    const v = i => (b.in[i] ?? 0) / 100;
+    const act = b.act.map(x => x / 100);
+    const dirs = ['far right', 'right', 'ahead', 'left', 'far left'];
+    const bestSector = (base, label, color) => {
+      let best = 0, idx = -1;
+      for (let k = 0; k < 5; k++) { const x = v(base + k); if (x > best) { best = x; idx = k; } }
+      return best > 0.05 ? { label: `${label} ${dirs[idx]}`, val: best, color } : null;
+    };
+    const bilateral = (li, ri, label, color) => {
+      const l = v(li), r = v(ri), m = Math.max(l, r);
+      if (m <= 0.08) return null;
+      const side = Math.abs(l - r) < 0.08 ? 'nearby' : l > r ? 'left' : 'right';
+      return { label: `${label} (${side})`, val: m, color };
+    };
+    const senses = [];
+    const push = s => { if (s) senses.push(s); };
+    push(bestSector(20, 'Wolf', '#c0492f'));
+    push(bestSector(0, 'Food', '#5f8f3a'));
+    push(bestSector(5, 'Creature', '#3d6b8f'));
+    push(bestSector(34, 'Grazer', '#c9955a'));
+    push(bestSector(49, 'Object', '#6b625a'));
+    push(bilateral(10, 11, 'Food scent', '#5f8f3a'));
+    push(bilateral(47, 48, 'Meat scent', '#8a3a3a'));
+    push(bilateral(40, 41, 'Water scent', '#3d6b8f'));
+    push(bilateral(27, 28, 'Hearing call', '#8a5fa8'));
+    if (v(26) > 0.05) push({ label: 'Pain (bitten)', val: v(26), color: '#c0492f' });
+    if (v(39) > 0.25) push({ label: 'Thirst', val: v(39), color: '#3d6b8f' });
+    if (1 - v(12) > 0.35) push({ label: 'Hunger', val: 1 - v(12), color: '#c07a3c' });
+    if (Math.abs(v(44)) > 0.25) push({ label: v(44) < 0 ? 'Feeling cold' : 'Overheating', val: Math.min(1, Math.abs(v(44))), color: v(44) < 0 ? '#3d6b8f' : '#c0492f' });
+    if (v(31) > 0.05) push({ label: 'Mate nearby', val: v(31), color: '#8a5fa8' });
+    if (v(30) > 0.08) push({ label: 'Kin call', val: v(30), color: '#4f9a7d' });
+    if (v(29) > 0.2) push({ label: 'Kin closeness', val: v(29), color: '#4f9a7d' });
+    if (v(42) > 0.5) push({ label: 'In water', val: 1, color: '#3d6b8f' });
+    if (v(54) > 0.1) push({ label: v(54) < 0.5 ? 'Holding stone' : v(54) < 0.85 ? 'Holding branch' : 'Holding fruit', val: 1, color: '#6b625a' });
+    if (v(15) > 0.5) push({ label: 'Bumped', val: 1, color: '#c07a3c' });
+    if (v(16) > 0.5) push({ label: 'Just ate', val: 1, color: '#5f8f3a' });
+    if (Math.abs(v(56)) > 0.2) push({ label: v(56) > 0 ? 'Uphill ahead' : 'Downhill ahead', val: Math.min(1, Math.abs(v(56))), color: '#6b625a' });
+    senses.sort((a, b2) => b2.val - a.val);
+    const topSenses = senses.slice(0, 7);
+
+    const biBar = (name, val) => {
+      const pct = Math.min(50, Math.abs(val) * 50);
+      const left = val >= 0 ? 50 : 50 - pct;
+      const col = val >= 0 ? 'var(--accent)' : '#c07a3c';
+      return `<div class="act-row ${Math.abs(val) > 0.25 ? 'on' : ''}"><span>${name}</span>` +
+        `<div class="act-bar bi"><div class="mid"></div><div class="fill" style="left:${left.toFixed(1)}%;width:${pct.toFixed(1)}%;background:${col}"></div></div>` +
+        `<b>${val >= 0 ? '+' : ''}${val.toFixed(2)}</b></div>`;
+    };
+    const uniBar = (name, val, col = 'var(--accent)') =>
+      `<div class="act-row ${val > 0.5 ? 'on' : ''}"><span>${name}</span>` +
+      `<div class="act-bar"><div style="width:${Math.max(0, Math.min(100, val * 100)).toFixed(1)}%;background:${val > 0.5 ? col : 'var(--muted)'}"></div></div>` +
+      `<b>${Math.round(val * 100)}%</b></div>`;
+
+    const actsHTML =
+      biBar('Thrust', act[0]) +
+      biBar('Turn', act[1]) +
+      uniBar('Bite', act[2], '#5f8f3a') +
+      uniBar('Grab', act[3], '#c07a3c') +
+      uniBar('Call', act[4], '#8a5fa8') +
+      uniBar('Rest', act[5], '#3d6b8f') +
+      uniBar('Breed', act[6], '#4f9a7d');
+
+    const sensesHTML = topSenses.length
+      ? topSenses.map(s => `<div class="sense-row"><span class="sense-label" title="${esc(s.label)}">${esc(s.label)}</span>` +
+          `<div class="act-bar"><div style="width:${Math.round(Math.min(1, s.val) * 100)}%;background:${s.color}"></div></div></div>`).join('')
+      : '<div class="explain">No strong external senses right now.</div>';
+
+    const hiddenHTML = (b.h || []).map((hv, idx) => {
+      const x = hv / 100;
+      const a = Math.min(1, Math.abs(x));
+      const bg = x >= 0 ? `hsla(28, 72%, 52%, ${(0.12 + 0.85 * a).toFixed(2)})` : `hsla(208, 62%, 52%, ${(0.12 + 0.85 * a).toFixed(2)})`;
+      return `<i class="h-cell" style="background:${bg}" title="Hidden #${idx + 1}: ${x.toFixed(2)}"></i>`;
+    }).join('');
+
+    return `<div class="brain-box"><h3>Live brain</h3>` +
+      `<div class="brain-grid"><div><div class="brain-sub">Strongest senses</div>${sensesHTML}</div>` +
+      `<div><div class="brain-sub">Actuators</div>${actsHTML}</div></div>` +
+      `<div class="hidden-row"><span class="brain-sub" style="margin:0 6px 0 0">Hidden (${b.hidden})</span>${hiddenHTML}</div></div>`;
+  }
+
   // ---- Charts ----------------------------------------------------------------
   function lineChart(cv, xs, series, opts = {}) {
     const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return null;
     cv.width = w * dpr; cv.height = h * dpr;
     const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
-    const L = 40, R = 10, T = 8, B = 20;
+    const L = 42, R = 10, T = 8, B = 20;
+    if (!series.length) {
+      ctx.font = '12px -apple-system, sans-serif'; ctx.fillStyle = css('--muted'); ctx.textAlign = 'center';
+      ctx.fillText('All lines hidden — click a legend item below to show it.', w / 2, h / 2);
+      return null;
+    }
     let lo = opts.min ?? Infinity, hi = -Infinity;
     for (const s of series) for (const v of s.values) { if (opts.min === undefined) lo = Math.min(lo, v); hi = Math.max(hi, v); }
     if (!isFinite(lo)) lo = 0; if (!isFinite(hi) || hi <= lo) hi = lo + 1;
@@ -401,14 +489,35 @@ const VV = (() => {
       ctx.stroke();
     }
     if (opts.hover != null && xs.length) {
-      const i = opts.hover, x = X(xs[i]);
-      ctx.strokeStyle = css('--ink'); ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, h - B); ctx.stroke(); ctx.globalAlpha = 1;
-      const text = `day ${xs[i].toFixed(1)}: ` + series.map(s => `${s.name} ${s.fmt ? s.fmt(s.values[i]) : s.values[i]}`).join(', ');
-      ctx.font = '12px -apple-system, sans-serif'; const tw = ctx.measureText(text).width + 12;
-      const bx = Math.min(Math.max(L, x - tw / 2), w - R - tw);
-      ctx.fillStyle = css('--panel'); ctx.globalAlpha = 0.92; ctx.fillRect(bx, T, tw, 20); ctx.globalAlpha = 1;
-      ctx.fillStyle = css('--ink'); ctx.textAlign = 'left'; ctx.fillText(text, bx + 6, T + 14);
+      const i = Math.min(opts.hover, xs.length - 1), x = X(xs[i]);
+      ctx.strokeStyle = css('--ink'); ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, h - B); ctx.stroke(); ctx.globalAlpha = 1;
       for (const s of series) { ctx.beginPath(); ctx.arc(x, Y(s.values[i]), 3.5, 0, Math.PI * 2); ctx.fillStyle = s.color; ctx.fill(); }
+      // Stacked multi-line tooltip anchored left or right of cursor, never clipped.
+      const header = `Day ${xs[i].toFixed(1)}`;
+      const rows = series.map(s => ({ color: s.color, label: s.name, val: String(s.fmt ? s.fmt(s.values[i]) : s.values[i]) }));
+      ctx.font = '600 11px -apple-system, sans-serif';
+      let maxW = ctx.measureText(header).width;
+      ctx.font = '11px -apple-system, sans-serif';
+      for (const r of rows) maxW = Math.max(maxW, 12 + ctx.measureText(`${r.label}: ${r.val}`).width);
+      const padX = 8, padY = 6, rowH = 15;
+      const boxW = Math.min(w - L - R - 4, Math.ceil(maxW) + padX * 2);
+      const boxH = padY * 2 + 14 + rows.length * rowH;
+      const rightSide = x + 10 + boxW <= w - R;
+      const bx = rightSide ? x + 10 : Math.max(L + 2, x - 10 - boxW);
+      const by = Math.max(T, Math.min(h - B - boxH, T + 2));
+      ctx.fillStyle = css('--panel'); ctx.globalAlpha = 0.96;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, boxW, boxH, 6); else ctx.rect(bx, by, boxW, boxH);
+      ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = css('--line'); ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = css('--ink'); ctx.textAlign = 'left'; ctx.font = '600 11px -apple-system, sans-serif';
+      ctx.fillText(header, bx + padX, by + padY + 10);
+      ctx.font = '11px -apple-system, sans-serif';
+      rows.forEach((r, idx) => {
+        const ry = by + padY + 14 + idx * rowH + 11;
+        ctx.beginPath(); ctx.arc(bx + padX + 3, ry - 3.5, 3, 0, Math.PI * 2); ctx.fillStyle = r.color; ctx.fill();
+        ctx.fillStyle = css('--ink'); ctx.fillText(`${r.label}: ${r.val}`, bx + padX + 11, ry);
+      });
     }
     return { X };
   }
@@ -417,57 +526,56 @@ const VV = (() => {
     let s = 0, n = 0; for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++) { s += v[j]; n++; } return s / n;
   });
 
-  // The four standard charts, with hover read-outs. getStats() returns the
-  // current columnar stats; call draw() whenever they change.
+  // Standard charts with hover read-outs and interactive legend toggles.
+  // Click a legend pill to hide/show a line; double-click to solo it.
   function charts(ids, getStats, opts = {}) {
     const r1 = v => v.toFixed(1), r2 = v => v.toFixed(2);
     const defs = {
       [ids.pop]: s => [{ name: 'creatures', values: s.population, color: css('--accent'), fmt: Math.round },
-                       { name: 'food', values: s.food.map(v => v / 10), color: css('--food'), fmt: v => Math.round(v * 10) },
-                       ...(s.food_rate ? [{ name: 'food growing per second', values: s.food_rate, color: '#c9a227', fmt: Math.round }] : [])],
-      [ids.gen]: s => [{ name: 'average generation', values: s.mean_generation, color: css('--accent'), fmt: r1 }],
+                       { name: 'food ÷ 10', values: s.food.map(v => v / 10), color: css('--food'), fmt: v => Math.round(v * 10) },
+                       ...(s.food_rate ? [{ name: 'food / sec', values: s.food_rate, color: '#c9a227', fmt: r1 }] : [])],
+      [ids.gen]: s => [{ name: 'avg generation', values: s.mean_generation, color: css('--accent'), fmt: r1 }],
       [ids.genes]: s => [['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
                          ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d']]
                          .map(([n, v, c]) => ({ name: n, values: v.map(x => x / (v[0] || 1)), color: c, fmt: r2 })),
-      [ids.forage]: s => [{ name: 'pellets per minute', values: smooth(s.food_per_min), color: css('--accent'), fmt: r1 }],
+      [ids.forage]: s => [{ name: 'pellets / min', values: smooth(s.food_per_min), color: css('--accent'), fmt: r1 }],
     };
     if (ids.wolves) {
-      // Kills are counted per 10-second sample; show them per simulated day.
-      const perDay = (v, s) => { const n = Math.max(1, Math.round(12)); return v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - n + 1); j <= i; j++) t += v[j]; return t; }); };
+      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
       defs[ids.wolves] = s => s.wolves ? [
         { name: 'wolves alive', values: s.wolves, color: '#6b625a', fmt: Math.round },
-        { name: 'creatures caught per day', values: perDay(s.wolf_kills, s), color: '#c0492f', fmt: Math.round },
-        { name: 'wolves killed per day', values: perDay(s.wolves_killed, s), color: css('--accent'), fmt: Math.round },
+        { name: 'creatures caught / d', values: perDay(s.wolf_kills), color: '#c0492f', fmt: Math.round },
+        { name: 'wolves killed / d', values: perDay(s.wolves_killed), color: css('--accent'), fmt: Math.round },
         ...(s.grazers ? [
           { name: 'grazers alive', values: s.grazers, color: '#c9955a', fmt: Math.round },
-          { name: 'grazers caught by wolves per day', values: perDay(s.grazers_caught, s), color: '#8a5a3c', fmt: Math.round },
-          { name: 'grazers hunted by creatures per day', values: perDay(s.grazers_hunted, s), color: '#4f9a7d', fmt: Math.round },
+          { name: 'grazers caught / d', values: perDay(s.grazers_caught), color: '#8a5a3c', fmt: Math.round },
+          { name: 'grazers hunted / d', values: perDay(s.grazers_hunted), color: '#4f9a7d', fmt: Math.round },
         ] : []),
       ] : [];
     }
     if (ids.calls) {
       defs[ids.calls] = s => s.calling ? [
-        { name: '% of all creatures calling', values: smooth(s.calling), color: '#8a5fa8', fmt: Math.round },
-        { name: '% calling among those near a wolf', values: smooth(s.calling_near_wolf), color: '#c0492f', fmt: Math.round },
-        { name: '% of births with two parents', values: smooth(s.two_parent || s.calling.map(() => 0)), color: '#3d6b8f', fmt: Math.round },
-        { name: 'family closeness of nearest neighbour (x100)', values: smooth(s.neighbor_kinship.map(v => v * 100)), color: '#4f9a7d', fmt: Math.round },
+        { name: 'calling %', values: smooth(s.calling), color: '#8a5fa8', fmt: Math.round },
+        { name: 'near wolf %', values: smooth(s.calling_near_wolf), color: '#c0492f', fmt: Math.round },
+        { name: 'two-parent %', values: smooth(s.two_parent || s.calling.map(() => 0)), color: '#3d6b8f', fmt: Math.round },
+        { name: 'kinship ×100', values: smooth(s.neighbor_kinship.map(v => v * 100)), color: '#4f9a7d', fmt: Math.round },
       ] : [];
     }
     if (ids.body) {
       defs[ids.body] = s => s.hydration ? [
-        { name: 'water (% full)', values: smooth(s.hydration.map(v => v * 100)), color: '#3d6b8f', fmt: Math.round },
-        { name: 'fat store (% full)', values: smooth(s.fat.map(v => v * 100)), color: '#c9a227', fmt: Math.round },
-        { name: 'coat thickness (x100)', values: s.coat.map(v => v * 100), color: '#8a5fa8', fmt: Math.round },
-        { name: 'meat in diet (x100)', values: s.diet.map(v => v * 100), color: '#c0492f', fmt: Math.round },
+        { name: 'water %', values: smooth(s.hydration.map(v => v * 100)), color: '#3d6b8f', fmt: Math.round },
+        { name: 'fat store %', values: smooth(s.fat.map(v => v * 100)), color: '#c9a227', fmt: Math.round },
+        { name: 'coat ×100', values: s.coat.map(v => v * 100), color: '#8a5fa8', fmt: Math.round },
+        { name: 'meat diet ×100', values: s.diet.map(v => v * 100), color: '#c0492f', fmt: Math.round },
       ] : [];
     }
     if (ids.objects) {
       const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
       defs[ids.objects] = s => s.holding ? [
-        { name: 'creatures carrying something', values: s.holding, color: '#6b625a', fmt: Math.round },
-        { name: 'throws per day', values: perDay(s.throws), color: '#c07a3c', fmt: Math.round },
-        { name: 'thrown hits on wolves or grazers per day', values: perDay(s.stone_hits), color: '#c0492f', fmt: Math.round },
-        { name: 'meat pellets eaten per day', values: perDay(s.meat_eaten), color: '#8a3a3a', fmt: Math.round },
+        { name: 'carrying', values: s.holding, color: '#6b625a', fmt: Math.round },
+        { name: 'throws / d', values: perDay(s.throws), color: '#c07a3c', fmt: Math.round },
+        { name: 'hits / d', values: perDay(s.stone_hits), color: '#c0492f', fmt: Math.round },
+        { name: 'meat / d', values: perDay(s.meat_eaten), color: '#8a3a3a', fmt: Math.round },
         { name: 'species', values: s.species, color: '#4f9a7d', fmt: Math.round },
       ] : [];
     }
@@ -476,11 +584,48 @@ const VV = (() => {
         { name, values: s['family' + (k + 1)], color: FAMILY_COLORS[k], fmt: Math.round } : null).filter(Boolean);
     }
     const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families]);
-    const hover = {};
+    const hover = {}, hidden = {}, legKey = {};
+
+    const syncLegend = (id, all) => {
+      const cv = document.getElementById(id);
+      const leg = cv && cv.parentElement ? cv.parentElement.querySelector('.legend') : null;
+      if (!leg || all.length <= 1) return;
+      const hid = hidden[id] || (hidden[id] = new Set());
+      const sig = all.map((x, idx) => `${idx}:${x.name}:${x.color}:${hid.has(idx) ? 0 : 1}`).join('|');
+      if (legKey[id] === sig) return;
+      legKey[id] = sig;
+      leg.innerHTML = all.map((x, idx) =>
+        `<button type="button" class="leg-item ${hid.has(idx) ? 'off' : ''}" data-idx="${idx}" aria-pressed="${!hid.has(idx)}" title="Click to toggle · double-click to solo">` +
+        `<i style="background:${x.color}"></i>${esc(x.name)}</button>`).join('') +
+        (hid.size ? `<button type="button" class="leg-reset" data-reset="1">Show all</button>` : '');
+      for (const btn of leg.querySelectorAll('.leg-item')) {
+        btn.onclick = () => {
+          const idx = +btn.dataset.idx;
+          if (hid.has(idx)) hid.delete(idx); else hid.add(idx);
+          one(id);
+        };
+        btn.ondblclick = e => {
+          e.preventDefault();
+          const idx = +btn.dataset.idx;
+          const soloed = hid.size === all.length - 1 && !hid.has(idx);
+          hid.clear();
+          if (!soloed) for (let k = 0; k < all.length; k++) if (k !== idx) hid.add(k);
+          one(id);
+        };
+      }
+      const rst = leg.querySelector('.leg-reset');
+      if (rst) rst.onclick = () => { hid.clear(); one(id); };
+    };
+
     const one = id => {
-      const s = getStats(); if (!s || !s.day.length) return;
-      const r = lineChart(document.getElementById(id), s.day, defs[id](s), { min: minZero.has(id) ? 0 : undefined, hover: hover[id], shadeUntil: opts.shadeUntil });
-      if (r) defs[id]._X = r.X;
+      const cv = document.getElementById(id);
+      const s = getStats(); if (!cv || !s || !s.day.length) return;
+      const all = defs[id](s);
+      syncLegend(id, all);
+      const hid = hidden[id];
+      const vis = hid && hid.size ? all.filter((_, idx) => !hid.has(idx)) : all;
+      const r = lineChart(cv, s.day, vis, { min: minZero.has(id) ? 0 : undefined, hover: hover[id], shadeUntil: opts.shadeUntil });
+      defs[id]._X = r ? r.X : null;
     };
     for (const id of Object.keys(defs)) {
       const cv = document.getElementById(id);
@@ -493,9 +638,6 @@ const VV = (() => {
       });
       cv.addEventListener('mouseleave', () => { hover[id] = null; one(id); });
     }
-    const legend = document.getElementById(ids.genesLegend);
-    if (legend) legend.innerHTML = [['brain size', '#c07a3c'], ['body size', '#3d6b8f'], ['leg speed', '#8a5fa8'], ['sight range', '#4f9a7d']]
-      .map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
     return { draw: () => Object.keys(defs).filter(id => document.getElementById(id)).forEach(one) };
   }
 
@@ -532,5 +674,5 @@ const VV = (() => {
   }
   function timeOfDay(light) { return light == null ? '' : light < 0.15 ? 'night' : light < 0.5 ? 'dusk or dawn' : 'day'; }
 
-  return { FAMILY_COLORS, esc, css, hsl, decode, blend, seasonName, timeOfDay, drawObject, drawBody, drawWolf, drawGrazer, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
+  return { FAMILY_COLORS, esc, css, hsl, decode, blend, seasonName, timeOfDay, drawObject, drawBody, drawWolf, drawGrazer, drawWorld, pick, describe, inspectorHTML, brainHTML, bestForager, skillHTML, lineChart, charts, drawKey };
 })();

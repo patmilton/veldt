@@ -231,5 +231,16 @@ inline std::string assay_summary(const AssaySummary& a) {
     return s.str();
 }
 
+inline std::string brain(const BrainSnapshot& b) {
+    std::ostringstream s;
+    s << "{\"id\":" << b.id << ",\"hidden\":" << b.hidden << ",\"in\":[";
+    for (int i = 0; i < kUsedInputs; ++i) s << (i ? "," : "") << q(b.inputs[static_cast<size_t>(i)], 100);
+    s << "],\"h\":[";
+    for (int j = 0; j < b.hidden; ++j) s << (j ? "," : "") << q(b.hidden_act[static_cast<size_t>(j)], 100);
+    s << "],\"act\":[";
+    for (int o = 0; o < kOutputs; ++o) s << (o ? "," : "") << q(b.act[static_cast<size_t>(o)], 100);
+    s << "]}";
+    return s.str();
+}
 
 }  // namespace veldt::encode

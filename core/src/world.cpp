@@ -294,7 +294,7 @@ void World::spawn_food(float dt) {
 // Creatures
 // ---------------------------------------------------------------------------
 
-void World::think(Creature& c) {
+std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use_hashes) const {
     std::array<float, kInputs> x{};
     const Genome& g = c.genome;
     const Vec2 fwd = Vec2::from_angle(c.heading);
@@ -318,8 +318,8 @@ void World::think(Creature& c) {
     const Vec2 nose_l = c.pos + fwd * (c.radius * 0.5f) + left * (c.radius * 0.7f);
     const Vec2 nose_r = c.pos + fwd * (c.radius * 0.5f) - left * (c.radius * 0.7f);
     float scent_l = 0.0f, scent_r = 0.0f, meat_l = 0.0f, meat_r = 0.0f;
-    food_hash_.query(c.pos, std::max(vision, cfg_.scent_range), [&](uint32_t idx) {
-        const Food& f = food_[idx];
+    auto check_food = [&](const Food& f) {
+        if (!f.alive) return;
         const Vec2 d = f.pos - c.pos;
         if (d.len2() < scent2) {
             const float l = 1.0f / (1.0f + 0.25f * (f.pos - nose_l).len2());
@@ -333,18 +333,20 @@ void World::think(Creature& c) {
             float& slot = x[static_cast<size_t>(in::kFoodSector0 + s)];
             slot = std::max(slot, 1.0f - dist / vision);
         }
-    });
+    };
+    if (use_hashes) food_hash_.query(c.pos, std::max(vision, cfg_.scent_range), [&](uint32_t idx) { check_food(food_[idx]); });
+    else for (const auto& f : food_) check_food(f);
 
     // Other creatures: sight sectors, plus the family scent of the nearest one
     // in any direction.
     float nearest_d2 = 1e30f;
     const Creature* nearest = nullptr;
-    creature_hash_.query(c.pos, vision, [&](uint32_t idx) {
-        const Creature& o = creatures_[idx];
+    auto check_creature = [&](size_t idx, const Creature& o) {
         if (o.id == c.id) return;
         const float od2 = (o.pos - c.pos).len2();
         if (od2 < nearest_d2) { nearest_d2 = od2; nearest = &o; }
-        if (willing_[idx] && od2 < vision2) {
+        const bool is_willing = use_hashes ? (willing_[idx] != 0) : (o.act[out::kReproduce] > 0.5f && can_mate(o));
+        if (is_willing && od2 < vision2) {
             const float close = 1.0f - std::sqrt(od2) / vision;
             if (close > x[in::kMateNear]) {
                 x[in::kMateNear] = close;
@@ -357,7 +359,11 @@ void World::think(Creature& c) {
             float& slot = x[static_cast<size_t>(in::kCreatureSector0 + s)];
             slot = std::max(slot, 1.0f - dist / vision);
         }
-    });
+    };
+    if (use_hashes) creature_hash_.query(c.pos, vision, [&](uint32_t idx) { check_creature(idx, creatures_[idx]); });
+    else for (size_t idx = 0; idx < creatures_.size(); ++idx) {
+        if ((creatures_[idx].pos - c.pos).len2() <= vision2) check_creature(idx, creatures_[idx]);
+    }
 
     // Wolves: sensed all the way round, like prey animals that hear and smell
     // danger behind them. Ahead, a wolf lands in the sight sector it is in;
@@ -423,14 +429,16 @@ void World::think(Creature& c) {
         x[in::kHolding] = kind == obj::kStone ? 0.33f : kind == obj::kBranch ? 0.67f : 1.0f;
     }
     // Grazers: sight sectors.
-    grazer_hash_.query(c.pos, vision, [&](uint32_t idx) {
+    auto check_grazer = [&](const Grazer& z) {
         float dist = 0.0f;
-        const int s = sector_of(grazers_[idx].pos - c.pos, &dist);
+        const int s = sector_of(z.pos - c.pos, &dist);
         if (s >= 0) {
             float& slot = x[static_cast<size_t>(in::kGrazerSector0 + s)];
             slot = std::max(slot, 1.0f - dist / vision);
         }
-    });
+    };
+    if (use_hashes) grazer_hash_.query(c.pos, vision, [&](uint32_t idx) { check_grazer(grazers_[idx]); });
+    else for (const auto& z : grazers_) check_grazer(z);
     x[in::kHealth] = c.health / c.max_health;
     x[in::kHurt] = c.pain;
     if (nearest) x[in::kKin] = g.kinship(nearest->genome);
@@ -439,11 +447,9 @@ void World::think(Creature& c) {
     {
         float ear_l = 0.0f, ear_r = 0.0f, kin_call = 0.0f;
         const float range = cfg_.hearing_range;
-        creature_hash_.query(c.pos, range, [&](uint32_t idx) {
-            const float loud = call_loud_[idx];
-            if (loud <= 0.0f) return;
-            const Creature& o = creatures_[idx];
-            if (o.id == c.id) return;
+        auto check_call = [&](size_t idx, const Creature& o) {
+            const float loud = use_hashes ? call_loud_[idx] : (o.act[out::kSignal] > 0.5f ? o.act[out::kSignal] : 0.0f);
+            if (loud <= 0.0f || o.id == c.id) return;
             const Vec2 d = o.pos - c.pos;
             const float dist = std::sqrt(d.len2());
             if (dist >= range) return;
@@ -452,7 +458,9 @@ void World::think(Creature& c) {
             ear_l += l * 0.5f * (1.0f + side);
             ear_r += l * 0.5f * (1.0f - side);
             kin_call = std::max(kin_call, l * g.kinship(o.genome));
-        });
+        };
+        if (use_hashes) creature_hash_.query(c.pos, range, [&](uint32_t idx) { check_call(idx, creatures_[idx]); });
+        else for (size_t idx = 0; idx < creatures_.size(); ++idx) check_call(idx, creatures_[idx]);
         x[in::kHearLeft] = std::tanh(ear_l);
         x[in::kHearRight] = std::tanh(ear_r);
         x[in::kKinCall] = kin_call;
@@ -467,10 +475,14 @@ void World::think(Creature& c) {
     x[in::kAte] = c.ate ? 1.0f : 0.0f;
     x[in::kClock] = std::sin(kTwoPi * day());
     x[in::kSeason] = warmth();
-    x[in::kNoise] = rng_.range(-1.0f, 1.0f);
+    x[in::kNoise] = noise;
     x[in::kBias] = 1.0f;
+    return x;
+}
 
-    const auto& raw = c.brain.step(g, x);
+void World::think(Creature& c) {
+    const auto x = sense(c, rng_.range(-1.0f, 1.0f));
+    const auto& raw = c.brain.step(c.genome, x);
     c.act[out::kThrust] = std::clamp(std::tanh(raw[out::kThrust]), -0.3f, 1.0f);
     c.act[out::kTurn] = std::tanh(raw[out::kTurn]);
     c.act[out::kBite] = sigmoid(raw[out::kBite]);
@@ -478,6 +490,20 @@ void World::think(Creature& c) {
     c.act[out::kSignal] = sigmoid(raw[out::kSignal]);
     c.act[out::kRest] = sigmoid(raw[out::kRest]);
     c.act[out::kReproduce] = sigmoid(raw[out::kReproduce]);
+}
+
+std::optional<BrainSnapshot> World::inspect_brain(uint64_t id) const {
+    for (const auto& c : creatures_) {
+        if (c.id != id) continue;
+        BrainSnapshot snap;
+        snap.id = c.id;
+        snap.hidden = c.genome.hidden;
+        snap.inputs = sense(c, 0.0f, false);
+        snap.hidden_act = c.brain.h;
+        snap.act = c.act;
+        return snap;
+    }
+    return std::nullopt;
 }
 
 void World::act(Creature& c, float dt) {
@@ -883,10 +909,10 @@ Creature* World::find_mate(const Creature& c) {
 }
 
 void World::try_reproduce(Creature& c) {
-    if (!ready_to_breed(c)) return;
     if (static_cast<int>(creatures_.size() + births_.size()) >= cfg_.max_creatures) return;
 
-    Creature* mate = cfg_.sexual && cfg_.heredity ? find_mate(c) : nullptr;
+    Creature* mate = (cfg_.sexual && cfg_.heredity && can_mate(c)) ? find_mate(c) : nullptr;
+    if (!mate && !ready_to_breed(c)) return;
     float gift = 0.0f;
     if (mate) {
         // Each parent pays half the usual share.

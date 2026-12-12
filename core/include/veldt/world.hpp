@@ -178,6 +178,14 @@ struct StatsSample {
     float two_parent_share = 0.0f;
 };
 
+struct BrainSnapshot {
+    uint64_t id = 0;
+    int hidden = 0;
+    std::array<float, kInputs> inputs{};
+    std::array<float, kMaxHidden> hidden_act{};
+    std::array<float, kOutputs> act{};
+};
+
 class World {
 public:
     explicit World(const Config& cfg);
@@ -233,6 +241,10 @@ public:
     uint64_t total_births() const { return total_births_; }
     uint64_t total_reseeds() const { return total_reseeds_; }
 
+    // Read-only snapshot of a creature's current senses, hidden activations and
+    // actuator outputs, for the live inspector. Never mutates world state.
+    std::optional<BrainSnapshot> inspect_brain(uint64_t id) const;
+
     // FNV-1a hash of the full dynamic state. Equal hashes on two runs mean
     // the runs are (with overwhelming likelihood) identical.
     uint64_t hash() const;
@@ -272,6 +284,7 @@ private:
     void spawn_food(float dt);
     Vec2 random_food_position();
     void think(Creature& c);
+    std::array<float, kInputs> sense(const Creature& c, float noise, bool use_hashes = true) const;
     void act(Creature& c, float dt);
     void try_reproduce(Creature& c);
     bool ready_to_breed(const Creature& c) const;

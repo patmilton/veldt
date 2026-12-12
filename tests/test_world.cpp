@@ -240,3 +240,50 @@ TEST(seasons_fade_in_over_the_curriculum) {
     w.run_ticks(static_cast<uint64_t>(0.25f * cfg.ticks_per_day()));  // midsummer of year 1, early curriculum
     CHECK(w.food_rate() < 10.0f * (1.0f + 0.1f * cfg.season_strength));
 }
+
+TEST(two_moderately_fed_creatures_can_mate_below_solo_threshold) {
+    Config cfg = empty_config();
+    cfg.repro_energy_fraction = 0.85f;
+    cfg.mate_energy_fraction = 0.5f;
+    cfg.maturity_days = 0.0f;
+    cfg.curriculum_days = 0.0f;
+    World w(cfg);
+    const Genome g = scripted(0.0f, 0, 1, 1);
+    const uint64_t a = w.add_creature(g, {80, 80}, 0.0f, 0.65f);
+    const uint64_t b = w.add_creature(g, {81.8f, 80}, 3.14159f, 0.65f);
+    const uint64_t solo = w.add_creature(g, {20, 20}, 0.0f, 0.65f);
+    w.run_ticks(5);
+    CHECK(w.creatures().size() == 4);  // pair had one shared child; solo did not breed
+    const Creature* child = nullptr;
+    for (const auto& c : w.creatures()) {
+        if (c.id != a && c.id != b && c.id != solo) child = &c;
+        if (c.id == solo) CHECK(c.children == 0);
+    }
+    CHECK(child != nullptr);
+    if (child) {
+        CHECK(child->parent2_id != 0);
+        CHECK((child->parent_id == a && child->parent2_id == b) || (child->parent_id == b && child->parent2_id == a));
+    }
+}
+
+TEST(inspect_brain_reads_senses_without_changing_world) {
+    Config cfg = empty_config();
+    World a(cfg), b(cfg);
+    const Genome g = scripted(0.5f, 1, 0, 0);
+    const uint64_t id = a.add_creature(g, {80, 80}, 0.0f, 0.8f);
+    b.add_creature(g, {80, 80}, 0.0f, 0.8f);
+    a.add_food({85, 80});
+    b.add_food({85, 80});
+    a.run_ticks(3);
+    b.run_ticks(3);
+    const auto snap = a.inspect_brain(id);
+    CHECK(snap.has_value());
+    if (snap) {
+        CHECK(snap->id == id);
+        CHECK(snap->inputs[in::kFoodSector0 + 2] > 0.3f);  // food straight ahead
+        CHECK(snap->act[out::kBite] > 0.5f);
+    }
+    a.run_ticks(30);
+    b.run_ticks(30);
+    CHECK(a.hash() == b.hash());
+}

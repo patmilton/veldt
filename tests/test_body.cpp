@@ -248,3 +248,16 @@ TEST(hills_are_slow_to_climb_and_cold_on_top) {
     World w2(cfg);
     CHECK(w2.altitude(mid) == w.altitude(mid));
 }
+
+TEST(creature_does_not_immediately_regrab_its_own_thrown_stone) {
+    Config cfg = body_arena();
+    cfg.stats_interval_ticks = 15;
+    World w(cfg);
+    w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+    Genome g = doing(0.5f, false, true);
+    g.w_direct[out::kGrab * kInputs + in::kHolding] = -40.0f;  // drops immediately upon holding
+    w.add_creature(g, {80, 80}, 0.0f, 0.8f);
+    w.run_ticks(15);
+    CHECK(!w.stats().empty());
+    if (!w.stats().empty()) CHECK(w.stats().back().throws == 1);
+}

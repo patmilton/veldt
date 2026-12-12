@@ -219,7 +219,8 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
         Object* best = nullptr;
         float best_d2 = 1e9f;
         for (auto& o : objects_) {
-            if (o.held_by != 0) continue;
+            // Do not immediately re-grab an object we just threw while it is still in flight.
+            if (o.held_by != 0 || o.thrown_by == c.id) continue;
             const float r = kObjectRadius[o.kind] + 0.5f;
             const float d2 = (o.pos - mouth).len2();
             if (d2 < r * r && d2 < best_d2) { best_d2 = d2; best = &o; }

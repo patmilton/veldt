@@ -73,14 +73,20 @@
     <section class="card">
       <h2>Selected creature</h2>
       <div id="insp-body"></div>
+      <div id="brain-body"></div>
       <div class="controls" id="fam-save" hidden>
         <button id="save-family" title="Save this creature and its close relatives (about ten generations back) to start new worlds with">Save its family</button>
         <button id="save-species" title="Save every living member of this creature's species">Save its species</button>
       </div>
     </section>
     <section class="card">
-      <h2>New world</h2>
-      <p class="explain">Start over on a fresh map. Tick saved families to make them the first creatures, each settling in its own corner, so you can compare how they survive and behave. With none ticked, the world starts from random brains. The current world is kept as a backup file.</p>
+      <h2>Highlights</h2>
+      <p class="explain">Notable events detected from simulation metrics. Click a creature link to follow it on the map.</p>
+      <div class="hl-list" id="hl-list"><span class="explain">Watching for notable events…</span></div>
+    </section>
+    <section class="card">
+      <h2>Worlds &amp; backups</h2>
+      <p class="explain">Start over on a fresh map, or restore a saved backup below. Tick saved families to make them the first creatures, each settling in its own corner. With none ticked, the world starts from random brains.</p>
       <div class="fam-list" id="fam-list"></div>
       <div class="controls">
         <label class="check">Map seed <input type="number" id="new-seed" min="1" style="width:90px"></label>
@@ -88,6 +94,10 @@
         <button id="new-world">Start new world</button>
       </div>
       <div class="notice" id="notice"></div>
+      <div class="backup-section">
+        <h3>Start from a backup</h3>
+        <div class="world-list" id="world-list"><span class="explain">Checking saved worlds…</span></div>
+      </div>
     </section>
     <section class="card" id="fam-card" hidden>
       <div class="chart-block">
@@ -103,49 +113,57 @@
       <div id="skill"></div>
       <div class="controls"><button id="assay">Run skill test now</button></div>
     </section>
-    <section class="card">
-      <div class="chart-block">
-        <h2>How many creatures are alive</h2>
-        <p class="explain">Food starts plentiful, so a new world's population booms, eats the food down, then settles at what the food supply can feed. The yellow line is how fast food grows: high in summer, low in winter, lower still in a drought or a hard winter. Hover a chart to read values.</p>
-        <canvas class="chart" id="c-pop"></canvas>
-        <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food pellets ÷ 10</span><span><i style="background:#c9a227"></i>food growing per second</span></div>
+    <section class="card" id="charts-card">
+      <div class="tabs" id="chart-tabs">
+        <button type="button" data-tab="overview" class="on">Overview</button>
+        <button type="button" data-tab="predators">Predators &amp; social</button>
+        <button type="button" data-tab="bodies">Bodies &amp; genes</button>
+        <button type="button" data-tab="tools">Tools &amp; species</button>
+        <button type="button" data-tab="all">All</button>
       </div>
-      <div class="chart-block">
+      <p class="explain" style="margin-bottom:12px">Hover any chart for values. Click a legend pill to hide or show a line; double-click to solo it.</p>
+      <div class="chart-block" data-tab="overview">
+        <h2>How many creatures are alive</h2>
+        <p class="explain">Food starts plentiful, so a new world's population booms, eats the food down, then settles at what the food supply can feed. The yellow line is how fast food grows: high in summer, low in winter, lower still in a drought or a hard winter.</p>
+        <canvas class="chart" id="c-pop"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="overview">
         <h2>How many generations have passed</h2>
         <p class="explain">On average, how many parent-to-child steps separate today's creatures from the first random ones. Every step is a chance for a mutation to be kept or lost.</p>
         <canvas class="chart" id="c-gen"></canvas>
       </div>
-      <div class="chart-block">
+      <div class="chart-block" data-tab="bodies">
         <h2>How bodies and brains are changing</h2>
         <p class="explain">Average of each gene, divided by its starting value. 1.0 means unchanged, 0.8 means 20% smaller. Each of these costs energy, so they only grow if they pay for themselves.</p>
         <canvas class="chart" id="c-genes"></canvas>
         <div class="legend" id="gene-legend"></div>
       </div>
-      <div class="chart-block">
+      <div class="chart-block" data-tab="predators">
         <h2>Wolves and grazers</h2>
-        <p class="explain">How many wolves are alive, how many creatures they catch, and how many wolves the creatures kill, each counted over the last simulated day. Wolves arrive on day 3 of a new world, and the world always keeps at least 4 so neither side wins for good.</p>
+        <p class="explain">How many wolves and grazers are alive, how many creatures or grazers wolves catch, and how many wolves or grazers creatures kill, counted per simulated day.</p>
         <canvas class="chart" id="c-wolves"></canvas>
-        <div class="legend"><span><i style="background:#6b625a"></i>wolves alive</span><span><i style="background:#c0492f"></i>creatures caught</span><span><i style="background:var(--accent)"></i>wolves killed</span><span><i style="background:#c9955a"></i>grazers alive</span><span><i style="background:#8a5a3c"></i>grazers caught by wolves</span><span><i style="background:#4f9a7d"></i>grazers hunted by creatures</span></div>
+        <div class="legend"></div>
       </div>
-      <div class="chart-block">
+      <div class="chart-block" data-tab="predators">
         <h2>Calls, family and mates</h2>
-        <p class="explain">The purple line is how many creatures are calling. The red line is how many are calling among those that can sense a wolf: if it sits above the purple line, calls have come to mean "wolf". The green line is how closely related each creature is to its nearest neighbour; if it rises, families are sticking together. The blue line is the share of births with two parents: two creatures that both want to breed and touch have a child together and each pay half the cost.</p>
+        <p class="explain">Purple is how many creatures are calling; red is calling among those sensing a wolf. Green is family closeness to the nearest neighbour; blue is the share of births with two parents.</p>
         <canvas class="chart" id="c-calls"></canvas>
-        <div class="legend"><span><i style="background:#8a5fa8"></i>calling</span><span><i style="background:#c0492f"></i>calling near a wolf</span><span><i style="background:#4f9a7d"></i>nearest neighbour is family</span><span><i style="background:#3d6b8f"></i>births with two parents</span></div>
+        <div class="legend"></div>
       </div>
-      <div class="chart-block">
+      <div class="chart-block" data-tab="bodies">
         <h2>Bodies: water, fat, coat and diet</h2>
-        <p class="explain">Averages over all creatures. Water and fat are how full their stores are. Coat and diet are genes: a thicker coat keeps a body warm in winter but hot in summer, and a higher meat share makes meat worth more and plants less. Both started at about 30 and 20.</p>
+        <p class="explain">Averages over all creatures. Water and fat are store fullness; coat (insulation) and diet (meat share) are genes that started at about 30 and 20.</p>
         <canvas class="chart" id="c-body"></canvas>
-        <div class="legend"><span><i style="background:#3d6b8f"></i>water</span><span><i style="background:#c9a227"></i>fat store</span><span><i style="background:#8a5fa8"></i>coat</span><span><i style="background:#c0492f"></i>meat in diet</span></div>
+        <div class="legend"></div>
       </div>
-      <div class="chart-block">
+      <div class="chart-block" data-tab="tools">
         <h2>Objects, meat and species</h2>
-        <p class="explain">Stones, branches and fruit can be picked up (grab), carried and thrown (let go). A thrown stone hurts a wolf or grazer it hits; a held stone makes bites hurt more, a held branch reaches further. Species are groups of creatures whose genes are close; a new one appears when a group drifts far enough from the rest.</p>
+        <p class="explain">Stones, branches and fruit can be grabbed, carried and thrown. A thrown stone hurts a wolf or grazer it hits; a held stone strengthens bites; a held branch adds reach. Species split when groups drift genetically.</p>
         <canvas class="chart" id="c-objects"></canvas>
-        <div class="legend"><span><i style="background:#6b625a"></i>carrying something</span><span><i style="background:#c07a3c"></i>throws</span><span><i style="background:#c0492f"></i>thrown hits</span><span><i style="background:#8a3a3a"></i>meat eaten</span><span><i style="background:#4f9a7d"></i>species</span></div>
+        <div class="legend"></div>
       </div>
-      <div class="chart-block">
+      <div class="chart-block" data-tab="overview">
         <h2>Food eaten per creature per minute</h2>
         <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
         <canvas class="chart" id="c-forage"></canvas>
@@ -156,12 +174,14 @@
 <script src="veldt-view.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const POLL_MS = 100, STATS_MS = 2000, MAX_FPS = 30;
+const POLL_MS = 100, STATS_MS = 2000, BRAIN_MS = 200, MAX_FPS = 30;
 let meta = null, status = null, stats = null, charts = null;
 let prev = null, curr = null, currAt = 0, interval = POLL_MS;
 let selected = null, zoomed = false, view = null, connected = false;
-let lastNotice = null, worldNumber = null;
+let lastNotice = null, worldNumber = null, lastHighlightsCount = -1;
+let brainData = null, highlights = [], activeTab = 'overview';
 const trail = [];   // recent positions of the selected creature
+const HL_COLORS = { wolf: '#c0492f', hunt: '#8a5a3c', tool: '#c07a3c', species: '#4f9a7d', weather: '#3d6b8f', gen: '#8a5fa8', pop: '#5f8f3a', warn: '#c9a227', extinct: '#c0492f' };
 
 async function getJSON(url, opts) {
   const r = await fetch(url, { cache: 'no-store', ...opts });
@@ -176,9 +196,20 @@ async function start() {
   stats = s.stats;
   charts = VV.charts({ families: 'c-families', pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', body: 'c-body', objects: 'c-objects', genesLegend: 'gene-legend' }, () => stats, { families: meta.families });
   setupFamilies();
-  charts.draw(); VV.drawKey();
-  pollFrame(); setInterval(pollStats, STATS_MS);
+  refreshWorlds();
+  refreshHighlights();
+  applyTab(activeTab);
+  VV.drawKey();
+  pollFrame(); setInterval(pollStats, STATS_MS); setInterval(pollBrain, BRAIN_MS);
   requestAnimationFrame(render);
+}
+
+async function pollBrain() {
+  if (!connected || selected == null) return;
+  try {
+    const b = await getJSON(`/api/brain?id=${selected}`);
+    if (b && b.id === selected) brainData = b;
+  } catch (e) { /* ignore transient poll errors */ }
 }
 
 async function pollFrame() {
@@ -234,7 +265,8 @@ function showStatus() {
   $('extinction').checked = !s.reseed;
   $('extinct').hidden = !(s.extinct_day >= 0);
   if (s.extinct_day >= 0) $('extinct').textContent = `The creatures died out on day ${s.extinct_day.toFixed(1)}. Start a new world below, perhaps from a saved family.`;
-  if (s.notice !== lastNotice) { lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); }
+  if (s.notice !== lastNotice) { lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); refreshWorlds(); }
+  if (s.highlights_count != null && s.highlights_count !== lastHighlightsCount) { lastHighlightsCount = s.highlights_count; refreshHighlights(); }
   if (worldNumber != null && s.world_number !== worldNumber) { location.reload(); return; }
   worldNumber = s.world_number;
   const a = s.assay;
@@ -262,9 +294,25 @@ function render(now) {
   $('r-food').textContent = curr.food.length;
   $('r-gen').textContent = n ? (curr.creatures.reduce((s, c) => s + c.gen, 0) / n).toFixed(1) : '–';
   $('r-season').textContent = VV.seasonName(curr.season) + (curr.light != null && curr.light < 0.15 ? ' · night' : '');
-  $('insp-body').innerHTML = VV.inspectorHTML(curr.creatures.find(c => c.id === selected), meta, selected);
-  $('fam-save').hidden = !curr.creatures.some(c => c.id === selected);
+  const selCreature = curr.creatures.find(c => c.id === selected);
+  $('insp-body').innerHTML = VV.inspectorHTML(selCreature, meta, selected);
+  $('brain-body').innerHTML = (selCreature && brainData && brainData.id === selected) ? VV.brainHTML(brainData) : '';
+  $('fam-save').hidden = !selCreature;
   $('zoom').classList.toggle('on', zoomed);
+  $('zoom').textContent = zoomed ? 'Zoom out' : 'Zoom in';
+}
+
+function applyTab(tab) {
+  activeTab = tab;
+  for (const b of $('chart-tabs').children) b.classList.toggle('on', b.dataset.tab === tab);
+  let first = true;
+  for (const el of document.querySelectorAll('#charts-card .chart-block')) {
+    const show = tab === 'all' || el.dataset.tab === tab;
+    el.hidden = !show;
+    el.classList.toggle('first-visible', show && first);
+    if (show) first = false;
+  }
+  if (charts) charts.draw();
 }
 
 function setupFamilies() {
@@ -278,13 +326,57 @@ async function refreshFamilies() {
   let list = [];
   try { list = await getJSON('/api/families'); } catch (e) { return; }
   const was = new Set([...document.querySelectorAll('#fam-list input:checked')].map(i => i.value));
-  $('fam-list').innerHTML = list.length ? list.map(f => f.error
-    ? `<label><input type="checkbox" disabled> ${VV.esc(f.file)} <span class="meta">(${VV.esc(f.error)})</span></label>`
-    : `<label><input type="checkbox" value="${VV.esc(f.file)}" ${was.has(f.file) ? 'checked' : ''}><i class="fam-dot" style="background:hsl(${f.hue}, 55%, 50%)"></i>${VV.esc(f.name)} <span class="meta">${f.count} creatures, saved on day ${Math.floor(f.day)}, generation ${f.generation}</span></label>`).join('')
+  $('fam-list').innerHTML = list.length ? list.map(f => {
+    const hueDeg = Math.round(f.hue <= 1 ? f.hue * 360 : f.hue);
+    return f.error
+      ? `<label><input type="checkbox" disabled> ${VV.esc(f.file)} <span class="meta">(${VV.esc(f.error)})</span></label>`
+      : `<label><input type="checkbox" value="${VV.esc(f.file)}" ${was.has(f.file) ? 'checked' : ''}><i class="fam-dot" style="background:hsl(${hueDeg}, 55%, 50%)"></i>${VV.esc(f.name)} <span class="meta">${f.count} creatures, saved on day ${Math.floor(f.day)}, generation ${f.generation}</span></label>`;
+  }).join('')
     : '<span class="meta">No saved families yet. Click a creature on the map, then "Save its family".</span>';
 }
 
-function select(id) { selected = id; trail.length = 0; if (id == null) zoomed = false; }
+async function refreshWorlds() {
+  let list = [];
+  try { list = await getJSON('/api/worlds'); } catch (e) { return; }
+  const el = $('world-list');
+  if (!list.length) { el.innerHTML = '<span class="explain">No backup world files found yet.</span>'; return; }
+  el.innerHTML = list.map(w => w.error
+    ? `<div class="world-row"><div class="w-info"><div class="w-name">${VV.esc(w.file)}</div><div class="w-meta">${VV.esc(w.error)}</div></div></div>`
+    : `<div class="world-row"><div class="w-info"><div class="w-name">${VV.esc(w.file)}</div><div class="w-meta">day ${w.day.toFixed(1)} · seed ${w.seed} · ${w.population} alive · ${w.size_kb} KB</div></div><button type="button" data-file="${VV.esc(w.file)}" data-day="${w.day.toFixed(1)}">Load</button></div>`).join('');
+  for (const btn of el.querySelectorAll('button[data-file]')) {
+    btn.onclick = () => {
+      const f = btn.dataset.file, d = btn.dataset.day;
+      if (!confirm(`Load backup "${f}" (day ${d})? The current world will be saved as a backup first.`)) return;
+      control('load_world', `&file=${encodeURIComponent(f)}`);
+    };
+  }
+}
+
+async function refreshHighlights() {
+  try { highlights = await getJSON('/api/highlights'); } catch (e) { return; }
+  renderHighlights();
+}
+
+function renderHighlights() {
+  const el = $('hl-list');
+  if (!highlights.length) { el.innerHTML = '<span class="explain">No highlights recorded yet.</span>'; return; }
+  const alive = new Set((curr ? curr.creatures : []).map(c => c.id));
+  el.innerHTML = highlights.map(h => {
+    const col = HL_COLORS[h.kind] || 'var(--accent)';
+    const jump = h.creature_id && (!curr || alive.has(h.creature_id))
+      ? `<button type="button" class="hl-jump" data-cid="${h.creature_id}">Follow #${h.creature_id}</button>` : '';
+    return `<div class="hl-row"><i class="hl-dot" style="background:${col}"></i><span class="hl-day">day ${h.day.toFixed(1)}</span><span class="hl-text">${VV.esc(h.text)}</span>${jump}</div>`;
+  }).join('');
+  for (const btn of el.querySelectorAll('.hl-jump')) {
+    btn.onclick = () => select(+btn.dataset.cid);
+  }
+}
+
+function select(id) {
+  selected = id; trail.length = 0; brainData = null;
+  if (id == null) { zoomed = false; fetch('/api/brain?id=0', { cache: 'no-store' }).catch(() => {}); }
+  else pollBrain();
+}
 $('world').addEventListener('click', e => { if (!curr || !view) return; const id = VV.pick($('world'), e, curr, view); if (id != null) select(id); });
 $('pick-best').onclick = () => curr && select(VV.bestForager(curr));
 $('pick-random').onclick = () => { if (curr && curr.creatures.length) select(curr.creatures[Math.floor(Math.random() * curr.creatures.length)].id); };
@@ -292,6 +384,7 @@ $('zoom').onclick = () => { if (selected == null) $('pick-best').onclick(); zoom
 $('clear').onclick = () => select(null);
 $('play').onclick = () => control(status && status.paused ? 'play' : 'pause');
 for (const b of $('speeds').children) b.onclick = () => control('speed', `&x=${b.dataset.x}`);
+for (const b of $('chart-tabs').children) b.onclick = () => applyTab(b.dataset.tab);
 $('save').onclick = () => control('save');
 $('assay').onclick = () => control('assay');
 $('extinction').onchange = e => control('extinction', `&on=${e.target.checked ? 1 : 0}`);

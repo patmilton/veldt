@@ -180,6 +180,7 @@ function draw() {
   $('scrub').value = frameIdx;
   $('insp-body').innerHTML = VV.inspectorHTML(view.sel, meta, selected);
   $('zoom').classList.toggle('on', zoomed);
+  $('zoom').textContent = zoomed ? 'Zoom out' : 'Zoom in';
 }
 
 function select(id) { selected = id; if (id == null) zoomed = false; draw(); }
