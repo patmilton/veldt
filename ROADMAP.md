@@ -48,6 +48,15 @@ This roadmap merges the original design blueprint with the ideas from our follow
 
 **Done when:** a run from random brains reliably ends with creatures that eat clearly more food per lifetime than random brains do, and the same seed gives the same result every time.
 
+## Phase 0.5 — Live view (done)
+
+Patrick preferred watching the world in real time over picking moments from a replay, so this came forward from Phase 1.
+
+- `veldt_live` runs the world nonstop on one simulation thread and serves a live 2D view on `127.0.0.1` from a tiny built-in web server. The page polls about 10 times a second and glides creatures between frames.
+- Play/Pause, 1×, 5×, 20× and Max speed, follow-a-creature inspector, live charts, on-demand skill test.
+- The world autosaves every 2 minutes and on quit, and carries on next time.
+- The Phase 1 Mac app shows this same page in a `WKWebView`, so the page carries forward. The app can then link the core directly instead of going through the local server.
+
 ## Phase 1 — Living world and playable v1
 
 - Terrain heightmap, water, temperature, day/night and seasons.

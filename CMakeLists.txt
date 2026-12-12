@@ -27,7 +27,13 @@ add_executable(veldt_headless apps/headless/main.cpp)
 target_link_libraries(veldt_headless PRIVATE veldt_core)
 target_compile_options(veldt_headless PRIVATE ${VELDT_WARNINGS})
 target_compile_definitions(veldt_headless PRIVATE
-  VELDT_VIEWER_TEMPLATE="${CMAKE_CURRENT_SOURCE_DIR}/viewer/viewer.html")
+  VELDT_VIEWER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/viewer")
+
+add_executable(veldt_live apps/live/main.cpp)
+target_link_libraries(veldt_live PRIVATE veldt_core)
+target_compile_options(veldt_live PRIVATE ${VELDT_WARNINGS})
+target_compile_definitions(veldt_live PRIVATE
+  VELDT_VIEWER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/viewer")
 
 enable_testing()
 add_executable(veldt_tests

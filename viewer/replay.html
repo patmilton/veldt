@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Veldt · replay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="veldt-view.css">
+<style>
+  #drop { display: none; }
+  body.empty #drop { display: block; padding: 60px 24px; text-align: center; color: var(--muted); }
+  body.empty main { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Veldt</h1><span class="sub" id="subtitle"></span>
+</header>
+<div id="drop">Drop a replay <code>.json</code> from <code>veldt_headless --json</code> onto this page.</div>
+<main>
+  <div class="col">
+    <section class="card">
+      <canvas id="world" width="1440" height="1440"></canvas>
+      <div class="controls">
+        <select id="clip" title="Which part of the run to watch"></select>
+        <button id="play">Pause</button>
+        <select id="speed" title="Playback speed">
+          <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+          <option value="2">2×</option><option value="4">4×</option>
+        </select>
+        <input type="range" id="scrub" min="0" max="0" value="0" title="Scrub through the clip">
+      </div>
+      <div class="controls">
+        <button id="pick-best" title="Select the creature that has eaten the most so far">Follow best forager</button>
+        <button id="pick-random">Follow a random creature</button>
+        <button id="zoom" title="Zoom in on the selected creature">Zoom in</button>
+        <button id="clear">Clear selection</button>
+      </div>
+      <div class="readout">
+        <div class="stat"><b id="r-day">–</b><span>day</span></div>
+        <div class="stat"><b id="r-pop">–</b><span>creatures alive</span></div>
+        <div class="stat"><b id="r-food">–</b><span>food pellets</span></div>
+        <div class="stat"><b id="r-gen">–</b><span>average generation</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>How to read the map</h2>
+      <p class="explain">Top-down view of the whole 160 × 160 arena. Creatures are drawn twice their real size so you can see them. Click any creature to follow it.</p>
+      <div class="key">
+        <canvas id="k-creature" width="52" height="52"></canvas><span><b>Creature.</b> The pointed end is its head. Colour is a family marker: a gene that does nothing but drifts slowly, so relatives share a colour.</span>
+        <canvas id="k-bite" width="52" height="52"></canvas><span><b>Open mouth</b> means it is biting. A green flash means it just ate a pellet.</span>
+        <canvas id="k-rest" width="52" height="52"></canvas><span><b>Faded with a dashed outline</b> means it is resting to save energy.</span>
+        <canvas id="k-food" width="52" height="52"></canvas><span><b>Green specks</b> are food pellets. Each is worth about 6 seconds of life.</span>
+        <canvas id="k-patch" width="52" height="52"></canvas><span><b>Pale circles</b> are fertile patches where most food grows. They drift and get richer and poorer in a 4-day cycle, so creatures cannot just memorize a spot.</span>
+        <canvas id="k-cone" width="52" height="52"></canvas><span><b>Shaded wedge</b> (selected creature only) is what it can see. Its dotted line is where it has been.</span>
+      </div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="card">
+      <h2>Selected creature</h2>
+      <div id="insp-body"></div>
+    </section>
+    <section class="card" id="skill-card">
+      <h2>Skill test</h2>
+      <p class="explain">At the end of the run, creatures were each placed alone in the same test arena with scattered food for 60 seconds. This is the fair way to measure foraging skill, because in the live world food is shared and scarce.</p>
+      <div id="skill"></div>
+    </section>
+    <section class="card">
+      <div class="chart-block">
+        <h2>How many creatures are alive</h2>
+        <p class="explain">Food starts plentiful, so the population booms, eats the food down, then settles at what the food supply can feed. Hover a chart to read values.</p>
+        <canvas class="chart" id="c-pop"></canvas>
+        <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food pellets ÷ 10</span></div>
+      </div>
+      <div class="chart-block">
+        <h2>How many generations have passed</h2>
+        <p class="explain">On average, how many parent-to-child steps separate today's creatures from the first random ones. Every step is a chance for a mutation to be kept or lost.</p>
+        <canvas class="chart" id="c-gen"></canvas>
+      </div>
+      <div class="chart-block">
+        <h2>How bodies and brains are changing</h2>
+        <p class="explain">Average of each gene, divided by its starting value. 1.0 means unchanged, 0.8 means 20% smaller. Each of these costs energy, so they only grow if they pay for themselves.</p>
+        <canvas class="chart" id="c-genes"></canvas>
+        <div class="legend" id="gene-legend"></div>
+      </div>
+      <div class="chart-block">
+        <h2>Food eaten per creature per minute</h2>
+        <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
+        <canvas class="chart" id="c-forage"></canvas>
+      </div>
+    </section>
+    <section class="card">
+      <details>
+        <summary>How to continue this world</summary>
+        <p>To watch a world live and keep it going, run <code>./build/veldt_live</code> from the Veldt folder in Terminal. Replays like this one are for looking back at a run.</p>
+        <p>From the command line, a saved world continues with <code>./build/veldt_headless --load out/world.veldt --days 30 --save out/world.veldt --html out/run.html</code>. The charts always show the world's whole history.</p>
+      </details>
+    </section>
+  </div>
+</main>
+<script src="veldt-view.js"></script>
+<script>
+const REPLAY = /*REPLAY_DATA*/null;
+const $ = id => document.getElementById(id);
+let data = null, meta = null, clipIdx = 0, frameIdx = 0, playing = true, accum = 0, last = 0;
+let selected = null, zoomed = false, view = null, charts = null;
+const decoded = new Map();   // per clip: decoded frames, filled lazily
+
+function load(d) {
+  data = d; meta = d.meta;
+  document.body.classList.remove('empty');
+  const span = meta.start_day > 0 ? `days ${(+meta.start_day).toFixed(0)} to ${(+meta.end_day).toFixed(0)} (continued world)` : `${(+meta.end_day).toFixed(0)} days`;
+  $('subtitle').textContent = `world seed ${meta.seed} · ${span} · ${meta.control ? 'control run: offspring get random brains' : 'evolution run'} · ${meta.total_births.toLocaleString()} births so far`;
+  const sel = $('clip'); sel.innerHTML = '';
+  d.clips.forEach((c, i) => { const o = document.createElement('option'); o.value = i; o.textContent = c.label; sel.appendChild(o); });
+  clipIdx = d.clips.length - 1; sel.value = clipIdx;
+  if (meta.assay) $('skill').innerHTML = VV.skillHTML(meta.assay, meta.control); else $('skill-card').style.display = 'none';
+  charts = VV.charts({ pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', genesLegend: 'gene-legend' },
+                     () => data.stats, { shadeUntil: meta.start_day });
+  charts.draw(); VV.drawKey();
+  setClip(clipIdx);
+}
+
+function frameAt(k) {
+  let cache = decoded.get(clipIdx); if (!cache) decoded.set(clipIdx, cache = []);
+  return cache[k] || (cache[k] = VV.decode(data.clips[clipIdx].frames[k], meta));
+}
+const frameCount = () => data.clips[clipIdx].frames.length;
+
+function setClip(i) { clipIdx = +i; frameIdx = 0; $('scrub').max = Math.max(0, frameCount() - 1); draw(); }
+
+function draw() {
+  if (!frameCount()) return;
+  const fr = frameAt(frameIdx);
+  const trail = [];
+  if (selected != null) for (let k = Math.max(0, frameIdx - 60); k < frameIdx; k++) {
+    const c = frameAt(k).creatures.find(c => c.id === selected); if (c) trail.push([c.x, c.y]);
+  }
+  view = VV.drawWorld($('world'), fr, meta, { selectedId: selected, zoomed, trail });
+  const tpd = meta.ticks_per_second * meta.seconds_per_day, n = fr.creatures.length;
+  $('r-day').textContent = (fr.t / tpd).toFixed(2);
+  $('r-pop').textContent = n;
+  $('r-food').textContent = fr.food.length;
+  $('r-gen').textContent = n ? (fr.creatures.reduce((s, c) => s + c.gen, 0) / n).toFixed(1) : '–';
+  $('scrub').value = frameIdx;
+  $('insp-body').innerHTML = VV.inspectorHTML(view.sel, meta, selected);
+  $('zoom').classList.toggle('on', zoomed);
+}
+
+function select(id) { selected = id; if (id == null) zoomed = false; draw(); }
+$('world').addEventListener('click', e => { const id = VV.pick($('world'), e, frameAt(frameIdx), view); if (id != null) select(id); });
+$('pick-best').onclick = () => select(VV.bestForager(frameAt(frameIdx)));
+$('pick-random').onclick = () => { const cs = frameAt(frameIdx).creatures; if (cs.length) select(cs[Math.floor(Math.random() * cs.length)].id); };
+$('zoom').onclick = () => { if (selected == null) $('pick-best').onclick(); zoomed = !zoomed; draw(); };
+$('clear').onclick = () => select(null);
+$('clip').onchange = e => setClip(e.target.value);
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; };
+$('scrub').oninput = e => { frameIdx = +e.target.value; draw(); };
+window.addEventListener('resize', () => charts && charts.draw());
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (data) { charts.draw(); draw(); VV.drawKey(); } });
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(t => load(JSON.parse(t))); });
+
+function tick(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (data && playing && frameCount()) {
+    accum += dt * meta.ticks_per_second / meta.record_every * +$('speed').value;
+    let moved = false;
+    while (accum >= 1) { accum -= 1; frameIdx = (frameIdx + 1) % frameCount(); moved = true; }
+    if (moved) draw();
+  }
+  requestAnimationFrame(tick);
+}
+
+if (REPLAY) load(REPLAY); else document.body.classList.add('empty');
+requestAnimationFrame(t => { last = t; tick(t); });
+</script>
+</body>
+</html>

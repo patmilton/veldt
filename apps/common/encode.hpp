@@ -1,0 +1,123 @@
+#pragma once
+// JSON encoding of world frames and stats, shared by the replay writer
+// (veldt_headless) and the live server (veldt_live). Header-only.
+// Numbers are scaled to integers to keep frames small; the field list tells
+// the viewer how to read them.
+
+#include <algorithm>
+#include <cmath>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "veldt/assay.hpp"
+#include "veldt/world.hpp"
+
+namespace veldt::encode {
+
+inline int q(float v, float scale) { return static_cast<int>(std::lround(v * scale)); }
+
+// Names of the per-creature numbers in each frame, in order.
+inline const char* creature_fields() {
+    return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
+           "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\"]";
+}
+
+// flags: 1 = just ate, 2 = biting, 4 = resting, 8 = wants to reproduce.
+inline std::string frame(const World& w) {
+    const Config& cfg = w.config();
+    std::ostringstream s;
+    s << "{\"t\":" << w.tick() << ",\"c\":[";
+    bool first = true;
+    for (const auto& c : w.creatures()) {
+        if (!first) s << ',';
+        first = false;
+        const int flags = (c.ate ? 1 : 0) | (c.act[out::kBite] > 0.5f ? 2 : 0) | (c.act[out::kRest] > 0.5f ? 4 : 0) |
+                          (c.act[out::kReproduce] > 0.5f ? 8 : 0);
+        s << c.id << ',' << q(c.pos.x, 10) << ',' << q(c.pos.y, 10) << ',' << q(c.heading, 100) << ','
+          << q(c.radius, 100) << ',' << q(c.genome.hue, 360) << ',' << q(c.energy / c.capacity, 100) << ','
+          << c.generation << ',' << flags << ',' << q(c.age_s / cfg.seconds_per_day, 100) << ',' << c.food_eaten
+          << ',' << c.children << ',' << c.genome.hidden << ',' << q(c.genome.vision, 10) << ',' << q(c.speed, 10)
+          << ',' << q(c.act[out::kTurn], 100) << ',' << c.parent_id;
+    }
+    s << "],\"f\":[";
+    first = true;
+    for (const auto& f : w.food()) {
+        if (!first) s << ',';
+        first = false;
+        s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
+    }
+    s << "],\"p\":[";
+    first = true;
+    for (const auto& p : w.patches()) {
+        if (!first) s << ',';
+        first = false;
+        s << q(p.center.x, 10) << ',' << q(p.center.y, 10) << ',' << q(p.richness, 100);
+    }
+    s << "]}";
+    return s.str();
+}
+
+// Stats samples [from, end) as columns: {"day":[...],"population":[...],...}.
+inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
+    from = std::min(from, st.size());
+    std::ostringstream s;
+    auto series = [&](const char* name, auto get, bool last = false) {
+        s << '"' << name << "\":[";
+        for (size_t i = from; i < st.size(); ++i) {
+            if (i > from) s << ',';
+            s << get(st[i]);
+        }
+        s << ']' << (last ? "" : ",");
+    };
+    s << '{';
+    series("day", [](const StatsSample& x) { return std::round(x.day * 1000) / 1000; });
+    series("population", [](const StatsSample& x) { return x.population; });
+    series("food", [](const StatsSample& x) { return x.food; });
+    series("births", [](const StatsSample& x) { return x.births; });
+    series("deaths", [](const StatsSample& x) { return x.deaths; });
+    series("reseeds", [](const StatsSample& x) { return x.reseeds; });
+    series("food_per_min", [](const StatsSample& x) { return std::round(x.food_per_creature_min * 100) / 100; });
+    series("mean_generation", [](const StatsSample& x) { return std::round(x.mean_generation * 10) / 10; });
+    series("max_generation", [](const StatsSample& x) { return x.max_generation; });
+    series("mean_hidden", [](const StatsSample& x) { return std::round(x.mean_hidden * 100) / 100; });
+    series("mean_size", [](const StatsSample& x) { return std::round(x.mean_size * 1000) / 1000; });
+    series("mean_speed", [](const StatsSample& x) { return std::round(x.mean_speed * 1000) / 1000; });
+    series("mean_vision", [](const StatsSample& x) { return std::round(x.mean_vision * 100) / 100; }, true);
+    s << '}';
+    return s.str();
+}
+
+inline std::string stats(const World& w, size_t from = 0) { return stats(w.stats(), from); }
+
+// World constants the viewer needs.
+inline std::string world_meta(const World& w) {
+    const Config& c = w.config();
+    std::ostringstream s;
+    s << "\"seed\":" << c.seed << ",\"control\":" << (c.heredity ? "false" : "true")
+      << ",\"world_size\":" << c.world_size << ",\"ticks_per_second\":" << c.ticks_per_second
+      << ",\"seconds_per_day\":" << c.seconds_per_day << ",\"lifespan_days\":" << c.lifespan_days
+      << ",\"maturity_days\":" << c.maturity_days << ",\"repro_energy_fraction\":" << c.repro_energy_fraction
+      << ",\"fov\":" << c.fov << ",\"patch_radius\":" << c.patch_radius
+      << ",\"creature_fields\":" << creature_fields();
+    return s.str();
+}
+
+inline std::string assay_summary(const AssaySummary& a) {
+    std::ostringstream s;
+    s << "{\"mean\":" << a.mean << ",\"median\":" << a.median << ",\"top_quartile\":" << a.top_quartile
+      << ",\"share_eating\":" << a.share_eating << '}';
+    return s.str();
+}
+
+inline std::string json_string(const std::string& v) {
+    std::string out = "\"";
+    for (char ch : v) {
+        if (ch == '"' || ch == '\\') { out += '\\'; out += ch; }
+        else if (static_cast<unsigned char>(ch) < 0x20) out += ' ';
+        else out += ch;
+    }
+    return out + "\"";
+}
+
+}  // namespace veldt::encode

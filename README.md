@@ -2,9 +2,9 @@
 
 An emergent artificial-life sandbox. Creatures have bodies, local senses and a handful of muscles; everything else has to evolve. See [ROADMAP.md](ROADMAP.md) for the plan.
 
-**Status: Phase 0** — a deterministic, headless C++20 core plus a 2D replay viewer, built to prove that creatures can evolve to forage before any 3D or Mac app work.
+**Status: Phase 0 done, plus a live view.** A deterministic C++20 core in which creatures evolve to forage, a live 2D view in the browser, and replay files for comparing runs.
 
-![Phase 0 replay viewer](docs/phase0-replay.jpg)
+![Live view](docs/live-view.jpg)
 
 ## Build and test
 
@@ -16,7 +16,21 @@ cmake --build build
 ./build/veldt_tests
 ```
 
-## Run
+## Watch it live
+
+```bash
+cd ~/Veldt
+cmake --build build
+./build/veldt_live
+```
+
+This opens the live view in your browser at http://127.0.0.1:8080. The world runs nonstop: pause it, run it at 1×, 5×, 20× or as fast as one core allows, click a creature to follow it, and run the skill test whenever you like. Charts update as it goes.
+
+The world is `out/world.veldt`. It saves itself every 2 minutes and when you press Ctrl-C in Terminal, so the next `./build/veldt_live` carries on where you left off. `./build/veldt_live --new --seed 7` starts a fresh world and keeps the old one as `out/world.veldt.bak`. The page only listens on this Mac.
+
+At 1× it uses about 2% of one core. One simulated day is 2 minutes at 1×.
+
+## Run headless and make replays
 
 ```bash
 ./build/veldt_headless --days 30 --seed 1 --save out/world.veldt --html out/run.html
@@ -52,7 +66,9 @@ The runner is single-threaded, so it stays cool. A 30-day run takes about 20 to 
 | Foraging assay (standard skill test) | `core/src/assay.cpp` |
 | Save and load | `core/src/snapshot.cpp` |
 | Headless runner and replay writer | `apps/headless/main.cpp` |
-| Replay viewer template | `viewer/viewer.html` |
+| Live server (simulation thread + tiny localhost web server) | `apps/live/main.cpp` |
+| Frame and stats encoding shared by both | `apps/common/encode.hpp` |
+| Live page, replay page, shared drawing code and styles | `viewer/` |
 
 **Creatures** sense food and other creatures in 5 vision sectors, smell food with two nostrils, and feel their energy, age, speed, bumps, a day clock and a noise input (20 inputs). They drive 7 actuators: thrust, turn, bite, grab, signal, rest and reproduce. Grab and signal are wired but do nothing until Phase 1 adds objects and sound.
 

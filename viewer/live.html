@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Veldt · live</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="veldt-view.css">
+<style>
+  .speeds button { min-width: 54px; }
+  .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #4f9a7d; margin-right: 6px; vertical-align: 0; }
+  .live-dot.paused { background: var(--muted); }
+  .live-dot.down { background: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Veldt</h1><span class="sub" id="subtitle">connecting…</span>
+</header>
+<main>
+  <div class="col">
+    <section class="card">
+      <canvas id="world" width="1440" height="1440"></canvas>
+      <div class="controls">
+        <button id="play" title="Pause or resume the world">Pause</button>
+        <span class="speeds" id="speeds">
+          <button data-x="1" title="Real time">1×</button>
+          <button data-x="5">5×</button>
+          <button data-x="20">20×</button>
+          <button data-x="0" title="As fast as one processor core allows">Max</button>
+        </span>
+        <span class="status" id="status"></span>
+      </div>
+      <div class="controls">
+        <button id="pick-best" title="Select the creature that has eaten the most in its life">Follow best forager</button>
+        <button id="pick-random">Follow a random creature</button>
+        <button id="zoom" title="Zoom in on the selected creature">Zoom in</button>
+        <button id="clear">Clear selection</button>
+        <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
+      </div>
+      <div class="readout">
+        <div class="stat"><b id="r-day">–</b><span>day</span></div>
+        <div class="stat"><b id="r-pop">–</b><span>creatures alive</span></div>
+        <div class="stat"><b id="r-food">–</b><span>food pellets</span></div>
+        <div class="stat"><b id="r-gen">–</b><span>average generation</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>How to read the map</h2>
+      <p class="explain">Top-down view of the whole 160 × 160 arena, live. One simulated day is 2 minutes at 1×. Creatures are drawn twice their real size so you can see them. Click any creature to follow it.</p>
+      <div class="key">
+        <canvas id="k-creature" width="52" height="52"></canvas><span><b>Creature.</b> The pointed end is its head. Colour is a family marker: a gene that does nothing but drifts slowly, so relatives share a colour.</span>
+        <canvas id="k-bite" width="52" height="52"></canvas><span><b>Open mouth</b> means it is biting. A green flash means it just ate a pellet.</span>
+        <canvas id="k-rest" width="52" height="52"></canvas><span><b>Faded with a dashed outline</b> means it is resting to save energy.</span>
+        <canvas id="k-food" width="52" height="52"></canvas><span><b>Green specks</b> are food pellets. Each is worth about 6 seconds of life.</span>
+        <canvas id="k-patch" width="52" height="52"></canvas><span><b>Pale circles</b> are fertile patches where most food grows. They drift and get richer and poorer in a 4-day cycle, so creatures cannot just memorize a spot.</span>
+        <canvas id="k-cone" width="52" height="52"></canvas><span><b>Shaded wedge</b> (selected creature only) is what it can see. Its dotted line is where it has been.</span>
+      </div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="card">
+      <h2>Selected creature</h2>
+      <div id="insp-body"></div>
+    </section>
+    <section class="card">
+      <h2>Skill test</h2>
+      <p class="explain">Places 40 of today's creatures, one at a time, alone in the same test arena with scattered food for 60 seconds, and compares them with random brains. This is the fair way to measure foraging skill, because in the live world food is shared and scarce. It runs in the background and takes a few seconds.</p>
+      <div id="skill"></div>
+      <div class="controls"><button id="assay">Run skill test now</button></div>
+    </section>
+    <section class="card">
+      <div class="chart-block">
+        <h2>How many creatures are alive</h2>
+        <p class="explain">Food starts plentiful, so a new world's population booms, eats the food down, then settles at what the food supply can feed. Hover a chart to read values.</p>
+        <canvas class="chart" id="c-pop"></canvas>
+        <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food pellets ÷ 10</span></div>
+      </div>
+      <div class="chart-block">
+        <h2>How many generations have passed</h2>
+        <p class="explain">On average, how many parent-to-child steps separate today's creatures from the first random ones. Every step is a chance for a mutation to be kept or lost.</p>
+        <canvas class="chart" id="c-gen"></canvas>
+      </div>
+      <div class="chart-block">
+        <h2>How bodies and brains are changing</h2>
+        <p class="explain">Average of each gene, divided by its starting value. 1.0 means unchanged, 0.8 means 20% smaller. Each of these costs energy, so they only grow if they pay for themselves.</p>
+        <canvas class="chart" id="c-genes"></canvas>
+        <div class="legend" id="gene-legend"></div>
+      </div>
+      <div class="chart-block">
+        <h2>Food eaten per creature per minute</h2>
+        <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
+        <canvas class="chart" id="c-forage"></canvas>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="veldt-view.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const POLL_MS = 100, STATS_MS = 2000, MAX_FPS = 30;
+let meta = null, status = null, stats = null, charts = null;
+let prev = null, curr = null, currAt = 0, interval = POLL_MS;
+let selected = null, zoomed = false, view = null, connected = false;
+const trail = [];   // recent positions of the selected creature
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, { cache: 'no-store', ...opts });
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.json();
+}
+const control = (cmd, extra = '') => getJSON(`/api/control?cmd=${cmd}${extra}`, { method: 'POST' }).then(s => { status = s; showStatus(); }).catch(() => {});
+
+async function start() {
+  meta = await getJSON('/api/meta');
+  const s = await getJSON('/api/stats?from=0');
+  stats = s.stats;
+  charts = VV.charts({ pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', genesLegend: 'gene-legend' }, () => stats);
+  charts.draw(); VV.drawKey();
+  pollFrame(); setInterval(pollStats, STATS_MS);
+  requestAnimationFrame(render);
+}
+
+async function pollFrame() {
+  const t0 = performance.now();
+  try {
+    const d = await getJSON('/api/frame');
+    status = d.status;
+    const fr = VV.decode(d.frame, meta);
+    if (!curr || fr.t !== curr.t) {
+      const now = performance.now();
+      if (curr) interval = Math.min(400, Math.max(40, 0.7 * interval + 0.3 * (now - currAt)));
+      prev = curr; curr = fr; currAt = now;
+      if (selected != null) {
+        const c = fr.creatures.find(c => c.id === selected);
+        if (c) { trail.push([c.x, c.y]); if (trail.length > 60) trail.shift(); }
+      }
+    }
+    connected = true;
+    showStatus();
+  } catch (e) {
+    connected = false; showStatus();
+  }
+  setTimeout(pollFrame, Math.max(0, POLL_MS - (performance.now() - t0)));
+}
+
+async function pollStats() {
+  if (!stats || !connected) return;
+  try {
+    const d = await getJSON(`/api/stats?from=${stats.day.length}`);
+    if (d.from < stats.day.length) { stats = (await getJSON('/api/stats?from=0')).stats; }
+    else if (d.stats.day.length) for (const k of Object.keys(stats)) stats[k].push(...d.stats[k]);
+    else return;
+    charts.draw();
+  } catch (e) { /* shown by the frame poll */ }
+}
+
+function showStatus() {
+  if (!meta) return;
+  const el = $('status');
+  if (!connected) {
+    el.className = 'status bad';
+    el.innerHTML = '<span class="live-dot down"></span>Not connected. Is <code>veldt_live</code> still running?';
+    return;
+  }
+  const s = status;
+  $('subtitle').textContent = `world seed ${meta.seed} · ${meta.control ? 'control world: offspring get random brains' : 'evolution'} · ${s.births.toLocaleString()} births so far`;
+  const speed = s.speed === 0 ? `max (${Math.round(s.achieved_speed)}×)` : `${s.speed}×`;
+  const saved = s.save_error ? `save failed: ${s.save_error}` : s.saved_day >= 0 ? `saved at day ${s.saved_day.toFixed(1)}` : 'not saved yet';
+  el.className = s.save_error ? 'status bad' : 'status';
+  el.innerHTML = `<span class="live-dot ${s.paused ? 'paused' : ''}"></span>${s.paused ? 'paused' : 'live at ' + speed} · ${saved}`;
+  $('play').textContent = s.paused ? 'Play' : 'Pause';
+  for (const b of $('speeds').children) b.classList.toggle('on', !s.paused && +b.dataset.x === s.speed);
+  const a = s.assay;
+  $('assay').disabled = s.assay_running;
+  $('assay').textContent = s.assay_running ? 'Testing…' : 'Run skill test now';
+  $('skill').innerHTML = a ? VV.skillHTML(a, meta.control, ` on day ${s.assay_day.toFixed(1)}`) :
+    '<div class="explain">Not run yet for this session.</div>';
+}
+
+let lastDraw = 0;
+function render(now) {
+  requestAnimationFrame(render);
+  if (!curr || now - lastDraw < 1000 / MAX_FPS - 2) return;
+  lastDraw = now;
+  // Glide between the last two frames when they are close together in
+  // simulated time; at high speed, show the newest frame as it is.
+  const gap = prev ? curr.t - prev.t : Infinity;
+  const smooth = status && !status.paused && gap <= meta.ticks_per_second * 0.6;
+  const k = smooth ? Math.min(1, (now - currAt) / interval) : 1;
+  const fr = smooth ? VV.blend(prev, curr, k) : curr;
+  view = VV.drawWorld($('world'), fr, meta, { selectedId: selected, zoomed, trail });
+  const tpd = meta.ticks_per_second * meta.seconds_per_day, n = curr.creatures.length;
+  $('r-day').textContent = (curr.t / tpd).toFixed(2);
+  $('r-pop').textContent = n;
+  $('r-food').textContent = curr.food.length;
+  $('r-gen').textContent = n ? (curr.creatures.reduce((s, c) => s + c.gen, 0) / n).toFixed(1) : '–';
+  $('insp-body').innerHTML = VV.inspectorHTML(curr.creatures.find(c => c.id === selected), meta, selected);
+  $('zoom').classList.toggle('on', zoomed);
+}
+
+function select(id) { selected = id; trail.length = 0; if (id == null) zoomed = false; }
+$('world').addEventListener('click', e => { if (!curr || !view) return; const id = VV.pick($('world'), e, curr, view); if (id != null) select(id); });
+$('pick-best').onclick = () => curr && select(VV.bestForager(curr));
+$('pick-random').onclick = () => { if (curr && curr.creatures.length) select(curr.creatures[Math.floor(Math.random() * curr.creatures.length)].id); };
+$('zoom').onclick = () => { if (selected == null) $('pick-best').onclick(); zoomed = !zoomed; };
+$('clear').onclick = () => select(null);
+$('play').onclick = () => control(status && status.paused ? 'play' : 'pause');
+for (const b of $('speeds').children) b.onclick = () => control('speed', `&x=${b.dataset.x}`);
+$('save').onclick = () => control('save');
+$('assay').onclick = () => control('assay');
+window.addEventListener('resize', () => charts && charts.draw());
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (charts) { charts.draw(); VV.drawKey(); } });
+
+start().catch(() => { connected = false; $('subtitle').textContent = 'cannot reach veldt_live'; });
+</script>
+</body>
+</html>

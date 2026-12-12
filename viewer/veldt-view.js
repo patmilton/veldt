@@ -1,0 +1,273 @@
+// Shared drawing code for the Veldt replay page and the live page.
+// Plain script (no modules) so the replay can be inlined into one HTML file.
+'use strict';
+
+const VV = (() => {
+  const css = name => getComputedStyle(document.body).getPropertyValue(name).trim();
+  const hsl = (h, s, l, a = 1) => `hsla(${h}, ${s}%, ${l}%, ${a})`;
+  const DRAW_SCALE = 2;   // creatures drawn larger than life at full-map zoom
+  const ZOOM = 3.5;
+
+  // ---- Frames -------------------------------------------------------------
+  // A raw frame is {t, c: flat ints, f: flat ints, p: flat ints}. decode()
+  // turns it into objects using the field list from the world meta.
+  function fieldIndex(meta) { const F = {}; meta.creature_fields.forEach((n, i) => F[n] = i); return F; }
+
+  function decode(raw, meta) {
+    const F = meta._F || (meta._F = fieldIndex(meta)), stride = meta.creature_fields.length;
+    const creatures = [];
+    for (let o = 0; o < raw.c.length; o += stride) {
+      const g = n => raw.c[o + F[n]];
+      creatures.push({
+        id: g('id'), x: g('x10') / 10, y: g('y10') / 10, h: g('heading100') / 100, r: g('radius100') / 100,
+        hue: g('hue'), energy: g('energy_pct') / 100, gen: g('generation'), flags: g('flags'),
+        age: g('age_days100') / 100, eaten: g('food_eaten'), children: g('children'), hidden: g('hidden'),
+        vision: g('vision10') / 10, speed: g('speed10') / 10, turn: g('turn100') / 100, parent: g('parent'),
+      });
+    }
+    const food = [];
+    for (let i = 0; i < raw.f.length; i += 2) food.push([raw.f[i] / 10, raw.f[i + 1] / 10]);
+    const patches = [];
+    for (let i = 0; i < raw.p.length; i += 3) patches.push([raw.p[i] / 10, raw.p[i + 1] / 10, raw.p[i + 2] / 100]);
+    return { t: raw.t, creatures, food, patches };
+  }
+
+  // Blend two decoded frames for smooth motion. Creatures present in both
+  // glide; newcomers appear and the dead vanish at the newer frame.
+  function blend(a, b, k) {
+    if (!a || k >= 1) return b;
+    const prev = new Map(a.creatures.map(c => [c.id, c]));
+    const creatures = b.creatures.map(c => {
+      const p = prev.get(c.id); if (!p) return c;
+      let dh = c.h - p.h; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
+      return { ...c, x: p.x + (c.x - p.x) * k, y: p.y + (c.y - p.y) * k, h: p.h + dh * k };
+    });
+    return { ...b, creatures };
+  }
+
+  // ---- Map ------------------------------------------------------------------
+  function drawBody(ctx, x, y, h, r, hue, opts = {}) {
+    const { energy = 1, biting = false, resting = false, ate = false } = opts;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(h);
+    if (ate) { ctx.beginPath(); ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2); ctx.fillStyle = hsl(95, 50, 50, 0.35); ctx.fill(); }
+    ctx.beginPath();
+    if (biting) { ctx.moveTo(r * 1.55, -r * 0.35); ctx.lineTo(r * 0.75, 0); ctx.lineTo(r * 1.55, r * 0.35); }
+    else ctx.moveTo(r * 1.6, 0);
+    ctx.quadraticCurveTo(r * 0.7, r * 0.95, -r * 0.3, r * 0.9);
+    ctx.arc(-r * 0.3, 0, r * 0.9, Math.PI / 2, -Math.PI / 2);
+    ctx.quadraticCurveTo(r * 0.7, -r * 0.95, biting ? r * 1.55 : r * 1.6, biting ? -r * 0.35 : 0);
+    ctx.closePath();
+    ctx.globalAlpha = resting ? 0.45 : 1;
+    ctx.fillStyle = hsl(hue, 50, 40 + 25 * Math.min(1, energy)); ctx.fill();
+    ctx.lineWidth = Math.max(1, r * 0.18); ctx.strokeStyle = hsl(hue, 55, 28);
+    if (resting) ctx.setLineDash([r * 0.4, r * 0.3]);
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(r * 0.6, 0, r * 0.18, 0, Math.PI * 2); ctx.fillStyle = hsl(hue, 30, 12); ctx.fill();
+    ctx.restore();
+  }
+
+  // Draws one decoded frame. Returns the view transform for hit testing.
+  function drawWorld(cv, fr, meta, opts = {}) {
+    const { selectedId = null, zoomed = false, trail = [] } = opts;
+    const ctx = cv.getContext('2d');
+    const base = cv.width / meta.world_size;
+    const sel = selectedId != null ? fr.creatures.find(c => c.id === selectedId) : null;
+    const Z = zoomed && sel ? ZOOM : 1, S = base * Z;
+    const ox = Z > 1 ? cv.width / 2 - sel.x * S : 0, oy = Z > 1 ? cv.height / 2 - sel.y * S : 0;
+    const X = v => ox + v * S, Y = v => oy + v * S;
+
+    ctx.fillStyle = css('--ground'); ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.strokeStyle = css('--line'); ctx.lineWidth = 4; ctx.strokeRect(X(0), Y(0), meta.world_size * S, meta.world_size * S);
+
+    for (const [px, py, rich] of fr.patches) {
+      ctx.beginPath(); ctx.arc(X(px), Y(py), meta.patch_radius * S, 0, Math.PI * 2);
+      ctx.fillStyle = css('--patch'); ctx.globalAlpha = 0.25 + 0.45 * rich; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (sel) {
+      const fov = meta.fov || 2.4;
+      ctx.beginPath(); ctx.moveTo(X(sel.x), Y(sel.y));
+      ctx.arc(X(sel.x), Y(sel.y), sel.vision * S, sel.h - fov / 2, sel.h + fov / 2); ctx.closePath();
+      ctx.fillStyle = hsl(sel.hue, 60, 55, 0.13); ctx.fill();
+      ctx.strokeStyle = hsl(sel.hue, 60, 40, 0.5); ctx.lineWidth = 2; ctx.stroke();
+      if (trail.length > 1) {
+        ctx.beginPath(); trail.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)));
+        ctx.lineTo(X(sel.x), Y(sel.y));
+        ctx.setLineDash([6, 6]); ctx.strokeStyle = hsl(sel.hue, 60, 35, 0.8); ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+
+    ctx.fillStyle = css('--food');
+    const fs = Math.max(4, 0.7 * S * (Z > 1 ? 1 : 1.4));
+    for (const [fx, fy] of fr.food) { ctx.beginPath(); ctx.arc(X(fx), Y(fy), fs / 2, 0, Math.PI * 2); ctx.fill(); }
+
+    const scale = Z > 1 ? 1 : DRAW_SCALE;
+    for (const c of fr.creatures) {
+      drawBody(ctx, X(c.x), Y(c.y), c.h, Math.max(5, c.r * S * scale), c.hue,
+        { energy: c.energy, biting: c.flags & 2, resting: c.flags & 4, ate: c.flags & 1 });
+    }
+    if (sel) {
+      ctx.beginPath(); ctx.arc(X(sel.x), Y(sel.y), Math.max(5, sel.r * S * scale) * 2.4, 0, Math.PI * 2);
+      ctx.strokeStyle = css('--ink'); ctx.lineWidth = 3; ctx.stroke();
+    }
+    return { S, ox, oy, Z, sel };
+  }
+
+  // Id of the creature nearest a click, or null.
+  function pick(cv, e, fr, view) {
+    const rect = cv.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width * cv.width, py = (e.clientY - rect.top) / rect.height * cv.height;
+    const wx = (px - view.ox) / view.S, wy = (py - view.oy) / view.S;
+    let best = null, bd = (view.Z > 1 ? 3 : 6) ** 2;
+    for (const c of fr.creatures) { const d = (c.x - wx) ** 2 + (c.y - wy) ** 2; if (d < bd) { bd = d; best = c.id; } }
+    return best;
+  }
+
+  // ---- Inspector -----------------------------------------------------------
+  function describe(c, meta) {
+    const parts = [];
+    if (c.flags & 1) parts.push('just ate a pellet');
+    if (c.flags & 4) parts.push('resting to save energy');
+    else if (c.speed > 0.5) parts.push(Math.abs(c.turn) > 0.3 ? `moving and turning ${c.turn > 0 ? 'right' : 'left'}` : 'moving straight ahead');
+    else if (c.speed < -0.2) parts.push('backing up');
+    else parts.push(Math.abs(c.turn) > 0.3 ? `turning on the spot to the ${c.turn > 0 ? 'right' : 'left'}` : 'standing still');
+    if ((c.flags & 2) && !(c.flags & 1)) parts.push('biting');
+    if (c.flags & 8) {
+      const ready = c.energy >= (meta.repro_energy_fraction ?? 0.5) && c.age >= (meta.maturity_days ?? 0.25);
+      parts.push(ready ? 'trying to have a child' : 'wants to breed but is not ready');
+    }
+    const s = parts.join(', ');
+    return s.charAt(0).toUpperCase() + s.slice(1) + '.';
+  }
+
+  function inspectorHTML(c, meta, selectedId) {
+    if (selectedId == null) return '<div class="inspector-empty">Click a creature on the map, or press <i>Follow best forager</i>.</div>';
+    if (!c) return `<div class="inspector-empty">Creature #${selectedId} is not alive right now. It may have died, or not been born yet.</div>`;
+    const life = meta.lifespan_days;
+    return `
+      <div><span class="swatch" style="background:${hsl(c.hue, 50, 50)}"></span><b>Creature #${c.id}</b> · generation ${c.gen}</div>
+      <div class="doing">${describe(c, meta)}</div>
+      <div class="rows">
+        <span>Energy</span><span>${Math.round(c.energy * 100)}%<div class="bar"><div style="width:${Math.min(100, c.energy * 100)}%"></div></div></span>
+        <span>Age</span><span>${c.age.toFixed(2)} of ${life} days max<div class="bar"><div style="width:${Math.min(100, c.age / life * 100)}%"></div></div></span>
+        <span>Pellets eaten</span><span>${c.eaten}</span>
+        <span>Children</span><span>${c.children}</span>
+        <span>Brain</span><span>${c.hidden} neurons</span>
+        <span>Sight range</span><span>${c.vision.toFixed(1)} units</span>
+        <span>Body size</span><span>${(c.r / 0.8).toFixed(2)}× the original</span>
+        <span>Parent</span><span>${c.parent ? '#' + c.parent : 'none (started the world)'}</span>
+      </div>`;
+  }
+
+  function bestForager(fr) { let b = null; for (const c of fr.creatures) if (!b || c.eaten > b.eaten) b = c; return b && b.id; }
+
+  // ---- Skill test ------------------------------------------------------------
+  function skillHTML(a, control, when = '') {
+    const max = Math.max(a.population.top_quartile, a.random.top_quartile, 1);
+    const row = (label, v, color) => `<div class="skill"><span>${label}</span><div class="bar"><div style="width:${v / max * 100}%;background:${color}"></div></div><b>${v.toFixed(1)}</b></div>`;
+    const ratio = a.random.mean > 0 ? a.population.mean / a.random.mean : 0;
+    return `<div class="explain" style="margin-top:4px">Average pellets eaten in 60 seconds (${a.n} creatures each)${when}:</div>` +
+      row(control ? "This world's creatures" : 'Evolved creatures', a.population.mean, css('--accent')) +
+      row('Random brains', a.random.mean, css('--muted')) +
+      `<div class="explain" style="margin-top:10px">The best quarter: ${a.population.top_quartile.toFixed(1)} vs ${a.random.top_quartile.toFixed(1)} pellets. ` +
+      `${Math.round(a.population.share_eating * 100)}% ate something, vs ${Math.round(a.random.share_eating * 100)}% of random brains. ` +
+      (control ? '' : ratio >= 1.5 ? `Evolution has made them about ${ratio.toFixed(0)}× better foragers.` : 'Not clearly better than random yet.') + '</div>';
+  }
+
+  // ---- Charts ----------------------------------------------------------------
+  function lineChart(cv, xs, series, opts = {}) {
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return null;
+    cv.width = w * dpr; cv.height = h * dpr;
+    const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    const L = 40, R = 10, T = 8, B = 20;
+    let lo = opts.min ?? Infinity, hi = -Infinity;
+    for (const s of series) for (const v of s.values) { if (opts.min === undefined) lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    if (!isFinite(lo)) lo = 0; if (!isFinite(hi) || hi <= lo) hi = lo + 1;
+    const pad = (hi - lo) * 0.06; hi += pad; if (opts.min === undefined) lo -= pad;
+    const x0 = xs[0] ?? 0, x1 = xs[xs.length - 1] ?? 1;
+    const X = v => L + (v - x0) / (x1 - x0 || 1) * (w - L - R);
+    const Y = v => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+    ctx.font = '11px -apple-system, sans-serif'; ctx.fillStyle = css('--muted'); ctx.strokeStyle = css('--line'); ctx.lineWidth = 1;
+    for (let k = 0; k <= 3; k++) {
+      const v = lo + (hi - lo) * k / 3, y = Y(v);
+      ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(w - R, y); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillText(Math.abs(hi - lo) < 5 ? v.toFixed(2) : Math.round(v), L - 6, y + 4);
+    }
+    ctx.textAlign = 'center';
+    const first = Math.floor(x0), days = Math.ceil(x1);
+    const step = Math.max(1, Math.ceil((days - first) / Math.max(1, Math.floor((w - L - R) / 52))));
+    for (let d = first; d <= days; d += step) ctx.fillText(d === first ? `day ${d}` : d, X(d), h - 5);
+    if (opts.shadeUntil > x0) { ctx.fillStyle = css('--bg'); ctx.globalAlpha = 0.6; ctx.fillRect(X(x0), T, X(opts.shadeUntil) - X(x0), h - T - B); ctx.globalAlpha = 1; }
+    for (const s of series) {
+      ctx.beginPath(); ctx.strokeStyle = s.color; ctx.lineWidth = 2;
+      s.values.forEach((v, i) => { const x = X(xs[i]), y = Y(v); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke();
+    }
+    if (opts.hover != null && xs.length) {
+      const i = opts.hover, x = X(xs[i]);
+      ctx.strokeStyle = css('--ink'); ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, h - B); ctx.stroke(); ctx.globalAlpha = 1;
+      const text = `day ${xs[i].toFixed(1)}: ` + series.map(s => `${s.name} ${s.fmt ? s.fmt(s.values[i]) : s.values[i]}`).join(', ');
+      ctx.font = '12px -apple-system, sans-serif'; const tw = ctx.measureText(text).width + 12;
+      const bx = Math.min(Math.max(L, x - tw / 2), w - R - tw);
+      ctx.fillStyle = css('--panel'); ctx.globalAlpha = 0.92; ctx.fillRect(bx, T, tw, 20); ctx.globalAlpha = 1;
+      ctx.fillStyle = css('--ink'); ctx.textAlign = 'left'; ctx.fillText(text, bx + 6, T + 14);
+      for (const s of series) { ctx.beginPath(); ctx.arc(x, Y(s.values[i]), 3.5, 0, Math.PI * 2); ctx.fillStyle = s.color; ctx.fill(); }
+    }
+    return { X };
+  }
+
+  const smooth = (v, k = 6) => v.map((_, i) => {
+    let s = 0, n = 0; for (let j = Math.max(0, i - k); j <= Math.min(v.length - 1, i + k); j++) { s += v[j]; n++; } return s / n;
+  });
+
+  // The four standard charts, with hover read-outs. getStats() returns the
+  // current columnar stats; call draw() whenever they change.
+  function charts(ids, getStats, opts = {}) {
+    const r1 = v => v.toFixed(1), r2 = v => v.toFixed(2);
+    const defs = {
+      [ids.pop]: s => [{ name: 'creatures', values: s.population, color: css('--accent'), fmt: Math.round },
+                       { name: 'food', values: s.food.map(v => v / 10), color: css('--food'), fmt: v => Math.round(v * 10) }],
+      [ids.gen]: s => [{ name: 'average generation', values: s.mean_generation, color: css('--accent'), fmt: r1 }],
+      [ids.genes]: s => [['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
+                         ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d']]
+                         .map(([n, v, c]) => ({ name: n, values: v.map(x => x / (v[0] || 1)), color: c, fmt: r2 })),
+      [ids.forage]: s => [{ name: 'pellets per minute', values: smooth(s.food_per_min), color: css('--accent'), fmt: r1 }],
+    };
+    const minZero = new Set([ids.pop, ids.gen, ids.forage]);
+    const hover = {};
+    const one = id => {
+      const s = getStats(); if (!s || !s.day.length) return;
+      const r = lineChart(document.getElementById(id), s.day, defs[id](s), { min: minZero.has(id) ? 0 : undefined, hover: hover[id], shadeUntil: opts.shadeUntil });
+      if (r) defs[id]._X = r.X;
+    };
+    for (const id of Object.keys(defs)) {
+      const cv = document.getElementById(id);
+      cv.addEventListener('mousemove', e => {
+        const s = getStats(), X = defs[id]._X; if (!s || !X) return;
+        const x = e.clientX - cv.getBoundingClientRect().left;
+        let best = 0, bd = Infinity; s.day.forEach((v, i) => { const d = Math.abs(X(v) - x); if (d < bd) { bd = d; best = i; } });
+        hover[id] = best; one(id);
+      });
+      cv.addEventListener('mouseleave', () => { hover[id] = null; one(id); });
+    }
+    const legend = document.getElementById(ids.genesLegend);
+    if (legend) legend.innerHTML = [['brain size', '#c07a3c'], ['body size', '#3d6b8f'], ['leg speed', '#8a5fa8'], ['sight range', '#4f9a7d']]
+      .map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('');
+    return { draw: () => Object.keys(defs).forEach(one) };
+  }
+
+  // ---- Map key ---------------------------------------------------------------
+  function drawKey() {
+    const k = (id, fn) => { const cv = document.getElementById(id); if (!cv) return; const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, 52, 52); ctx.fillStyle = css('--ground'); ctx.fillRect(0, 0, 52, 52); fn(ctx); };
+    k('k-creature', c => drawBody(c, 22, 26, 0, 12, 150, { energy: 0.8 }));
+    k('k-bite', c => drawBody(c, 22, 26, 0, 12, 30, { energy: 0.8, biting: true, ate: true }));
+    k('k-rest', c => drawBody(c, 22, 26, 0, 12, 210, { energy: 0.8, resting: true }));
+    k('k-food', c => { c.fillStyle = css('--food'); for (const [x, y] of [[14, 18], [30, 14], [24, 32], [38, 36]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
+    k('k-patch', c => { c.beginPath(); c.arc(26, 26, 22, 0, Math.PI * 2); c.fillStyle = css('--patch'); c.globalAlpha = 0.7; c.fill(); c.globalAlpha = 1; });
+    k('k-cone', c => { c.beginPath(); c.moveTo(8, 26); c.arc(8, 26, 40, -0.6, 0.6); c.closePath(); c.fillStyle = hsl(150, 60, 55, 0.25); c.fill(); c.strokeStyle = hsl(150, 60, 40, 0.6); c.lineWidth = 1.5; c.stroke(); });
+  }
+
+  return { css, hsl, decode, blend, drawBody, drawWorld, pick, describe, inspectorHTML, bestForager, skillHTML, lineChart, charts, drawKey };
+})();

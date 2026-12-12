@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "../common/encode.hpp"
 #include "veldt/assay.hpp"
 #include "veldt/world.hpp"
 
@@ -90,20 +91,6 @@ bool parse(int argc, char** argv, Options& o) {
     return true;
 }
 
-int q(float v, float scale) { return static_cast<int>(std::lround(v * scale)); }
-
-// Names of the per-creature numbers in each replay frame, in order.
-constexpr const char* kCreatureFields =
-    "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
-    "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\"]";
-
-std::string summary_json(const AssaySummary& a) {
-    std::ostringstream s;
-    s << "{\"mean\":" << a.mean << ",\"median\":" << a.median << ",\"top_quartile\":" << a.top_quartile
-      << ",\"share_eating\":" << a.share_eating << '}';
-    return s.str();
-}
-
 // Replay recording: a few clips (start, middle, end) of compact integer frames.
 struct Recorder {
     struct Clip {
@@ -123,85 +110,18 @@ struct Recorder {
         }
     }
 
-    static std::string frame(const World& w) {
-        std::ostringstream s;
-        s << "{\"t\":" << w.tick() << ",\"c\":[";
-        bool first = true;
-        for (const auto& c : w.creatures()) {
-            if (!first) s << ',';
-            first = false;
-            const Config& cfg = w.config();
-            const int flags = (c.ate ? 1 : 0) | (c.act[out::kBite] > 0.5f ? 2 : 0) |
-                              (c.act[out::kRest] > 0.5f ? 4 : 0) | (c.act[out::kReproduce] > 0.5f ? 8 : 0);
-            // Field order must match kCreatureFields.
-            s << c.id << ',' << q(c.pos.x, 10) << ',' << q(c.pos.y, 10) << ',' << q(c.heading, 100) << ','
-              << q(c.radius, 100) << ',' << q(c.genome.hue, 360) << ',' << q(c.energy / c.capacity, 100)
-              << ',' << c.generation << ',' << flags << ',' << q(c.age_s / cfg.seconds_per_day, 100) << ','
-              << c.food_eaten << ',' << c.children << ',' << c.genome.hidden << ',' << q(c.genome.vision, 10)
-              << ',' << q(c.speed, 10) << ',' << q(c.act[out::kTurn], 100) << ',' << c.parent_id;
-        }
-        s << "],\"f\":[";
-        first = true;
-        for (const auto& f : w.food()) {
-            if (!first) s << ',';
-            first = false;
-            s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
-        }
-        s << "],\"p\":[";
-        first = true;
-        for (const auto& p : w.patches()) {
-            if (!first) s << ',';
-            first = false;
-            s << q(p.center.x, 10) << ',' << q(p.center.y, 10) << ',' << q(p.richness, 100);
-        }
-        s << "]}";
-        return s.str();
-    }
+    static std::string frame(const World& w) { return encode::frame(w); }
 };
 
-std::string stats_json(const World& w) {
-    const auto& st = w.stats();
-    std::ostringstream s;
-    auto series = [&](const char* name, auto get, bool last = false) {
-        s << '"' << name << "\":[";
-        for (size_t i = 0; i < st.size(); ++i) {
-            if (i) s << ',';
-            s << get(st[i]);
-        }
-        s << ']' << (last ? "" : ",");
-    };
-    s << '{';
-    series("day", [](const StatsSample& x) { return std::round(x.day * 1000) / 1000; });
-    series("population", [](const StatsSample& x) { return x.population; });
-    series("food", [](const StatsSample& x) { return x.food; });
-    series("births", [](const StatsSample& x) { return x.births; });
-    series("deaths", [](const StatsSample& x) { return x.deaths; });
-    series("reseeds", [](const StatsSample& x) { return x.reseeds; });
-    series("food_per_min", [](const StatsSample& x) { return std::round(x.food_per_creature_min * 100) / 100; });
-    series("mean_generation", [](const StatsSample& x) { return std::round(x.mean_generation * 10) / 10; });
-    series("max_generation", [](const StatsSample& x) { return x.max_generation; });
-    series("mean_hidden", [](const StatsSample& x) { return std::round(x.mean_hidden * 100) / 100; });
-    series("mean_size", [](const StatsSample& x) { return std::round(x.mean_size * 1000) / 1000; });
-    series("mean_speed", [](const StatsSample& x) { return std::round(x.mean_speed * 1000) / 1000; });
-    series("mean_vision", [](const StatsSample& x) { return std::round(x.mean_vision * 100) / 100; }, true);
-    s << '}';
-    return s.str();
-}
-
 std::string replay_json(const World& w, float start_day, const Recorder& rec, const AssayResult& assay) {
-    const Config& c = w.config();
     std::ostringstream s;
-    s << "{\"meta\":{\"seed\":" << c.seed << ",\"start_day\":" << start_day << ",\"end_day\":" << w.day()
-      << ",\"control\":" << (c.heredity ? "false" : "true")
-      << ",\"world_size\":" << c.world_size << ",\"ticks_per_second\":" << c.ticks_per_second
-      << ",\"seconds_per_day\":" << c.seconds_per_day << ",\"record_every\":" << rec.every
-      << ",\"lifespan_days\":" << c.lifespan_days << ",\"patch_radius\":" << c.patch_radius
-      << ",\"creature_fields\":" << kCreatureFields << ",\"total_births\":" << w.total_births();
+    s << "{\"meta\":{" << encode::world_meta(w) << ",\"start_day\":" << start_day << ",\"end_day\":" << w.day()
+      << ",\"record_every\":" << rec.every << ",\"total_births\":" << w.total_births();
     if (assay.ran) {
-        s << ",\"assay\":{\"n\":" << assay.n << ",\"population\":" << summary_json(assay.population)
-          << ",\"random\":" << summary_json(assay.random) << '}';
+        s << ",\"assay\":{\"n\":" << assay.n << ",\"population\":" << encode::assay_summary(assay.population)
+          << ",\"random\":" << encode::assay_summary(assay.random) << '}';
     }
-    s << "},\"stats\":" << stats_json(w) << ",\"clips\":[";
+    s << "},\"stats\":" << encode::stats(w) << ",\"clips\":[";
     for (size_t i = 0; i < rec.clips.size(); ++i) {
         const auto& clip = rec.clips[i];
         if (i) s << ',';
@@ -223,12 +143,29 @@ bool write_file(const std::string& path, const std::string& data) {
     return static_cast<bool>(f);
 }
 
-bool write_html(const std::string& path, const std::string& json) {
-    std::ifstream t(VELDT_VIEWER_TEMPLATE, std::ios::binary);
-    if (!t) { std::cerr << "cannot read viewer template " << VELDT_VIEWER_TEMPLATE << "\n"; return false; }
+std::string read_text(const std::string& path) {
+    std::ifstream t(path, std::ios::binary);
+    if (!t) return {};
     std::stringstream buf;
     buf << t.rdbuf();
-    std::string html = buf.str();
+    return buf.str();
+}
+
+bool write_html(const std::string& path, const std::string& json) {
+    const std::string dir = VELDT_VIEWER_DIR;
+    std::string html = read_text(dir + "/replay.html");
+    const std::string lib = read_text(dir + "/veldt-view.js");
+    if (html.empty() || lib.empty()) { std::cerr << "cannot read viewer files in " << dir << "\n"; return false; }
+    // The replay must be one self-contained file, so inline the shared script.
+    const std::string tag = "<script src=\"veldt-view.js\"></script>";
+    const auto at_lib = html.find(tag);
+    if (at_lib == std::string::npos) { std::cerr << "replay.html does not load veldt-view.js\n"; return false; }
+    html.replace(at_lib, tag.size(), "<script>\n" + lib + "\n</script>");
+    const std::string css = read_text(dir + "/veldt-view.css");
+    const std::string link = "<link rel=\"stylesheet\" href=\"veldt-view.css\">";
+    const auto at_css = html.find(link);
+    if (css.empty() || at_css == std::string::npos) { std::cerr << "cannot inline veldt-view.css\n"; return false; }
+    html.replace(at_css, link.size(), "<style>\n" + css + "\n</style>");
     const std::string marker = "/*REPLAY_DATA*/null";
     const auto at = html.find(marker);
     if (at == std::string::npos) { std::cerr << "viewer template has no data marker\n"; return false; }
