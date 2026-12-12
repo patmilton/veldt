@@ -28,7 +28,7 @@ inline const char* wolf_fields() {
            "\"pain100\",\"age_days100\"]";
 }
 
-// flags: 1 = just ate, 2 = biting, 4 = resting, 8 = wants to reproduce.
+// flags: 1 = just ate, 2 = biting, 4 = resting, 8 = wants to reproduce, 16 = calling.
 inline std::string frame(const World& w) {
     const Config& cfg = w.config();
     std::ostringstream s;
@@ -38,7 +38,7 @@ inline std::string frame(const World& w) {
         if (!first) s << ',';
         first = false;
         const int flags = (c.ate ? 1 : 0) | (c.act[out::kBite] > 0.5f ? 2 : 0) | (c.act[out::kRest] > 0.5f ? 4 : 0) |
-                          (c.act[out::kReproduce] > 0.5f ? 8 : 0);
+                          (c.act[out::kReproduce] > 0.5f ? 8 : 0) | (c.act[out::kSignal] > 0.5f ? 16 : 0);
         s << c.id << ',' << q(c.pos.x, 10) << ',' << q(c.pos.y, 10) << ',' << q(c.heading, 100) << ','
           << q(c.radius, 100) << ',' << q(c.genome.hue, 360) << ',' << q(c.energy / c.capacity, 100) << ','
           << c.generation << ',' << flags << ',' << q(c.age_s / cfg.seconds_per_day, 100) << ',' << c.food_eaten
@@ -104,6 +104,9 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("wolf_kills", [](const StatsSample& x) { return x.wolf_kills; });
     series("wolves_killed", [](const StatsSample& x) { return x.wolves_killed; });
     series("neighbor_dist", [](const StatsSample& x) { return std::round(x.mean_neighbor_dist * 100) / 100; });
+    series("calling", [](const StatsSample& x) { return std::round(x.calling_share * 1000) / 10; });
+    series("calling_near_wolf", [](const StatsSample& x) { return std::round(x.calling_near_wolf_share * 1000) / 10; });
+    series("neighbor_kinship", [](const StatsSample& x) { return std::round(x.mean_neighbor_kinship * 100) / 100; });
     series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
     s << '}';
     return s.str();

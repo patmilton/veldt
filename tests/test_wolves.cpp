@@ -276,3 +276,45 @@ TEST(wolves_do_not_outbreed_their_prey) {
     w.run_ticks(100);
     CHECK(w.wolves().size() == 2);  // 30 creatures support 2 wolves
 }
+
+TEST(calls_are_heard_from_the_right_side) {
+    // A listener that turns toward whichever ear hears more.
+    Genome g = still_creature(false);
+    g.w_direct[out::kTurn * kInputs + in::kHearLeft] = 20.0f;
+    g.w_direct[out::kTurn * kInputs + in::kHearRight] = -20.0f;
+    Genome caller = still_creature(false);
+    caller.b_out[out::kSignal] = 10.0f;
+    caller.kin_tag = g.kin_tag;
+    World w(arena());
+    w.add_creature(g, {80, 80}, 0.0f, 1.0f);           // facing +x, so +y is its left
+    w.add_creature(caller, {80, 95}, 0.0f, 1.0f);      // calling from its left
+    w.run_ticks(3);
+    CHECK(w.creatures()[1].act[out::kSignal] > 0.5f);
+    CHECK(w.creatures()[0].act[out::kTurn] > 0.5f);   // positive turn = left
+    CHECK(w.creatures()[0].heading > 0.05f);
+}
+
+TEST(calling_costs_energy) {
+    Genome quiet = still_creature(false), loud = still_creature(false);
+    loud.b_out[out::kSignal] = 10.0f;
+    World w(arena());
+    w.add_creature(quiet, {40, 40}, 0.0f, 1.0f);
+    w.add_creature(loud, {120, 120}, 0.0f, 1.0f);
+    w.run_ticks(300);
+    CHECK(w.creatures()[1].energy < w.creatures()[0].energy - 2.0f);
+}
+
+TEST(kinship_falls_with_distance_in_the_family) {
+    Rng rng(1);
+    Config cfg;
+    const Genome a = Genome::random(rng);
+    Genome child = a.mutated(rng, cfg), sib = a.mutated(rng, cfg);
+    Genome far = a;
+    for (int i = 0; i < 40; ++i) far = far.mutated(rng, cfg);
+    const Genome stranger = Genome::random(rng);
+    CHECK(a.kinship(a) == 1.0f);
+    CHECK(a.kinship(child) > 0.75f);
+    CHECK(child.kinship(sib) > 0.5f);
+    CHECK(a.kinship(far) < 0.3f);
+    CHECK(a.kinship(stranger) < 0.01f);
+}

@@ -118,7 +118,13 @@ void World::step() {
     creature_hash_.build(creatures_.size(), [&](size_t i) { return creatures_[i].pos; });
 
     // 2. Every animal senses and decides from the same snapshot. Wolves
-    //    think less often and hold their last decision in between.
+    //    think less often and hold their last decision in between. Calls are
+    //    read from last tick's decisions before anyone decides again.
+    call_loud_.resize(creatures_.size());
+    for (size_t i = 0; i < creatures_.size(); ++i) {
+        const float a = creatures_[i].act[out::kSignal];
+        call_loud_[i] = a > 0.5f ? a : 0.0f;
+    }
     for (auto& c : creatures_) think(c);
     const bool wolves_think = cfg_.wolf_think_every <= 1 || tick_ % static_cast<uint64_t>(cfg_.wolf_think_every) == 0;
     if (wolves_think) for (auto& w : wolves_) think_wolf(w);
@@ -264,10 +270,15 @@ void World::think(Creature& c) {
         }
     });
 
-    // Other creatures: sight sectors only.
+    // Other creatures: sight sectors, plus the family scent of the nearest one
+    // in any direction.
+    float nearest_d2 = 1e30f;
+    const Creature* nearest = nullptr;
     creature_hash_.query(c.pos, vision, [&](uint32_t idx) {
         const Creature& o = creatures_[idx];
         if (o.id == c.id) return;
+        const float od2 = (o.pos - c.pos).len2();
+        if (od2 < nearest_d2) { nearest_d2 = od2; nearest = &o; }
         float dist = 0.0f;
         const int s = sector_of(o.pos - c.pos, &dist);
         if (s >= 0) {
@@ -294,6 +305,30 @@ void World::think(Creature& c) {
     }
     x[in::kHealth] = c.health / c.max_health;
     x[in::kHurt] = c.pain;
+    if (nearest) x[in::kKin] = g.kinship(nearest->genome);
+
+    // Hearing: two ears on the sides of the head.
+    {
+        float ear_l = 0.0f, ear_r = 0.0f, kin_call = 0.0f;
+        const float range = cfg_.hearing_range;
+        creature_hash_.query(c.pos, range, [&](uint32_t idx) {
+            const float loud = call_loud_[idx];
+            if (loud <= 0.0f) return;
+            const Creature& o = creatures_[idx];
+            if (o.id == c.id) return;
+            const Vec2 d = o.pos - c.pos;
+            const float dist = std::sqrt(d.len2());
+            if (dist >= range) return;
+            const float l = loud * (1.0f - dist / range);
+            const float side = dist > 1e-4f ? d.dot(left) / dist : 0.0f;  // +1 left, -1 right
+            ear_l += l * 0.5f * (1.0f + side);
+            ear_r += l * 0.5f * (1.0f - side);
+            kin_call = std::max(kin_call, l * g.kinship(o.genome));
+        });
+        x[in::kHearLeft] = std::tanh(ear_l);
+        x[in::kHearRight] = std::tanh(ear_r);
+        x[in::kKinCall] = kin_call;
+    }
 
     x[in::kScentLeft] = std::tanh(scent_l * 0.25f);
     x[in::kScentRight] = std::tanh(scent_r * 0.25f);
@@ -647,6 +682,7 @@ void World::metabolize(Creature& c, float dt) {
     cost += cfg_.vision_cost * g.vision;
     cost += cfg_.move_cost * std::fabs(c.act[out::kThrust]) * g.speed * g.speed * g.size;
     if (c.act[out::kBite] > 0.5f) cost += cfg_.bite_cost;
+    if (c.act[out::kSignal] > 0.5f) cost += cfg_.call_cost * c.act[out::kSignal];
     if (c.health < c.max_health) {
         const float regen = std::min(c.max_health - c.health, cfg_.health_regen * (resting ? 2.0f : 1.0f) * dt);
         c.health += regen;
@@ -739,15 +775,32 @@ void World::record_stats() {
     }
     if (creatures_.size() > 1) {
         creature_hash_.build(creatures_.size(), [&](size_t i) { return creatures_[i].pos; });
-        double total = 0.0;
+        double total = 0.0, kin = 0.0;
         for (size_t i = 0; i < creatures_.size(); ++i) {
             float best = 400.0f;  // cap at 20 units
+            size_t best_j = i;
             creature_hash_.query(creatures_[i].pos, 20.0f, [&](uint32_t j) {
-                if (j != i) best = std::min(best, (creatures_[j].pos - creatures_[i].pos).len2());
+                if (j == i) return;
+                const float d2 = (creatures_[j].pos - creatures_[i].pos).len2();
+                if (d2 < best) { best = d2; best_j = j; }
             });
             total += std::sqrt(best);
+            if (best_j != i) kin += creatures_[i].genome.kinship(creatures_[best_j].genome);
         }
         s.mean_neighbor_dist = static_cast<float>(total / static_cast<double>(creatures_.size()));
+        s.mean_neighbor_kinship = static_cast<float>(kin / static_cast<double>(creatures_.size()));
+    }
+    if (!creatures_.empty()) {
+        int calling = 0, near = 0, near_calling = 0;
+        for (const auto& c : creatures_) {
+            const bool calls = c.act[out::kSignal] > 0.5f;
+            calling += calls;
+            bool sees = false;
+            for (const auto& w : wolves_) sees |= (w.pos - c.pos).len2() < c.genome.vision * c.genome.vision;
+            if (sees) { ++near; near_calling += calls; }
+        }
+        s.calling_share = static_cast<float>(calling) / static_cast<float>(creatures_.size());
+        s.calling_near_wolf_share = near ? static_cast<float>(near_calling) / static_cast<float>(near) : 0.0f;
     }
     win_wolf_kills_ = win_wolves_killed_ = 0;
     stats_.push_back(s);

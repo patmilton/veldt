@@ -52,6 +52,7 @@
         <canvas id="k-food" width="52" height="52"></canvas><span><b>Green specks</b> are food pellets. Each is worth about 6 seconds of life.</span>
         <canvas id="k-patch" width="52" height="52"></canvas><span><b>Pale circles</b> are fertile patches where most food grows. They drift and get richer and poorer in a 4-day cycle, so creatures cannot just memorize a spot.</span>
         <canvas id="k-wolf" width="52" height="52"></canvas><span><b>Wolf.</b> A predator on a small brain of its own that also evolves. A red flash means it bit something; a red ring means creatures are biting it. Several creatures biting at once can kill a wolf.</span>
+        <canvas id="k-call" width="52" height="52"></canvas><span><b>Rings</b> pulsing around a creature mean it is calling. Others hear calls from up to 30 units away, can tell which side a call came from, and can tell whether the caller is family. Calling costs energy, so it only lasts if it pays, for example as a warning about wolves.</span>
         <canvas id="k-hurt" width="52" height="52"></canvas><span><b>Red bar</b> over a creature is its health after a wolf bite. Wounds heal slowly, faster when resting.</span>
         <canvas id="k-cone" width="52" height="52"></canvas><span><b>Shaded wedge</b> (selected creature only) is what it can see. Its dotted line is where it has been.</span>
       </div>
@@ -92,6 +93,12 @@
         <div class="legend"><span><i style="background:#6b625a"></i>wolves alive</span><span><i style="background:#c0492f"></i>creatures caught</span><span><i style="background:var(--accent)"></i>wolves killed</span></div>
       </div>
       <div class="chart-block">
+        <h2>Calls and family</h2>
+        <p class="explain">The purple line is how many creatures are calling. The red line is how many are calling among those that can sense a wolf: if it sits above the purple line, calls have come to mean "wolf". The green line is how closely related each creature is to its nearest neighbour; if it rises, families are sticking together.</p>
+        <canvas class="chart" id="c-calls"></canvas>
+        <div class="legend"><span><i style="background:#8a5fa8"></i>calling</span><span><i style="background:#c0492f"></i>calling near a wolf</span><span><i style="background:#4f9a7d"></i>nearest neighbour is family</span></div>
+      </div>
+      <div class="chart-block">
         <h2>Food eaten per creature per minute</h2>
         <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
         <canvas class="chart" id="c-forage"></canvas>
@@ -123,7 +130,7 @@ function load(d) {
   d.clips.forEach((c, i) => { const o = document.createElement('option'); o.value = i; o.textContent = c.label; sel.appendChild(o); });
   clipIdx = d.clips.length - 1; sel.value = clipIdx;
   if (meta.assay) $('skill').innerHTML = VV.skillHTML(meta.assay, meta.control); else $('skill-card').style.display = 'none';
-  charts = VV.charts({ pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', genesLegend: 'gene-legend' },
+  charts = VV.charts({ pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', genesLegend: 'gene-legend' },
                      () => data.stats, { shadeUntil: meta.start_day });
   charts.draw(); VV.drawKey();
   setClip(clipIdx);

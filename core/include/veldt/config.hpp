@@ -63,6 +63,13 @@ struct Config {
     float regen_energy_cost = 0.5f;   // energy per point of health regrown
     float creature_bite_dps = 12.0f;  // damage per second a biting creature deals to a wolf (scales with size)
 
+    // --- Calls ---------------------------------------------------------------
+    // A creature can call (the signal actuator). Others hear calls with two
+    // ears, so they can tell the direction, and sense whether the caller is
+    // family. Calling costs energy, so it only lasts if it pays.
+    float call_cost = 0.3f;           // energy/s at full loudness
+    float hearing_range = 30.0f;
+
     // --- Wolves -------------------------------------------------------------
     // Background predators on small brains. They arrive once the creatures
     // have had a few days to get going, and the hall of fame keeps at least

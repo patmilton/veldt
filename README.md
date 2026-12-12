@@ -94,6 +94,14 @@ Seed 1, 40 days from a new world, before and after the longer lives and the meat
 
 In the day-90 world, bodies grew from 0.68 to 0.86 within 25 days (a bigger body has more health and a stronger bite) and catches fell. Running from wolves is still mild.
 
+## Calls and family (Phase 1, step 2)
+
+- **Calls.** The signal output now works: above 0.5 the creature calls, and it costs energy. Others hear calls within 30 units through two ears, so they can tell which side a call came from. On the map, a calling creature has pulsing rings.
+- **Family scent.** Each genome carries a small neutral family marker that drifts every generation. Creatures sense how related their nearest neighbour is, and whether a call came from a relative (about 0.8 for a sibling, near 0 after 15 or so generations apart).
+- **Room for new senses.** Brains now have 40 input slots, of which 31 are in use. Spare slots stay at zero, so the next new senses will not change the save format. Older saves (v1 to v3) convert, with the new senses switched off.
+
+First results after 40 to 60 days in fresh worlds and 30 more days in the day-112 world: calls have not come to mean "wolf". Creatures near a wolf call about as often as everyone else. In some worlds calling dies out because it costs energy; in others most creatures call all the time. A useful alarm call needs both sides to evolve together, so it is expected to be slow; the chart "Calls and family" shows it if it happens. Relatives do stay close: the nearest neighbour is typically a close relative (closeness about 0.5), because children are born next to their parents.
+
 ## What's in the core
 
 | Part | Where |
@@ -112,7 +120,7 @@ In the day-90 world, bodies grew from 0.68 to 0.86 within 25 days (a bigger body
 | Frame and stats encoding shared by both | `apps/common/encode.hpp` |
 | Live page, replay page, shared drawing code and styles | `viewer/` |
 
-**Creatures** sense food, other creatures and wolves in 5 vision sectors each, smell food with two nostrils, and feel their energy, health, pain, age, speed, bumps, a day clock and a noise input (27 inputs). They drive 7 actuators: thrust, turn, bite, grab, signal, rest and reproduce. Grab and signal are wired but do nothing until Phase 1 adds objects and sound.
+**Creatures** sense food, other creatures and wolves in 5 vision sectors each, smell food with two nostrils, and feel their energy, health, pain, age, speed, bumps, a day clock and a noise input hear calls with two ears, and sense family (31 inputs). They drive 7 actuators: thrust, turn, bite, grab, signal, rest and reproduce. Grab and signal are wired but do nothing until Phase 1 adds objects and sound.
 
 **Evolution**: asexual reproduction with mutation. Brain size (1 to 24 hidden neurons), body size, leg speed and vision range are all genes, and each costs energy. A newly grown neuron starts silent, so growing a brain is neutral until it is useful. A hall of fame reseeds the world if the population ever falls below 30.
 

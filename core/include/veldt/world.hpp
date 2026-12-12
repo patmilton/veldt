@@ -99,6 +99,12 @@ struct StatsSample {
     float wolf_mean_generation = 0.0f;
     // Grouping: mean distance from each creature to its nearest neighbour.
     float mean_neighbor_dist = 0.0f;
+    // Calls: share of all creatures calling, and share calling among those
+    // that can sense a wolf. If the second is higher, calls mean "wolf".
+    float calling_share = 0.0f;
+    float calling_near_wolf_share = 0.0f;
+    // How related each creature is to its nearest neighbour, on average.
+    float mean_neighbor_kinship = 0.0f;
 };
 
 class World {
@@ -171,6 +177,7 @@ private:
 
     std::vector<Creature> creatures_;
     std::vector<Creature> births_;  // appended after the act phase
+    std::vector<float> call_loud_;  // loudness of each creature's call at the start of the tick (derived, not saved)
     std::vector<Food> food_;
     std::vector<FoodPatch> patches_;
     std::vector<HallOfFameEntry> hall_of_fame_;

@@ -251,9 +251,9 @@ int main(int argc, char** argv) {
             std::printf("Veldt Phase 0  seed=%llu  days=%.1f  %s\n", static_cast<unsigned long long>(cfg.seed),
                         static_cast<double>(o.days), control ? "CONTROL (no heredity)" : "evolution");
         }
-        std::printf("%5s %5s %5s %6s %6s %6s %9s %7s %6s %6s %5s %5s %6s %6s %6s %6s %6s\n", "day", "pop", "food", "births",
+        std::printf("%5s %5s %5s %6s %6s %6s %9s %7s %6s %6s %5s %5s %6s %6s %6s %6s %6s %6s %6s %5s\n", "day", "pop", "food", "births",
                     "deaths", "reseed", "food/min", "meanGen", "maxGen", "hidden", "size", "speed", "vision", "wolves",
-                    "eaten", "killed", "nnDist");
+                    "eaten", "killed", "nnDist", "call%", "callW%", "kin");
     }
 
     const auto t0 = std::chrono::steady_clock::now();
@@ -274,13 +274,15 @@ int main(int argc, char** argv) {
         if (world.tick() % ticks_per_day == 0 && !st.empty() && !o.quiet) {
             const auto& s = st.back();
             const float d = world.day();
-            std::printf("%5.0f %5d %5d %6d %6d %6d %9.2f %7.1f %6u %6.2f %5.2f %5.2f %6.2f %6d %6d %6d %6.2f\n",
+            std::printf("%5.0f %5d %5d %6d %6d %6d %9.2f %7.1f %6u %6.2f %5.2f %5.2f %6.2f %6d %6d %6d %6.2f %6.0f %6.0f %5.2f\n",
                         static_cast<double>(d), s.population, s.food, day_births, day_deaths, day_reseeds,
                         static_cast<double>(mean_food_rate(world, d - 1.0f, d)),
                         static_cast<double>(s.mean_generation), s.max_generation,
                         static_cast<double>(s.mean_hidden), static_cast<double>(s.mean_size),
                         static_cast<double>(s.mean_speed), static_cast<double>(s.mean_vision), s.wolves, day_wolf_kills,
-                        day_wolves_killed, static_cast<double>(s.mean_neighbor_dist));
+                        day_wolves_killed, static_cast<double>(s.mean_neighbor_dist),
+                        100.0 * static_cast<double>(s.calling_share), 100.0 * static_cast<double>(s.calling_near_wolf_share),
+                        static_cast<double>(s.mean_neighbor_kinship));
             std::fflush(stdout);
             day_births = day_deaths = day_reseeds = day_wolf_kills = day_wolves_killed = 0;
         }

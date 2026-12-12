@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "snapshot_v2.hpp"
 #include "test.hpp"
 #include "veldt/world.hpp"
 
@@ -50,32 +51,87 @@ TEST(snapshot_rejects_garbage) {
     std::remove(path.c_str());
 }
 
-TEST(snapshot_v2_world_gets_new_breeding_balance) {
-    Config cfg;
-    cfg.initial_creatures = 5;
-    cfg.repro_energy_fraction = 0.5f;  // the v2 defaults
-    cfg.child_energy_share = 0.4f;
-    cfg.repro_cooldown_s = 10.0f;
-    cfg.maturity_days = 0.25f;
-    cfg.max_creatures = 123;           // a hand-tuned value is kept
-    World w(cfg);
+TEST(snapshot_v2_world_converts_and_gets_new_breeding_balance) {
+    // Write a v2 file by hand from the frozen structs, as the wolves builds did.
+    v2::Config ocfg;
+    ocfg.seed = 5;
+    ocfg.repro_energy_fraction = 0.5f;  // the v2 defaults
+    ocfg.child_energy_share = 0.4f;
+    ocfg.repro_cooldown_s = 10.0f;
+    ocfg.maturity_days = 0.25f;
+    ocfg.max_creatures = 123;           // a hand-tuned value is kept
+    v2::Creature oc;
+    oc.id = 7;
+    oc.pos = {40, 50};
+    oc.energy = 60;
+    oc.health = 33;
+    oc.max_health = 90;
+    Rng rng(2);
+    for (auto& v : oc.genome.w_in) v = rng.normal();
+    for (auto& v : oc.genome.w_direct) v = rng.normal();
+    oc.genome.hidden = 5;
+    oc.genome.hue = 0.3f;
+    oc.act[4] = 0.9f;  // was "calling" with a then-unused output
+    v2::StatsSample os;
+    os.population = 1;
+    os.mean_neighbor_dist = 3.5f;
     const std::string path = (std::filesystem::temp_directory_path() / "veldt_v2.bin").string();
-    CHECK(w.save(path));
     {
-        std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
-        f.seekp(8);
-        const uint32_t v2 = 2;
-        f.write(reinterpret_cast<const char*>(&v2), sizeof v2);
+        std::ofstream f(path, std::ios::binary);
+        auto put = [&](const auto& v) { f.write(reinterpret_cast<const char*>(&v), sizeof v); };
+        f.write("VELDTSNP", 8);
+        put(uint32_t{2});
+        put(static_cast<uint32_t>(sizeof(v2::Config) * 31u + sizeof(v2::Creature) * 7u + sizeof(Wolf) * 3u +
+                                  sizeof(v2::StatsSample)));
+        put(ocfg);
+        put(uint64_t{11}); put(uint64_t{13});         // rng
+        put(uint64_t{5000}); put(uint64_t{8});        // tick, next id
+        put(0.0f);
+        put(uint64_t{0}); put(uint64_t{0});
+        put(0); put(0); put(0);
+        put(uint64_t{99}); put(uint64_t{0});          // births, reseeds
+        put(1.0f);                                    // wolf reseed timer
+        put(0); put(0);
+        put(uint64_t{4}); put(uint64_t{2});           // wolf kills, wolves killed
+        put(uint64_t{1}); put(oc);                    // creatures
+        put(uint64_t{0});                             // food
+        put(uint64_t{0});                             // patches
+        put(uint64_t{0});                             // hall of fame
+        put(uint64_t{1}); put(os);                    // stats
+        put(uint64_t{0});                             // wolves
+        put(uint64_t{0});                             // wolf hall of fame
     }
-    auto l = World::load(path);
+    std::string err;
+    auto l = World::load(path, &err);
     CHECK(l.has_value());
     if (l) {
         const Config d;
+        CHECK(l->config().seed == 5);
         CHECK(l->config().repro_energy_fraction == d.repro_energy_fraction);
         CHECK(l->config().child_energy_share == d.child_energy_share);
         CHECK(l->config().repro_cooldown_s == d.repro_cooldown_s);
         CHECK(l->config().maturity_days == d.maturity_days);
         CHECK(l->config().max_creatures == 123);
+        CHECK(l->config().call_cost == d.call_cost);
+        CHECK(l->tick() == 5000 && l->total_births() == 99 && l->total_wolf_kills() == 4);
+        const Creature& c = l->creatures()[0];
+        CHECK(c.id == 7 && c.health == 33.0f && c.genome.hidden == 5 && c.genome.hue == 0.3f);
+        bool same = true, zero = true;
+        for (int j = 0; j < kMaxHidden; ++j)
+            for (int i = 0; i < kInputs; ++i) {
+                const float v = c.genome.w_in[j * kInputs + i];
+                if (i < v2::kInputs) same &= v == oc.genome.w_in[j * v2::kInputs + i];
+                else zero &= v == 0.0f;
+            }
+        CHECK(same);
+        CHECK(zero);
+        CHECK(c.genome.kin_tag[0] == 0.0f);
+        CHECK(l->stats()[0].mean_neighbor_dist == 3.5f);
+        l->run_ticks(10);
+        CHECK(l->save(path));
+        CHECK(World::load(path).has_value());
+    } else {
+        std::fprintf(stderr, "  load error: %s\n", err.c_str());
     }
     std::remove(path.c_str());
 }

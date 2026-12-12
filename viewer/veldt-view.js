@@ -141,6 +141,16 @@ const VV = (() => {
     for (const [fx, fy] of fr.food) { ctx.beginPath(); ctx.arc(X(fx), Y(fy), fs / 2, 0, Math.PI * 2); ctx.fill(); }
 
     const scale = Z > 1 ? 1 : DRAW_SCALE;
+    // Calls: two thin rings that pulse outward from the caller.
+    const pulse = (performance.now() / 600) % 1;
+    for (const c of fr.creatures) {
+      if (!(c.flags & 16)) continue;
+      const r0 = Math.max(5, c.r * S * scale);
+      for (const k of [pulse, (pulse + 0.5) % 1]) {
+        ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), r0 * (1.4 + 2.2 * k), 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(${c.hue}, 70%, 45%, ${0.7 * (1 - k)})`; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+    }
     for (const c of fr.creatures) {
       drawBody(ctx, X(c.x), Y(c.y), c.h, Math.max(5, c.r * S * scale), c.hue,
         { energy: c.energy, biting: c.flags & 2, resting: c.flags & 4, ate: c.flags & 1 });
@@ -182,6 +192,7 @@ const VV = (() => {
     else if (c.speed < -0.2) parts.push('backing up');
     else parts.push(Math.abs(c.turn) > 0.3 ? `turning on the spot to the ${c.turn > 0 ? 'right' : 'left'}` : 'standing still');
     if ((c.flags & 2) && !(c.flags & 1)) parts.push(c.nearWolf ? 'biting at a wolf' : 'biting');
+    if (c.flags & 16) parts.push('calling');
     if (c.flags & 8) {
       const ready = c.energy >= (meta.repro_energy_fraction ?? 0.5) && c.age >= (meta.maturity_days ?? 0.25);
       parts.push(ready ? 'trying to have a child' : 'wants to breed but is not ready');
@@ -294,7 +305,14 @@ const VV = (() => {
         { name: 'wolves killed per day', values: perDay(s.wolves_killed, s), color: css('--accent'), fmt: Math.round },
       ] : [];
     }
-    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves]);
+    if (ids.calls) {
+      defs[ids.calls] = s => s.calling ? [
+        { name: '% of all creatures calling', values: smooth(s.calling), color: '#8a5fa8', fmt: Math.round },
+        { name: '% calling among those near a wolf', values: smooth(s.calling_near_wolf), color: '#c0492f', fmt: Math.round },
+        { name: 'family closeness of nearest neighbour (x100)', values: smooth(s.neighbor_kinship.map(v => v * 100)), color: '#4f9a7d', fmt: Math.round },
+      ] : [];
+    }
+    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls]);
     const hover = {};
     const one = id => {
       const s = getStats(); if (!s || !s.day.length) return;
@@ -327,6 +345,7 @@ const VV = (() => {
     k('k-food', c => { c.fillStyle = css('--food'); for (const [x, y] of [[14, 18], [30, 14], [24, 32], [38, 36]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
     k('k-patch', c => { c.beginPath(); c.arc(26, 26, 22, 0, Math.PI * 2); c.fillStyle = css('--patch'); c.globalAlpha = 0.7; c.fill(); c.globalAlpha = 1; });
     k('k-wolf', c => drawWolf(c, 28, 26, 0, 9, { health: 1 }));
+    k('k-call', c => { drawBody(c, 26, 26, 0, 8, 200, { energy: 0.8 }); for (const r of [13, 20]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.strokeStyle = 'hsla(200, 70%, 45%, 0.6)'; c.lineWidth = 1.5; c.stroke(); } });
     k('k-hurt', c => { drawBody(c, 22, 30, 0, 11, 150, { energy: 0.8 }); c.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; c.fillRect(11, 8, 22, 4); c.fillStyle = 'hsl(5, 75%, 48%)'; c.fillRect(11, 8, 11, 4); });
     k('k-cone', c => { c.beginPath(); c.moveTo(8, 26); c.arc(8, 26, 40, -0.6, 0.6); c.closePath(); c.fillStyle = hsl(150, 60, 55, 0.25); c.fill(); c.strokeStyle = hsl(150, 60, 40, 0.6); c.lineWidth = 1.5; c.stroke(); });
   }

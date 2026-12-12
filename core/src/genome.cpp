@@ -12,13 +12,29 @@ void fill_normal(std::array<float, N>& a, Rng& rng, float scale) {
     for (auto& w : a) w = rng.normal() * scale;
 }
 
+void mutate_weight(float& w, Rng& rng, const Config& cfg) {
+    if (rng.chance(cfg.mut_weight_prob)) w += rng.normal() * cfg.mut_weight_sigma;
+    if (rng.chance(cfg.mut_weight_reset_prob)) w = rng.normal() * 0.5f;
+    w = std::clamp(w, -8.0f, 8.0f);
+}
+
 template <size_t N>
 void mutate_array(std::array<float, N>& a, Rng& rng, const Config& cfg) {
-    for (auto& w : a) {
-        if (rng.chance(cfg.mut_weight_prob)) w += rng.normal() * cfg.mut_weight_sigma;
-        if (rng.chance(cfg.mut_weight_reset_prob)) w = rng.normal() * 0.5f;
-        w = std::clamp(w, -8.0f, 8.0f);
-    }
+    for (auto& w : a) mutate_weight(w, rng, cfg);
+}
+
+// Weights laid out [row][kInputs]: only the senses that exist mutate; the
+// spare columns stay zero.
+template <size_t N>
+void mutate_input_rows(std::array<float, N>& a, Rng& rng, const Config& cfg) {
+    for (size_t r = 0; r < N / kInputs; ++r)
+        for (int i = 0; i < kUsedInputs; ++i) mutate_weight(a[r * kInputs + static_cast<size_t>(i)], rng, cfg);
+}
+
+template <size_t N>
+void zero_spare_inputs(std::array<float, N>& a) {
+    for (size_t r = 0; r < N / kInputs; ++r)
+        for (int i = kUsedInputs; i < kInputs; ++i) a[r * kInputs + static_cast<size_t>(i)] = 0.0f;
 }
 
 float mutate_gene(float v, Rng& rng, float sigma, float lo, float hi) {
@@ -40,16 +56,19 @@ Genome Genome::random(Rng& rng, int hidden_count) {
     g.speed = std::clamp(1.0f + rng.normal() * 0.05f, 0.4f, 2.0f);
     g.vision = std::clamp(14.0f + rng.normal() * 1.0f, 6.0f, 24.0f);
     g.hue = rng.uniform();
+    for (auto& t : g.kin_tag) t = rng.normal() * 10.0f;  // unrelated to everyone
+    zero_spare_inputs(g.w_in);
+    zero_spare_inputs(g.w_direct);
     return g;
 }
 
 Genome Genome::mutated(Rng& rng, const Config& cfg) const {
     Genome c = *this;
-    mutate_array(c.w_in, rng, cfg);
+    mutate_input_rows(c.w_in, rng, cfg);
     mutate_array(c.w_rec, rng, cfg);
     mutate_array(c.b_hidden, rng, cfg);
     mutate_array(c.w_out, rng, cfg);
-    mutate_array(c.w_direct, rng, cfg);
+    mutate_input_rows(c.w_direct, rng, cfg);
     mutate_array(c.b_out, rng, cfg);
 
     if (rng.chance(cfg.mut_hidden_prob)) {
@@ -70,6 +89,7 @@ Genome Genome::mutated(Rng& rng, const Config& cfg) const {
     c.vision = mutate_gene(vision, rng, cfg.mut_body_sigma, 6.0f, 24.0f);
     c.hue = hue + rng.normal() * 0.02f;
     c.hue -= std::floor(c.hue);
+    for (auto& t : c.kin_tag) t += rng.normal() * 0.1f;
     return c;
 }
 
@@ -79,7 +99,7 @@ float Genome::distance(const Genome& o) const {
     size_t n = 0;
     auto add = [&](float a, float b) { sum += std::fabs(a - b); ++n; };
     for (int j = 0; j < h; ++j) {
-        for (int i = 0; i < kInputs; ++i) {
+        for (int i = 0; i < kUsedInputs; ++i) {
             const size_t k = static_cast<size_t>(j * kInputs + i);
             add(w_in[k], o.w_in[k]);
         }
@@ -93,13 +113,23 @@ float Genome::distance(const Genome& o) const {
             add(w_out[k], o.w_out[k]);
         }
     }
-    for (size_t k = 0; k < w_direct.size(); ++k) add(w_direct[k], o.w_direct[k]);
+    for (int oi = 0; oi < kOutputs; ++oi)
+        for (int i = 0; i < kUsedInputs; ++i) {
+            const size_t k = static_cast<size_t>(oi * kInputs + i);
+            add(w_direct[k], o.w_direct[k]);
+        }
     for (size_t k = 0; k < b_out.size(); ++k) add(b_out[k], o.b_out[k]);
     add(static_cast<float>(hidden) * 0.1f, static_cast<float>(o.hidden) * 0.1f);
     add(size, o.size);
     add(speed, o.speed);
     add(vision * 0.1f, o.vision * 0.1f);
     return n ? static_cast<float>(sum / static_cast<double>(n)) : 0.0f;
+}
+
+float Genome::kinship(const Genome& o) const {
+    float d2 = 0.0f;
+    for (size_t i = 0; i < kin_tag.size(); ++i) d2 += (kin_tag[i] - o.kin_tag[i]) * (kin_tag[i] - o.kin_tag[i]);
+    return std::exp(-d2 / (2.0f * 0.35f * 0.35f));
 }
 
 }  // namespace veldt

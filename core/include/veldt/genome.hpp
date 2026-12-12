@@ -12,7 +12,11 @@
 namespace veldt {
 
 constexpr int kSectors = 5;      // vision sectors across the field of view
-constexpr int kInputs = 27;
+// Brains are laid out for kInputs senses, of which kUsedInputs exist today.
+// The spare columns stay zero and are skipped, so a future sense can be
+// added without changing the save format.
+constexpr int kInputs = 40;
+constexpr int kUsedInputs = 31;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -34,6 +38,10 @@ constexpr int kBias = 19;
 constexpr int kWolfSector0 = 20;              // 20..24: closeness of nearest wolf per sector
 constexpr int kHealth = 25;                   // share of full health
 constexpr int kHurt = 26;                     // 1 just after being bitten, fading over half a second
+constexpr int kHearLeft = 27;                 // calls heard by the left ear
+constexpr int kHearRight = 28;                // calls heard by the right ear
+constexpr int kKin = 29;                      // how related the nearest creature is (0..1)
+constexpr int kKinCall = 30;                  // loudest call heard from a relative
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.
@@ -42,7 +50,7 @@ constexpr int kThrust = 0;
 constexpr int kTurn = 1;
 constexpr int kBite = 2;
 constexpr int kGrab = 3;       // reserved: no loose objects yet (Phase 1)
-constexpr int kSignal = 4;     // reserved: no sound field yet (Phase 1)
+constexpr int kSignal = 4;     // call: above 0.5 the creature calls, louder the higher
 constexpr int kRest = 5;
 constexpr int kReproduce = 6;
 }  // namespace out
@@ -60,11 +68,17 @@ struct Genome {
     float speed = 1.0f;    // leg gene: top speed vs movement cost
     float vision = 14.0f;  // sight range, costs energy
     float hue = 0.0f;      // neutral marker in [0,1), drifts; shows lineages
+    // Family scent: a neutral marker that drifts fast enough to tell close
+    // relatives from distant ones. Others sense it as kinship.
+    std::array<float, 3> kin_tag{};
 
     static Genome random(Rng& rng, int hidden = 8);
     Genome mutated(Rng& rng, const Config& cfg) const;
     // Mean absolute difference over active weights and body genes.
     float distance(const Genome& other) const;
+    // 1 for identical family scent, about 0.8 for siblings, near 0 for
+    // creatures more than about 15 generations apart.
+    float kinship(const Genome& other) const;
 };
 
 }  // namespace veldt
