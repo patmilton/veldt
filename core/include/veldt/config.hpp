@@ -1,0 +1,80 @@
+#pragma once
+// Every tunable number of the simulation lives here, so experiments are just
+// different Config values. Units: world units, seconds, energy points.
+
+#include <cstdint>
+
+namespace veldt {
+
+struct Config {
+    uint64_t seed = 1;
+
+    // --- Time -------------------------------------------------------------
+    float ticks_per_second = 30.0f;   // fixed timestep, dt = 1 / ticks_per_second
+    float seconds_per_day = 120.0f;   // one simulated "day"
+
+    // --- World ------------------------------------------------------------
+    float world_size = 160.0f;        // square arena with walls
+
+    // --- Food -------------------------------------------------------------
+    // Food grows in fertile patches that drift around and wax and wane, so a
+    // fixed route never stays good. A small share falls anywhere.
+    int   patch_count = 7;
+    float patch_radius = 12.0f;
+    float patch_drift = 0.25f;        // max drift speed of a patch centre
+    float season_days = 4.0f;         // period of each patch's richness cycle
+    float background_food_share = 0.15f;
+    // Curriculum: plenty of food at first so random brains survive long
+    // enough for selection to start, then scarcer.
+    float food_rate_start = 40.0f;    // pellets per second at day 0
+    float food_rate_end = 16.0f;      // pellets per second after the curriculum
+    float curriculum_days = 8.0f;
+    float food_energy = 12.0f;
+    float food_lifetime_days = 1.5f;
+    int   initial_food = 1500;
+    int   max_food = 3000;
+
+    // --- Population -------------------------------------------------------
+    int  initial_creatures = 150;
+    int  min_creatures = 30;          // below this, reseed from the hall of fame
+    int  max_creatures = 400;         // reproduction fails above this
+    bool heredity = true;             // false = control run: offspring get random brains
+    int  hall_of_fame_size = 48;
+
+    // --- Body -------------------------------------------------------------
+    float max_speed = 5.0f;           // units/s at speed gene 1
+    float turn_rate = 3.5f;           // rad/s at full turn
+    float base_radius = 0.8f;         // at size gene 1
+    float energy_capacity = 100.0f;   // at size gene 1 (scales with size^2)
+    float base_metabolism = 1.0f;     // energy/s at size 1 (scales with size^1.5)
+    float neuron_cost = 0.015f;       // energy/s per active hidden neuron
+    float vision_cost = 0.01f;        // energy/s per unit of vision range
+    float move_cost = 0.8f;           // energy/s at full thrust, size 1, speed 1
+    float bite_cost = 0.1f;           // energy/s while biting
+    float rest_factor = 0.5f;         // metabolism multiplier while resting
+    float lifespan_days = 5.0f;
+    float maturity_days = 0.25f;
+    float fov = 2.4f;                 // radians, split into kSectors vision sectors
+    float scent_range = 20.0f;
+
+    // --- Reproduction -----------------------------------------------------
+    float repro_energy_fraction = 0.5f;  // need this share of capacity to breed
+    float child_energy_share = 0.4f;     // share of parent's energy given away
+    float repro_efficiency = 0.85f;      // share of that which reaches the child
+    float repro_cooldown_s = 10.0f;
+
+    // --- Mutation ---------------------------------------------------------
+    float mut_weight_prob = 0.05f;    // chance each weight is nudged
+    float mut_weight_sigma = 0.3f;
+    float mut_weight_reset_prob = 0.005f;
+    float mut_hidden_prob = 0.05f;    // chance hidden count changes by +-1
+    float mut_body_sigma = 0.05f;
+
+    // --- Stats ------------------------------------------------------------
+    int stats_interval_ticks = 300;   // one sample every 10 simulated seconds
+
+    float dt() const { return 1.0f / ticks_per_second; }
+    float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
+};
+
+}  // namespace veldt

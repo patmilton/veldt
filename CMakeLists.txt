@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.20)
+project(Veldt LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+# Determinism: never enable fast-math. Same seed + same binary = same world.
+set(VELDT_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+
+add_library(veldt_core
+  core/src/genome.cpp
+  core/src/brain.cpp
+  core/src/world.cpp
+)
+target_include_directories(veldt_core PUBLIC core/include)
+target_compile_options(veldt_core PRIVATE ${VELDT_WARNINGS})
+
+add_executable(veldt_headless apps/headless/main.cpp)
+target_link_libraries(veldt_headless PRIVATE veldt_core)
+target_compile_options(veldt_headless PRIVATE ${VELDT_WARNINGS})
+target_compile_definitions(veldt_headless PRIVATE
+  VELDT_VIEWER_TEMPLATE="${CMAKE_CURRENT_SOURCE_DIR}/viewer/viewer.html")
+
+enable_testing()
+add_executable(veldt_tests
+  tests/test_main.cpp
+  tests/test_rng.cpp
+  tests/test_spatial_hash.cpp
+  tests/test_brain.cpp
+  tests/test_world.cpp
+)
+target_link_libraries(veldt_tests PRIVATE veldt_core)
+target_compile_options(veldt_tests PRIVATE ${VELDT_WARNINGS})
+add_test(NAME veldt_tests COMMAND veldt_tests)

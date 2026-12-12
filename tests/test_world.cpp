@@ -1,0 +1,177 @@
+#include "test.hpp"
+#include "veldt/world.hpp"
+
+using namespace veldt;
+
+namespace {
+
+// An empty arena: no food growth, no starting creatures, no reseeding.
+Config empty_config() {
+    Config cfg;
+    cfg.initial_creatures = 0;
+    cfg.initial_food = 0;
+    cfg.min_creatures = 0;
+    cfg.food_rate_start = 0.0f;
+    cfg.food_rate_end = 0.0f;
+    return cfg;
+}
+
+// A genome whose brain ignores its senses and always does the given actions.
+Genome scripted(float thrust, float bite, float rest, float reproduce) {
+    Genome g;  // all weights zero
+    g.hidden = 1;
+    g.b_out[out::kThrust] = std::atanh(std::clamp(thrust, -0.29f, 0.999f));
+    g.b_out[out::kTurn] = 0.0f;
+    g.b_out[out::kBite] = bite > 0.5f ? 10.0f : -10.0f;
+    g.b_out[out::kGrab] = -10.0f;
+    g.b_out[out::kSignal] = -10.0f;
+    g.b_out[out::kRest] = rest > 0.5f ? 10.0f : -10.0f;
+    g.b_out[out::kReproduce] = reproduce > 0.5f ? 10.0f : -10.0f;
+    return g;
+}
+
+}  // namespace
+
+TEST(world_same_seed_is_deterministic) {
+    Config cfg;
+    cfg.seed = 123;
+    World a(cfg), b(cfg);
+    a.run_ticks(3000);
+    b.run_ticks(3000);
+    CHECK(a.hash() == b.hash());
+    CHECK(a.creatures().size() == b.creatures().size());
+    CHECK(a.total_births() == b.total_births());
+}
+
+TEST(world_different_seeds_diverge) {
+    Config c1, c2;
+    c1.seed = 1;
+    c2.seed = 2;
+    World a(c1), b(c2);
+    a.run_ticks(300);
+    b.run_ticks(300);
+    CHECK(a.hash() != b.hash());
+}
+
+TEST(world_starving_creature_dies) {
+    World w(empty_config());
+    w.add_creature(scripted(1.0f, 0, 0, 0), {80, 80}, 0, 0.1f);
+    float last = w.creatures()[0].energy;
+    bool decreasing = true;
+    for (int t = 0; t < 30 * 60 && !w.creatures().empty(); ++t) {
+        w.step();
+        if (!w.creatures().empty()) {
+            decreasing &= w.creatures()[0].energy < last;
+            last = w.creatures()[0].energy;
+        }
+    }
+    CHECK(decreasing);
+    CHECK(w.creatures().empty());
+}
+
+TEST(world_resting_saves_energy) {
+    World w(empty_config());
+    w.add_creature(scripted(1.0f, 0, 0, 0), {40, 80}, 0, 0.9f);
+    w.add_creature(scripted(1.0f, 0, 1, 0), {120, 80}, 3.14f, 0.9f);
+    w.run_ticks(300);
+    CHECK(w.creatures().size() == 2);
+    CHECK(w.creatures()[1].energy > w.creatures()[0].energy);
+}
+
+TEST(world_biting_eats_food_in_front) {
+    World w(empty_config());
+    w.add_creature(scripted(0.0f, 1, 0, 0), {80, 80}, 0.0f, 0.5f);
+    const float r = w.creatures()[0].radius;
+    w.add_food({80 + r + 0.3f, 80});   // right at the mouth
+    w.add_food({80 - r - 2.0f, 80});   // behind: must not be eaten
+    const float before = w.creatures()[0].energy;
+    w.step();
+    CHECK(w.food().size() == 1);
+    CHECK(w.creatures()[0].food_eaten == 1);
+    CHECK(w.creatures()[0].energy > before);
+    CHECK(w.food()[0].pos.x < 80);
+}
+
+TEST(world_not_biting_eats_nothing) {
+    World w(empty_config());
+    w.add_creature(scripted(0.0f, 0, 0, 0), {80, 80}, 0.0f, 0.5f);
+    w.add_food({80 + w.creatures()[0].radius + 0.3f, 80});
+    w.run_ticks(10);
+    CHECK(w.food().size() == 1);
+}
+
+TEST(world_reproduction_makes_mutated_child) {
+    Config cfg = empty_config();
+    World w(cfg);
+    w.add_creature(scripted(0.0f, 0, 1, 1), {80, 80}, 0.0f, 1.0f);
+    // Too young to breed at first.
+    w.run_ticks(30);
+    CHECK(w.creatures().size() == 1);
+    const auto maturity_ticks = static_cast<uint64_t>(cfg.maturity_days * cfg.ticks_per_day());
+    w.run_ticks(maturity_ticks);
+    CHECK(w.creatures().size() >= 2);
+    if (w.creatures().size() >= 2) {
+        const auto& parent = w.creatures()[0];
+        const auto& child = w.creatures()[1];
+        CHECK(child.generation == parent.generation + 1);
+        CHECK(child.parent_id == parent.id);
+        CHECK(child.genome.distance(parent.genome) > 0.0f);
+        CHECK(child.energy > 0.0f);
+        CHECK(parent.children >= 1);
+    }
+}
+
+TEST(world_population_capped) {
+    Config cfg = empty_config();
+    cfg.max_creatures = 5;
+    cfg.repro_cooldown_s = 0.0f;
+    cfg.repro_energy_fraction = 0.0f;
+    cfg.maturity_days = 0.0f;
+    cfg.mut_weight_prob = 0.0f;
+    cfg.mut_weight_reset_prob = 0.0f;
+    World w(cfg);
+    w.add_creature(scripted(0.0f, 0, 1, 1), {80, 80}, 0.0f, 1.0f);
+    w.run_ticks(60);
+    CHECK(static_cast<int>(w.creatures().size()) <= cfg.max_creatures);
+}
+
+TEST(world_reseeds_when_empty) {
+    Config cfg = empty_config();
+    cfg.min_creatures = 10;
+    World w(cfg);
+    w.run_ticks(20);
+    CHECK(w.creatures().size() == 10);
+    CHECK(w.total_reseeds() == 10);
+}
+
+TEST(world_bodies_do_not_overlap_much) {
+    World w(empty_config());
+    w.add_creature(scripted(1.0f, 0, 0, 0), {80, 80}, 0.0f, 1.0f);
+    w.add_creature(scripted(1.0f, 0, 0, 0), {84, 80}, 3.14159f, 1.0f);
+    w.run_ticks(60);
+    const auto& a = w.creatures()[0];
+    const auto& b = w.creatures()[1];
+    CHECK((a.pos - b.pos).len() > 0.8f * (a.radius + b.radius));
+}
+
+TEST(world_creatures_stay_inside_walls) {
+    Config cfg;
+    cfg.seed = 5;
+    World w(cfg);
+    for (int t = 0; t < 1500; ++t) {
+        w.step();
+        for (const auto& c : w.creatures()) {
+            CHECK(c.pos.x >= 0 && c.pos.x <= cfg.world_size);
+            CHECK(c.pos.y >= 0 && c.pos.y <= cfg.world_size);
+        }
+        if (vt::failures()) break;
+    }
+}
+
+TEST(world_records_stats) {
+    Config cfg;
+    World w(cfg);
+    w.run_ticks(static_cast<uint64_t>(cfg.stats_interval_ticks) * 3);
+    CHECK(w.stats().size() == 3);
+    CHECK(w.stats().back().population > 0);
+}
