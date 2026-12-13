@@ -20,7 +20,8 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 constexpr int kInputs = 80;
 constexpr int kUsedInputs = 79;
 constexpr int kOutputs = 7;
-constexpr int kMaxHidden = 24;
+// Raised from 24 to 40 in save format v16 (neurons are cheap since neuron_cost 0.004).
+constexpr int kMaxHidden = 40;
 constexpr int kMinHidden = 1;
 
 // Sense layout (see World::think).
@@ -128,6 +129,24 @@ struct Genome {
     // How strongly experience reshapes this brain during its life (x the
     // world's learn_rate). 0 is pure instinct. Added in save format v9.
     float plasticity = 1.0f;
+    // Save format v16. Each hidden neuron's blend rate per tick, in (0, 1]:
+    // h = (1 - leak) h + leak tanh(a). 1 is an instant neuron (the pre-v16
+    // brain); small values hold state for many seconds (time constant about
+    // 1 / (leak x ticks_per_second)). Evolves in log space.
+    std::array<float, kMaxHidden> leak = filled_leak();
+    // Width of the sight cone in radians. A wider cone spreads the same eyes
+    // thinner: it sees a little less far (see Config "Evolvable sight cone").
+    float fov = 2.4f;
+
+    static constexpr std::array<float, kMaxHidden> filled_leak() {
+        std::array<float, kMaxHidden> a{};
+        for (auto& v : a) v = 1.0f;
+        return a;
+    }
+    // Time constant of hidden neuron j in seconds.
+    float memory_s(int j, float ticks_per_second) const {
+        return 1.0f / (leak[static_cast<size_t>(j)] * ticks_per_second);
+    }
 
     static Genome random(Rng& rng, int hidden = 8);
     // A child of two parents: each hidden neuron (with all its links), each

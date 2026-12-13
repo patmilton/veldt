@@ -28,6 +28,8 @@ const VV = (() => {
           stamina: g('stamina_pct') / 100, coat: g('coat100') / 100, diet: g('diet100') / 100, species: g('species'), held: g('held_kind') } : null,
         family: F.family != null ? g('family') : 0,
         plasticity: F.plasticity100 != null ? g('plasticity100') / 100 : null, learned: F.learned1000 != null ? g('learned1000') / 1000 : 0,
+        fov: F.fov100 != null ? g('fov100') / 100 : null, sight: F.sight10 != null ? g('sight10') / 10 : null,
+        memory: F.memory100 != null ? g('memory100') / 100 : null, slow: F.slow_pct != null ? g('slow_pct') / 100 : null,
       });
     }
     const wolves = [];
@@ -347,9 +349,9 @@ const VV = (() => {
     }
 
     if (sel) {
-      const fov = meta.fov || 2.4;
+      const fov = sel.fov || meta.fov || 2.4;
       ctx.beginPath(); ctx.moveTo(X(sel.x), Y(sel.y));
-      ctx.arc(X(sel.x), Y(sel.y), sel.vision * S, sel.h - fov / 2, sel.h + fov / 2); ctx.closePath();
+      ctx.arc(X(sel.x), Y(sel.y), (sel.sight || sel.vision) * S, sel.h - fov / 2, sel.h + fov / 2); ctx.closePath();
       ctx.fillStyle = hsl(sel.hue, 60, 55, 0.13); ctx.fill();
       ctx.strokeStyle = hsl(sel.hue, 60, 40, 0.5); ctx.lineWidth = 2; ctx.stroke();
       if (trail.length > 1) {
@@ -504,7 +506,9 @@ const VV = (() => {
         <span>Pellets eaten</span><span>${c.eaten}</span>
         <span>Children</span><span>${c.children}</span>
         <span>Brain</span><span>${c.hidden} neurons</span>
-        <span>Sight range</span><span>${c.vision.toFixed(1)} units</span>
+        <span>Sight range</span><span>${c.sight != null ? `${c.sight.toFixed(1)} units (eye gene ${c.vision.toFixed(1)})` : `${c.vision.toFixed(1)} units`}</span>
+        ${c.fov != null ? `<span>Sight cone</span><span>${Math.round(c.fov * 180 / Math.PI)}° (${c.fov.toFixed(2)} rad, started at 2.40)</span>` : ''}
+        ${c.memory != null ? `<span>Neuron memory</span><span>${c.memory < 1 ? `${(c.memory * 1000).toFixed(0)} ms` : `${c.memory.toFixed(1)} s`} average, ${Math.round(c.slow * 100)}% slower than 1 s</span>` : ''}
         <span>Body size</span><span>${(c.r / 0.8).toFixed(2)}× the original${c.parent && c.age < (meta.maturity_days ?? 0.5) ? ' (still growing)' : ''}</span>
         <span>Parents</span><span>${!c.parent ? 'none (started the world)' : c.parent2 ? '#' + c.parent + ' and #' + c.parent2 : '#' + c.parent + ' (bred alone)'}</span>
         <span>Children with a mate</span><span>${c.mates}</span>
@@ -633,13 +637,18 @@ const VV = (() => {
       const x = hv / 100;
       const a = Math.min(1, Math.abs(x));
       const bg = x >= 0 ? `hsla(28, 72%, 52%, ${(0.12 + 0.85 * a).toFixed(2)})` : `hsla(208, 62%, 52%, ${(0.12 + 0.85 * a).toFixed(2)})`;
-      return `<i class="h-cell" style="background:${bg}" title="Hidden #${idx + 1}: ${x.toFixed(2)}"></i>`;
+      const m = b.mem && b.mem[idx] != null ? b.mem[idx] / 100 : null;
+      const tc = m == null ? '' : m < 1 ? `, time constant ${(m * 1000).toFixed(0)} ms` : `, time constant ${m.toFixed(1)} s`;
+      const ring = m != null && m > 1 ? ';outline:1px solid rgba(80,60,40,0.55)' : '';
+      return `<i class="h-cell" style="background:${bg}${ring}" title="Hidden #${idx + 1}: ${x.toFixed(2)}${tc}"></i>`;
     }).join('');
+    const valueHTML = b.value != null
+      ? `<div class="explain">Expects ${(b.value / 100).toFixed(2)} ahead · surprise ${(b.delta / 1000) >= 0 ? '+' : ''}${(b.delta / 1000).toFixed(3)} (outlined cells hold memory over 1 s)</div>` : '';
 
     return `<div class="brain-box"><h3>Live brain</h3>` +
       `<div class="brain-grid"><div><div class="brain-sub">Strongest senses</div>${sensesHTML}</div>` +
       `<div><div class="brain-sub">Actuators</div>${actsHTML}</div></div>` +
-      `<div class="hidden-row"><span class="brain-sub" style="margin:0 6px 0 0">Hidden (${b.hidden})</span>${hiddenHTML}</div></div>`;
+      `<div class="hidden-row"><span class="brain-sub" style="margin:0 6px 0 0">Hidden (${b.hidden})</span>${hiddenHTML}</div>${valueHTML}</div>`;
   }
 
   // ---- Charts ----------------------------------------------------------------
@@ -730,8 +739,10 @@ const VV = (() => {
                        ...(s.food_rate ? [{ name: 'food / sec', values: s.food_rate, color: '#c9a227', fmt: r1 }] : [])],
       [ids.gen]: s => [{ name: 'avg generation', values: s.mean_generation, color: css('--accent'), fmt: r1 }],
       [ids.genes]: s => [['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
-                         ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d']]
-                         .map(([n, v, c]) => ({ name: n, values: v.map(x => x / (v[0] || 1)), color: c, fmt: r2 })),
+                         ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d'],
+                         ...(s.mean_fov ? [['sight cone', s.mean_fov, '#2f7f9a'], ['neuron memory', s.mean_memory_s, '#a8475f']] : [])]
+                         // Relative to the first sample that has a value (v16 genes are 0 in older samples).
+                         .map(([n, v, c]) => { const b = v.find(x => x > 0) || 1; return { name: n, values: v.map(x => x > 0 ? x / b : null), color: c, fmt: r2 }; }),
       [ids.forage]: s => [{ name: 'pellets / min', values: smooth(s.food_per_min), color: css('--accent'), fmt: r1 }],
     };
     if (ids.wolves) {

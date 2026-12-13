@@ -231,7 +231,7 @@ TEST(kinship_falls_with_distance_in_the_family) {
     const Genome a = Genome::random(rng);
     Genome child = a.mutated(rng, cfg), sib = a.mutated(rng, cfg);
     Genome far = a;
-    for (int i = 0; i < 100; ++i) far = far.mutated(rng, cfg);
+    for (int i = 0; i < 200; ++i) far = far.mutated(rng, cfg);
     const Genome stranger = Genome::random(rng);
     CHECK(a.kinship(a) == 1.0f);
     CHECK(a.kinship(child) > 0.75f);

@@ -465,8 +465,8 @@ void World::fire_senses(const Creature& c, std::array<float, kInputs>& x) const 
     // flames themselves.
     const Vec2 drift = wind() * (3.0f * cfg_.wind_scent);
     const float R = cfg_.smoke_range;
-    const float glow_range = 2.0f * c.genome.vision;
-    const float half_fov = cfg_.fov * 0.5f;
+    const float glow_range = 2.0f * sight_range(c.genome);
+    const float half_fov = c.genome.fov * 0.5f;
     float sl = 0.0f, sr = 0.0f, glow = 0.0f;
     for (const auto& s : smoke_src_) {
         const Vec2 d = s.pos + drift - c.pos;

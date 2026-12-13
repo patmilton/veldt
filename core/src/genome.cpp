@@ -59,6 +59,16 @@ Genome Genome::random(Rng& rng, int hidden_count) {
     for (auto& t : g.kin_tag) t = rng.normal() * 10.0f;  // unrelated to everyone
     g.coat = std::clamp(0.3f + rng.normal() * 0.05f, 0.0f, 1.5f);
     g.diet = std::clamp(0.2f + rng.normal() * 0.05f, 0.0f, 1.0f);
+    // A log-spread mix of time constants, from instant (leak 1) to about
+    // 30 s at 30 Hz (leak 1/900). Golden-ratio steps keep any prefix of
+    // neurons (the active ones) well mixed; a little jitter on top.
+    const float slowest = std::log(1.0f / 900.0f);
+    for (int j = 0; j < kMaxHidden; ++j) {
+        float u = static_cast<float>(j) * 0.6180340f + rng.range(-0.05f, 0.05f);
+        u -= std::floor(u);
+        g.leak[static_cast<size_t>(j)] = std::clamp(std::exp(u * slowest), 1.0f / 900.0f, 1.0f);
+    }
+    g.fov = std::clamp(2.4f * (1.0f + rng.normal() * 0.05f), 0.8f, 4.5f);
     zero_spare_inputs(g.w_in);
     zero_spare_inputs(g.w_direct);
     return g;
@@ -71,6 +81,7 @@ Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
         for (int i = 0; i < kInputs; ++i) c.w_in[static_cast<size_t>(j * kInputs + i)] = b.w_in[static_cast<size_t>(j * kInputs + i)];
         for (int k = 0; k < kMaxHidden; ++k) c.w_rec[static_cast<size_t>(j * kMaxHidden + k)] = b.w_rec[static_cast<size_t>(j * kMaxHidden + k)];
         c.b_hidden[static_cast<size_t>(j)] = b.b_hidden[static_cast<size_t>(j)];
+        c.leak[static_cast<size_t>(j)] = b.leak[static_cast<size_t>(j)];
         for (int o = 0; o < kOutputs; ++o) c.w_out[static_cast<size_t>(o * kMaxHidden + j)] = b.w_out[static_cast<size_t>(o * kMaxHidden + j)];
     }
     for (int o = 0; o < kOutputs; ++o) {
@@ -86,6 +97,7 @@ Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
     if (rng.chance(0.5f)) c.coat = b.coat;
     if (rng.chance(0.5f)) c.diet = b.diet;
     if (rng.chance(0.5f)) c.plasticity = b.plasticity;
+    if (rng.chance(0.5f)) c.fov = b.fov;
     for (size_t i = 0; i < c.kin_tag.size(); ++i) c.kin_tag[i] = 0.5f * (a.kin_tag[i] + b.kin_tag[i]);
     return c;
 }
@@ -121,6 +133,12 @@ Genome Genome::mutated(Rng& rng, const Config& cfg) const {
     c.coat = std::clamp(coat + rng.normal() * cfg.mut_body_sigma * 0.5f, 0.0f, 1.5f);
     c.diet = std::clamp(diet + rng.normal() * cfg.mut_body_sigma * 0.5f, 0.0f, 1.0f);
     c.plasticity = std::clamp(plasticity + rng.normal() * cfg.mut_body_sigma * 2.0f, 0.0f, 4.0f);
+    // v16: time constants drift in log space (an instant neuron can slow
+    // down, a slow one can speed up), and the sight cone widens or narrows.
+    const float slowest = 1.0f / std::max(1.0f, cfg.leak_slowest_s * cfg.ticks_per_second);
+    for (auto& l : c.leak)
+        if (rng.chance(cfg.mut_weight_prob)) l = std::clamp(l * std::exp(rng.normal() * cfg.mut_leak_sigma), slowest, 1.0f);
+    c.fov = mutate_gene(fov, rng, cfg.mut_body_sigma, cfg.fov_min, cfg.fov_max);
     return c;
 }
 
@@ -157,6 +175,7 @@ float Genome::distance(const Genome& o) const {
     add(coat, o.coat);
     add(diet, o.diet);
     add(plasticity * 0.25f, o.plasticity * 0.25f);
+    add(fov * 0.25f, o.fov * 0.25f);
     return n ? static_cast<float>(sum / static_cast<double>(n)) : 0.0f;
 }
 

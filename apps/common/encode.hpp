@@ -21,7 +21,7 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
            "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\","
-           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\"]";
+           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\"]";
 }
 
 inline const char* wolf_fields() {
@@ -57,6 +57,16 @@ inline std::string frame(const World& w) {
           << q(c.body_temp, 100) << ',' << q(fat_cap > 0.0f ? c.fat / fat_cap : 0.0f, 100) << ',' << q(c.stamina, 100)
           << ',' << q(c.genome.coat, 100) << ',' << q(c.genome.diet, 100) << ',' << c.species << ',' << held_kind << ',' << static_cast<int>(c.family)
           << ',' << q(c.genome.plasticity, 100) << ',' << q(c.brain.learned_amount(), 1000);
+        float mem = 0.0f;
+        int slow = 0;
+        for (int j = 0; j < c.genome.hidden; ++j) {
+            const float m = c.genome.memory_s(j, cfg.ticks_per_second);
+            mem += m;
+            slow += m > 1.0f;
+        }
+        const int nh = std::max(1, c.genome.hidden);
+        s << ',' << q(c.genome.fov, 100) << ',' << q(w.sight_range(c.genome), 10) << ',' << q(mem / static_cast<float>(nh), 100)
+          << ',' << q(static_cast<float>(slow) / static_cast<float>(nh), 100);
     }
     s << "],\"f\":[";
     first = true;
@@ -214,6 +224,9 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("mean_size", [](const StatsSample& x) { return std::round(x.mean_size * 1000) / 1000; });
     series("mean_speed", [](const StatsSample& x) { return std::round(x.mean_speed * 1000) / 1000; });
     series("mean_vision", [](const StatsSample& x) { return std::round(x.mean_vision * 100) / 100; });
+    series("mean_fov", [](const StatsSample& x) { return std::round(x.mean_fov * 100) / 100; });
+    series("mean_memory_s", [](const StatsSample& x) { return std::round(x.mean_memory_s * 100) / 100; });
+    series("slow_neurons", [](const StatsSample& x) { return std::round(x.slow_neuron_share * 1000) / 10; });
     series("wolves", [](const StatsSample& x) { return x.wolves; });
     series("wolf_kills", [](const StatsSample& x) { return x.wolf_kills; });
     series("wolves_killed", [](const StatsSample& x) { return x.wolves_killed; });
@@ -369,7 +382,9 @@ inline std::string brain(const BrainSnapshot& b) {
     for (int j = 0; j < b.hidden; ++j) s << (j ? "," : "") << q(b.hidden_act[static_cast<size_t>(j)], 100);
     s << "],\"act\":[";
     for (int o = 0; o < kOutputs; ++o) s << (o ? "," : "") << q(b.act[static_cast<size_t>(o)], 100);
-    s << "]}";
+    s << "],\"mem\":[";
+    for (int j = 0; j < b.hidden; ++j) s << (j ? "," : "") << q(b.memory_s[static_cast<size_t>(j)], 100);
+    s << "],\"fov\":" << q(b.fov, 100) << ",\"value\":" << q(b.value, 100) << ",\"delta\":" << q(b.delta, 1000) << '}';
     return s.str();
 }
 

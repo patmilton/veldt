@@ -20,13 +20,13 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
   - Childhood is in (Milestone 2.1, v15), as physics only: small newborns, cold, kin warmth, suckling/feeding by biting.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
-- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14 and v15 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
+- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14, v15 and v16 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
 
 ## Build, test, run
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 117 tests today
+cmake --build build && ./build/veldt_tests                 # 123 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
@@ -52,7 +52,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `terrain.cpp`: hills.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load (format v15; v14 converted via `snapshot_v14.hpp`; v1–v13 converters were removed and remain in git history).
+  - `snapshot.cpp`: save/load (format v16; v15 and v14 converted via `snapshot_v15.hpp`/`snapshot_v14.hpp` and `convert_v15.hpp`, which re-lays out 24-neuron genomes and brains; v1–v13 converters were removed and remain in git history).
 - `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker.
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
@@ -68,21 +68,21 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 - `out/`: Patrick's data. Never delete or overwrite anything here.
   - `world.veldt`: his live v14 world (seed 1111).
   - `world-before-day-258.veldt`: v14 backup (seed 1234).
-  - Both are still v14 files on disk; they load as v15 and are saved as v15 the next time the app autosaves.
+  - Both are still v14 files on disk; they load as v16 and are saved as v16 the next time the app autosaves.
 
-## Save format and versioning (current: v15)
+## Save format and versioning (current: v16)
 
 - Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
 - **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
   1. Run `python3 tools/freeze_structs.py N`, where N is the current version. This writes `core/src/snapshot_vN.hpp` and refuses to overwrite.
   2. Fix the frozen file. Replace default initializers that use namespaces (`obj::kStone`, `tree::kFruitTree`) with `0`.
   3. Bump `kVersion`, add `layout_vN+1()`, and make `layout_vN()` use the `vN::` types.
-  4. Write converters. When new fields go at the END of a struct, `prefix_copy(new, old, offsetof(New, first_new_field))` is enough. This works for Creature too, as long as Genome and Brain did not change size.
+  4. Write converters. When new fields go at the END of a struct, `prefix_copy(new, old, offsetof(New, first_new_field))` is enough. This works for Creature too, as long as Genome and Brain did not change size. When they do (v16 raised `kMaxHidden`), convert Creature, HallOfFameEntry and Species field by field, as `snapshot.cpp` does for v15.
   5. In `World::load`, read old versions into `vN::` vectors, then convert them.
   6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
   7. Add a fixture: build the previous commit in the scratchpad (`git archive HEAD | tar -x -C dir`, cmake, link a small program that runs seed 77 to day 0.6 and saves). Copy the file to `tests/data/world_vN.veldt`, then add a load-and-determinism test.
 - **Senses:** kInputs is 80 and 79 are used (`kUsedInputs`). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
-- **Families:** `family.cpp` accepts genomes of the current `Genome` size (v14+).
+- **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v14/v15-size genomes (24 neurons) on load. Fixture `tests/data/family_v15.vfam`.
 
 ### Sense map (indices)
 
@@ -126,6 +126,8 @@ There are 7 outputs: thrust, turn, bite, grab, signal, rest, reproduce. Releasin
 - The world is deterministic (`World::hash()`). A save, then load, then continue must equal an uninterrupted run; tests check this. Don't use `rng_` for diagnostics (the shelter baseline uses Halton points for this reason).
 - The first learning reward taught creatures to stand still (moving costs energy) and to stop breeding. Now only food, water, children and pain count.
 - With `learn_trace` raised to 0.985, credit for an immediate reward is weaker. The brain test pins 0.95 for that case.
+- Since v16 `Brain::learn` runs right AFTER `Brain::step` (the TD error needs the value of the state just entered). Tests that drive a Brain by hand must call step, then learn.
+- Tests that check a child's exact body depend on the mutation stream: any new gene changes which mutations land. Pin `mut_body_sigma = 0` when a test needs a known child size.
 - Body-arena tests: `body_arena()` in `tests/test_body.cpp` turns most features off. New features that spawn things, or that change temperature, may need switching off there.
 - The live page's `smooth()` and `lineChart` treat `null` and negative values as missing. The stats encoder emits `null` for "no sample" (near-wolf calls, shelter).
 - macOS `sed -i ''` and BSD tools differ from GNU. Multi-line edits are safer done with a small Python script that asserts each anchor occurs exactly once.
@@ -184,6 +186,15 @@ Config fields (end of Config): `juvenile_size` 0.55, `juvenile_speed` 0.7, `juve
 - Children die a lot: 16–30% of all deaths are children; only 10–16% of children touch kin at a sample (42% in the dwindling world), so parental huddling hasn't evolved in 60 days. Nursing moves ~2,000–2,900 energy per run (about 100–150 pellets' worth): mostly accidental.
 - Deaths now come in years 3–4, when the winter ramp reaches full strength (day 30), and from slow dwindling after the founding food ends.
 - Not tried (Patrick asked for no long tuning rounds): no-childhood control at 60 days, a longer `curriculum_days` now that food has its own clock, a gentler winter ramp, lower `juvenile_cold`, `bite_cost` lower for good.
+
+## Milestone 2.2: longer-horizon brains (v16)
+
+- **Genome:** `leak[kMaxHidden]` (per-tick blend, 1 = instant; `memory_s(j, tps)` gives seconds) and `fov` appended at the end; `kMaxHidden` is 40. `Genome::random` log-spreads leak from 1 to 1/900 with golden-ratio steps so any active prefix is mixed. Converted genomes: leak 1, fov = the world's old `cfg.fov`.
+- **Brain:** `reward_base` gone; `v_w`, `v_e` (kMaxHidden + kInputs each), `v_prev`, `delta`. `learn()` is called after `step()` in `World::think`. Config "Longer-horizon brains" block at the end of Config (`value_*`, `fov_*`, `leak_slowest_s`, `mut_leak_sigma`).
+- **Sight:** `World::sight_range(g)` and `World::vision_upkeep(g)`; `cfg.fov` is now only the converted-genome default and the page's fallback.
+- **bite_cost** 0.30; 0.55 and 0.1 migrate on load.
+- **Tests:** `tests/test_memory.cpp` (slow vs fast neurons, value predictor anticipates a delayed reward and stays bounded, fov changes sectors/range/upkeep, v15 world and family fixtures `tests/data/world_v15.veldt`, `family_v15.vfam`).
+- **Bench (docs/benchmark-2026-12-13c.md):** 0/8 reach day 60; on 7/16/37/20, off 6/36/49/15. Worse than v15's 45/29/28/8. Untested suspects: half of founders' neurons are slow (sluggish random behaviour); the value guess starts at 0 so early surprises are larger than the old baseline. Cheap next checks: founders with all-instant neurons (only mutation adds slow ones), or a lower `learn_gain` early in life.
 
 ## Open ideas (not started)
 

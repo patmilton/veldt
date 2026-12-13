@@ -17,7 +17,10 @@ const std::array<float, kOutputs>& Brain::step(const Genome& g, const std::array
         for (int i = 0; i < kUsedInputs; ++i) a += wi[i] * in[static_cast<size_t>(i)];
         const float* wr = &g.w_rec[static_cast<size_t>(j * kMaxHidden)];
         for (int k = 0; k < nh; ++k) a += wr[k] * h[static_cast<size_t>(k)];
-        next[static_cast<size_t>(j)] = std::tanh(a);
+        // Leaky blend (v16): leak 1 is the old instant neuron; small leaks
+        // hold their state for seconds, a working memory.
+        const float l = g.leak[static_cast<size_t>(j)];
+        next[static_cast<size_t>(j)] = (1.0f - l) * h[static_cast<size_t>(j)] + l * std::tanh(a);
     }
     h = next;
 
@@ -31,20 +34,66 @@ const std::array<float, kOutputs>& Brain::step(const Genome& g, const std::array
     return raw;
 }
 
+float Brain::value(const Genome& g) const {
+    const int nh = g.hidden;
+    float v = 0.0f;
+    for (int j = 0; j < nh; ++j) v += v_w[static_cast<size_t>(j)] * h[static_cast<size_t>(j)];
+    for (int i = 0; i < kUsedInputs; ++i) v += v_w[static_cast<size_t>(kMaxHidden + i)] * x[static_cast<size_t>(i)];
+    return v;
+}
+
 void Brain::learn(const Genome& g, float health, const Config& cfg) {
-    // Reward: what was taken in, minus twice the health lost, compared with
-    // the usual amount. Moving costs energy too, but that is not felt here:
-    // otherwise learners quickly learn to stand still.
+    // Reward: what was taken in, minus twice the health lost. Moving costs
+    // energy too, but that is not felt here: otherwise learners quickly
+    // learn to stand still.
     const float hurt = last_health < 0.0f ? 0.0f : std::min(0.0f, health - last_health);
     last_health = health;
     const float r = pleasure + 2.0f * hurt;
     pleasure = 0.0f;
-    const float m = std::tanh((r - reward_base) * cfg.learn_gain);
-    reward_base += 0.01f * (r - reward_base);
+
+    // Surprise (TD error) against the learned value of the state just
+    // entered: better than expected is positive, worse is negative.
+    const float vmax = cfg.value_max;
+    const float v_now = std::clamp(value(g), -vmax, vmax);
+    float d = r + cfg.value_gamma * v_now - v_prev;
+    if (!std::isfinite(d)) {  // never let a bad number spread
+        v_w.fill(0.0f);
+        v_e.fill(0.0f);
+        v_prev = 0.0f;
+        d = 0.0f;
+    }
+    delta = d;
+
+    // Value: move along the trace of recently visited states.
+    const int nh = g.hidden;
+    const float vstep = cfg.value_rate * d, wlim = cfg.value_w_max;
+    for (int j = 0; j < nh; ++j) {
+        float& w = v_w[static_cast<size_t>(j)];
+        w = std::clamp(w + vstep * v_e[static_cast<size_t>(j)], -wlim, wlim);
+    }
+    for (int i = 0; i < kUsedInputs; ++i) {
+        float& w = v_w[static_cast<size_t>(kMaxHidden + i)];
+        w = std::clamp(w + vstep * v_e[static_cast<size_t>(kMaxHidden + i)], -wlim, wlim);
+    }
+    // Lay this state into the trace, normalized by its size so the step is
+    // stable however many neurons and senses are active.
+    float norm = 1.0f;
+    for (int j = 0; j < nh; ++j) norm += h[static_cast<size_t>(j)] * h[static_cast<size_t>(j)];
+    for (int i = 0; i < kUsedInputs; ++i) norm += x[static_cast<size_t>(i)] * x[static_cast<size_t>(i)];
+    const float decay = cfg.value_gamma * cfg.value_lambda, inv = 1.0f / norm;
+    for (int j = 0; j < nh; ++j) v_e[static_cast<size_t>(j)] = decay * v_e[static_cast<size_t>(j)] + inv * h[static_cast<size_t>(j)];
+    for (int i = 0; i < kUsedInputs; ++i) {
+        const size_t k = static_cast<size_t>(kMaxHidden + i);
+        v_e[k] = decay * v_e[k] + inv * x[static_cast<size_t>(i)];
+    }
+    v_prev = std::clamp(value(g), -vmax, vmax);
+    if (!std::isfinite(v_prev)) v_prev = 0.0f;
+
+    // Actor: the surprise gates the Hebbian change along the action traces.
+    const float m = std::tanh(d * cfg.learn_gain);
     const float eta = cfg.learn_rate * g.plasticity / cfg.ticks_per_second;
     const float keep = 1.0f - cfg.learn_forget;
     const float lim = cfg.learn_max;
-    const int nh = g.hidden;
     for (int o = 0; o < kOutputs; ++o) {
         const size_t ro = static_cast<size_t>(o * kMaxHidden), rd = static_cast<size_t>(o * kInputs);
         for (int j = 0; j < nh; ++j) dw_out[ro + j] = std::clamp((dw_out[ro + j] + eta * m * e_out[ro + j]) * keep, -lim, lim);

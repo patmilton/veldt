@@ -94,6 +94,7 @@ TEST(a_child_born_to_a_parent_is_small_and_keeps_its_gift) {
     Config cfg = nursery();
     cfg.maturity_days = 0.01f;
     cfg.sexual = false;
+    cfg.mut_body_sigma = 0.0f;  // the child's adult size = the mother's, so its store size is known
     World w(cfg);
     const uint64_t mum = w.add_creature(doing(0.0f, false, false, true), {80, 80}, 0.0f, 1.0f);
     const float before = by_id(w, mum)->energy;
@@ -213,7 +214,7 @@ TEST(founding_food_fades_on_its_own_clock) {
     CHECK(std::fabs(w.food_rate() - 19.0f) < 1e-3f);
 }
 
-TEST(a_v14_world_loads_as_v15_and_runs_deterministically) {
+TEST(a_v14_world_loads_as_v16_and_runs_deterministically) {
     const std::string path = std::string(VELDT_TEST_DATA) + "/world_v14.veldt";
     std::string err;
     auto a = World::load(path, &err);

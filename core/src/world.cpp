@@ -359,14 +359,23 @@ void World::spawn_food(float dt) {
 // Creatures
 // ---------------------------------------------------------------------------
 
+float World::sight_range(const Genome& g) const {
+    return g.vision * std::pow(cfg_.fov_base / std::max(0.1f, g.fov), cfg_.fov_range_exp);
+}
+
+float World::vision_upkeep(const Genome& g) const {
+    return cfg_.vision_cost * g.vision * std::pow(std::max(0.1f, g.fov) / cfg_.fov_base, cfg_.fov_cost_exp);
+}
+
 std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use_hashes) const {
     std::array<float, kInputs> x{};
     const Genome& g = c.genome;
     const Vec2 fwd = Vec2::from_angle(c.heading);
     const Vec2 left{-fwd.y, fwd.x};
-    const float half_fov = cfg_.fov * 0.5f;
+    const float fov = g.fov;  // evolvable sight cone (v16)
+    const float half_fov = fov * 0.5f;
     const float dark = 1.0f - light();
-    const float vision = g.vision * (1.0f - (1.0f - cfg_.night_vision) * dark * feature_fade());
+    const float vision = sight_range(g) * (1.0f - (1.0f - cfg_.night_vision) * dark * feature_fade());
     const float vision2 = vision * vision;
     const float scent2 = cfg_.scent_range * cfg_.scent_range;
 
@@ -376,7 +385,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         const float ang = std::atan2(d.dot(left), d.dot(fwd));
         if (std::fabs(ang) >= half_fov) return -1;
         *dist_out = std::sqrt(d2);
-        return std::min(kSectors - 1, static_cast<int>((ang + half_fov) / cfg_.fov * kSectors));
+        return std::min(kSectors - 1, static_cast<int>((ang + half_fov) / fov * kSectors));
     };
 
     // Food: sight sectors plus two nostrils for a smell gradient.
@@ -469,7 +478,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         const float ang = std::atan2(d.dot(left), d.dot(fwd));
         int s;
         float k = 1.0f;
-        if (std::fabs(ang) < half_fov) s = std::min(kSectors - 1, static_cast<int>((ang + half_fov) / cfg_.fov * kSectors));
+        if (std::fabs(ang) < half_fov) s = std::min(kSectors - 1, static_cast<int>((ang + half_fov) / fov * kSectors));
         else { s = ang > 0.0f ? kSectors - 1 : 0; k = behind; }
         float& slot = x[static_cast<size_t>(in::kWolfSector0 + s)];
         slot = std::max(slot, k * (1.0f - std::sqrt(d2) / vision));
@@ -600,11 +609,14 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
 
 void World::think(Creature& c) {
     const bool learns = cfg_.learning && cfg_.heredity && c.genome.plasticity > 0.0f;
+    const auto x = sense(c, rng_.range(-1.0f, 1.0f));
+    auto raw = c.brain.step(c.genome, x);
+    // Learning (v16) runs after the step, so the surprise is judged against
+    // the value of the state just entered. This tick's outputs already used
+    // the links as they were.
     if (learns) {
         c.brain.learn(c.genome, c.health / c.max_health, cfg_);
     }
-    const auto x = sense(c, rng_.range(-1.0f, 1.0f));
-    auto raw = c.brain.step(c.genome, x);
     // A learner tries small random variations on what its brain says, and
     // learns from which variations turned out well (see Brain::trace).
     // The variation drifts smoothly (lasting about learn_explore_tau) so a
@@ -644,6 +656,10 @@ std::optional<BrainSnapshot> World::inspect_brain(uint64_t id) const {
         snap.inputs = sense(c, 0.0f, false);
         snap.hidden_act = c.brain.h;
         snap.act = c.act;
+        for (int j = 0; j < kMaxHidden; ++j) snap.memory_s[static_cast<size_t>(j)] = c.genome.memory_s(j, cfg_.ticks_per_second);
+        snap.fov = c.genome.fov;
+        snap.value = std::clamp(c.brain.value(c.genome), -cfg_.value_max, cfg_.value_max);
+        snap.delta = c.brain.delta;
         return snap;
     }
     return std::nullopt;
@@ -1373,7 +1389,7 @@ void World::metabolize(Creature& c, float dt) {
         cost *= 1.0f + cold;
     }
     cost += cfg_.neuron_cost * static_cast<float>(g.hidden);
-    cost += cfg_.vision_cost * g.vision;
+    cost += vision_upkeep(g);
     cost += cfg_.move_cost * std::fabs(c.act[out::kThrust]) * g.speed * g.speed * bs;
     // Biting's effort eases in over the curriculum (v15): a new world's random
     // brains chomp at nothing much of the time, and the full price starved them.
@@ -1616,6 +1632,21 @@ void World::record_stats() {
         s.mean_speed = static_cast<float>(spd / n);
         s.mean_vision = static_cast<float>(vis / n);
         s.mean_energy_frac = static_cast<float>(en / n);
+        double fov = 0, mem = 0, slow = 0, neurons = 0;
+        for (const auto& c : creatures_) {
+            fov += c.genome.fov;
+            double cm = 0;
+            for (int j = 0; j < c.genome.hidden; ++j) {
+                const float m = c.genome.memory_s(j, cfg_.ticks_per_second);
+                cm += m;
+                slow += m > 1.0f;
+            }
+            mem += c.genome.hidden > 0 ? cm / c.genome.hidden : 0.0;
+            neurons += c.genome.hidden;
+        }
+        s.mean_fov = static_cast<float>(fov / n);
+        s.mean_memory_s = static_cast<float>(mem / n);
+        s.slow_neuron_share = neurons > 0 ? static_cast<float>(slow / neurons) : 0.0f;
     }
     s.wolves = static_cast<int>(wolves_.size());
     s.wolf_kills = win_wolf_kills_;

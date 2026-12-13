@@ -132,7 +132,7 @@ struct Config {
     float neuron_cost = 0.004f;       // energy/s per active hidden neuron (was 0.015)
     float vision_cost = 0.01f;        // energy/s per unit of vision range
     float move_cost = 0.8f;           // energy/s at full thrust, size 1, speed 1
-    float bite_cost = 0.55f;          // energy/s while biting (was 0.1); biting also slows you
+    float bite_cost = 0.30f;          // energy/s while biting (0.1, then 0.55 until v16); biting also slows you
     float rest_factor = 0.5f;         // metabolism multiplier while resting
     float lifespan_days = 5.0f;
     float maturity_days = 0.5f;
@@ -423,6 +423,34 @@ struct Config {
     // crash into its first winter. 0: follow the curriculum (worlds made
     // before v15 keep the curriculum).
     float food_fade_days = 15.0f;
+
+    // --- Longer-horizon brains (save format v16) ----------------------------------
+    // Learned value (a dopamine-like signal): each learner keeps a linear
+    // guess V of how good things are about to be, read from its own raw
+    // hidden state and senses. Its surprise, delta = r + gamma V_now - V_prev,
+    // replaces the old running-average reward in the Hebbian updates, so a
+    // step that makes good things likelier (picking up a stone, turning
+    // toward warmth) is credited at once. V starts at 0 at birth and is
+    // never inherited. Trained by TD(lambda) along its own trace.
+    float value_gamma = 0.997f;   // discount per tick (horizon about 11 s at 30 Hz)
+    float value_lambda = 0.95f;   // value trace kept per tick (x gamma)
+    float value_rate = 0.05f;     // step size, divided by 1 + |features|^2 (normalized)
+    float value_max = 10.0f;      // V is clamped to +-this
+    float value_w_max = 4.0f;     // each value weight is clamped to +-this
+    // Evolvable sight cone (Genome::fov). The same eyes spread over a wider
+    // cone see less far: range = vision x (fov_base / fov)^fov_range_exp, and
+    // the eyes' upkeep grows with the ground covered: cost = vision_cost x
+    // vision x (fov / fov_base)^fov_cost_exp. At fov_base both are as before.
+    float fov_base = 2.4f;
+    float fov_min = 0.8f;
+    float fov_max = 4.5f;
+    float fov_range_exp = 0.25f;
+    float fov_cost_exp = 0.25f;
+    // Hidden-neuron time constants (Genome::leak). New random brains get a
+    // log-spread mix from instant to about 30 s (Genome::random); mutation
+    // moves leak in log space, never slower than leak_slowest_s.
+    float leak_slowest_s = 60.0f;
+    float mut_leak_sigma = 0.3f;   // log-space step (on mut_weight_prob of neurons)
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

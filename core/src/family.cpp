@@ -7,6 +7,7 @@
 #include <fstream>
 
 #include "veldt/world.hpp"
+#include "convert_v15.hpp"
 
 namespace veldt {
 
@@ -49,7 +50,8 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
         set_error(error, path + " is not a Veldt family file");
         return std::nullopt;
     }
-    if (!get(gsize) || gsize != sizeof(Genome)) {
+    // Families saved before v16 hold the old 24-neuron genome: converted.
+    if (!get(gsize) || (gsize != sizeof(Genome) && gsize != sizeof(v15::Genome))) {
         set_error(error, "family was saved by a different build of Veldt");
         return std::nullopt;
     }
@@ -60,6 +62,17 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
     if (!get(f.from_day) || !get(f.generation) || !get(f.hue) || !get(count) || count > 100000) {
         set_error(error, "corrupt family file");
         return std::nullopt;
+    }
+    if (gsize == sizeof(v15::Genome) && gsize != sizeof(Genome)) {
+        std::vector<v15::Genome> old(count);
+        if (!in.read(reinterpret_cast<char*>(old.data()), static_cast<std::streamsize>(sizeof(v15::Genome) * count))) {
+            set_error(error, "truncated family file");
+            return std::nullopt;
+        }
+        const float fov = Config{}.fov;
+        f.genomes.reserve(count);
+        for (const auto& o : old) f.genomes.push_back(conv16::genome(o, fov));
+        return f;
     }
     f.genomes.resize(count);
     if (!in.read(reinterpret_cast<char*>(f.genomes.data()), static_cast<std::streamsize>(sizeof(Genome) * count))) {

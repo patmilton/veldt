@@ -297,6 +297,10 @@ struct StatsSample {
     float nursed = 0.0f;            // energy passed adult to child, in the window
     int young_species = 0;          // species still under young-species protection, now
     float juvenile_huddle_share = -1.0f;  // share of juveniles touching a relative now, -1 if none
+    // Save format v16: longer-horizon brains.
+    float mean_fov = 0.0f;           // sight cone, radians
+    float mean_memory_s = 0.0f;      // mean time constant of active hidden neurons, seconds
+    float slow_neuron_share = 0.0f;  // share of active hidden neurons slower than 1 s
 };
 
 struct BrainSnapshot {
@@ -305,6 +309,10 @@ struct BrainSnapshot {
     std::array<float, kInputs> inputs{};
     std::array<float, kMaxHidden> hidden_act{};
     std::array<float, kOutputs> act{};
+    std::array<float, kMaxHidden> memory_s{};  // each hidden neuron's time constant (v16)
+    float fov = 0.0f;
+    float value = 0.0f;   // learned value of the current state
+    float delta = 0.0f;   // last surprise (TD error)
 };
 
 class World {
@@ -337,6 +345,10 @@ public:
     float feature_fade() const;
     // 0 midnight .. 1 midday.
     float light() const;
+    // Evolvable sight cone (v16): daylight sight range for these genes (a
+    // wider cone sees a little less far), and the eyes' upkeep in energy/s.
+    float sight_range(const Genome& g) const;
+    float vision_upkeep(const Genome& g) const;
     // Outside temperature here and now, -1 freezing .. +1 hot.
     float ambient_temp(Vec2 at) const;
     // Shelter at a spot: the share of the wind blocked upwind by objects,

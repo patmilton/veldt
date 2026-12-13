@@ -1,4 +1,4 @@
-// World save and load (format v15; v14 files are converted on load).
+// World save and load (format v16; v15 and v14 files are converted on load).
 //
 // Straight binary dump of trivially copyable structs with a header, version,
 // and layout fingerprint. Legacy v1-v13 converters were removed once all active
@@ -12,13 +12,15 @@
 
 #include "veldt/world.hpp"
 #include "snapshot_v14.hpp"
+#include "snapshot_v15.hpp"
+#include "convert_v15.hpp"
 
 namespace veldt {
 
 namespace {
 
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
-constexpr uint32_t kVersion = 15;
+constexpr uint32_t kVersion = 16;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
@@ -77,35 +79,130 @@ uint32_t layout_v14() {
                                  sizeof(v14::Species) * 13u + sizeof(v14::Food) * 17u + sizeof(v14::Tree) * 19u);
 }
 uint32_t layout_v15() {
+    return static_cast<uint32_t>(sizeof(v15::Config) * 31u + sizeof(v15::Creature) * 7u + sizeof(v15::Wolf) * 3u +
+                                 sizeof(v15::StatsSample) + sizeof(v15::Grazer) * 5u + sizeof(v15::Object) * 11u +
+                                 sizeof(v15::Species) * 13u + sizeof(v15::Food) * 17u + sizeof(v15::Tree) * 19u);
+}
+uint32_t layout_v16() {
     return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample) +
                                  sizeof(Grazer) * 5u + sizeof(Object) * 11u + sizeof(Species) * 13u + sizeof(Food) * 17u +
                                  sizeof(Tree) * 19u);
 }
 
-// ---- v14 -> v15: childhood, young-species protection, founding food fade.
-// Only Config and StatsSample gained fields, at the end: copy the old bytes up
-// to the first new field and keep the new defaults.
 template <class New, class Old>
 void prefix_copy(New& n, const Old& o, size_t first_new) {
     std::memcpy(static_cast<void*>(&n), &o, std::min(sizeof(Old), first_new));
 }
-Config convert(const v14::Config& o) {
-    Config c;
-    prefix_copy(c, o, offsetof(Config, juvenile_size));
+
+// ---- v14 -> v15: childhood, young-species protection, founding food fade.
+// Only Config and StatsSample gained fields, at the end: copy the old bytes up
+// to the first new field and keep the new defaults.
+v15::Config convert(const v14::Config& o) {
+    v15::Config c;
+    prefix_copy(c, o, offsetof(v15::Config, juvenile_size));
     // A running world keeps its founding food on the curriculum clock it began with.
     c.food_fade_days = 0.0f;
     return c;
 }
-StatsSample convert(const v14::StatsSample& o) {
-    StatsSample s;
-    prefix_copy(s, o, offsetof(StatsSample, juveniles));
+v15::StatsSample convert(const v14::StatsSample& o) {
+    v15::StatsSample s;
+    prefix_copy(s, o, offsetof(v15::StatsSample, juveniles));
     return s;
 }
-// Every other saved struct is unchanged since v14.
-static_assert(sizeof(v14::Creature) == sizeof(Creature) && sizeof(v14::Wolf) == sizeof(Wolf) &&
-              sizeof(v14::Grazer) == sizeof(Grazer) && sizeof(v14::Object) == sizeof(Object) &&
-              sizeof(v14::Species) == sizeof(Species) && sizeof(v14::Food) == sizeof(Food) &&
-              sizeof(v14::Tree) == sizeof(Tree) && sizeof(v14::HallOfFameEntry) == sizeof(HallOfFameEntry));
+static_assert(sizeof(v14::Creature) == sizeof(v15::Creature) && sizeof(v14::Wolf) == sizeof(v15::Wolf) &&
+              sizeof(v14::Grazer) == sizeof(v15::Grazer) && sizeof(v14::Object) == sizeof(v15::Object) &&
+              sizeof(v14::Species) == sizeof(v15::Species) && sizeof(v14::Food) == sizeof(v15::Food) &&
+              sizeof(v14::Tree) == sizeof(v15::Tree) && sizeof(v14::HallOfFameEntry) == sizeof(v15::HallOfFameEntry));
+
+// ---- v15 -> v16: longer-horizon brains. Config and StatsSample gained
+// fields at the end; Genome and Brain were re-laid out (kMaxHidden 24 -> 40),
+// so Creature, HallOfFameEntry and Species are converted field by field.
+Config convert(const v15::Config& o) {
+    Config c;
+    prefix_copy(c, o, offsetof(Config, value_gamma));
+    return c;
+}
+StatsSample convert(const v15::StatsSample& o) {
+    StatsSample s;
+    prefix_copy(s, o, offsetof(StatsSample, mean_fov));
+    return s;
+}
+Creature convert(const v15::Creature& o, float fov) {
+    Creature c;
+    c.id = o.id;
+    c.parent_id = o.parent_id;
+    c.parent2_id = o.parent2_id;
+    c.generation = o.generation;
+    c.genome = conv16::genome(o.genome, fov);
+    c.brain = conv16::brain(o.brain);
+    c.pos = o.pos;
+    c.heading = o.heading;
+    c.speed = o.speed;
+    c.energy = o.energy;
+    c.age_s = o.age_s;
+    c.repro_cooldown_s = o.repro_cooldown_s;
+    c.radius = o.radius;
+    c.capacity = o.capacity;
+    c.max_health = o.max_health;
+    c.health = o.health;
+    c.pain = o.pain;
+    c.hydration = o.hydration;
+    c.body_temp = o.body_temp;
+    c.fat = o.fat;
+    c.stamina = o.stamina;
+    c.held = o.held;
+    c.species = o.species;
+    c.family = o.family;
+    c.drank = o.drank;
+    c.in_water = o.in_water;
+    c.bumped = o.bumped;
+    c.ate = o.ate;
+    c.act = o.act;
+    c.food_eaten = o.food_eaten;
+    c.children = o.children;
+    c.mates = o.mates;
+    c.alive = o.alive;
+    c.killed_by_wolf = o.killed_by_wolf;
+    c.windbreak = o.windbreak;
+    c.enclosure = o.enclosure;
+    c.felt_temp = o.felt_temp;
+    c.explore = o.explore;
+    c.gut_seed = o.gut_seed;
+    c.gut_s = o.gut_s;
+    c.fire_heat = o.fire_heat;
+    c.in_fire = o.in_fire;
+    return c;
+}
+HallOfFameEntry convert(const v15::HallOfFameEntry& o, float fov) {
+    HallOfFameEntry e;
+    e.score = o.score;
+    e.generation = o.generation;
+    e.genome = conv16::genome(o.genome, fov);
+    return e;
+}
+Species convert(const v15::Species& o, float fov) {
+    Species sp;
+    sp.id = o.id;
+    sp.members = o.members;
+    sp.born_day = o.born_day;
+    sp.hue = o.hue;
+    sp.rep = conv16::genome(o.rep, fov);
+    return sp;
+}
+// Every other saved struct is unchanged since v15.
+static_assert(sizeof(v15::Wolf) == sizeof(Wolf) && sizeof(v15::Grazer) == sizeof(Grazer) &&
+              sizeof(v15::Object) == sizeof(Object) && sizeof(v15::Food) == sizeof(Food) &&
+              sizeof(v15::Tree) == sizeof(Tree) && sizeof(v15::WolfHallOfFameEntry) == sizeof(WolfHallOfFameEntry));
+
+template <class Old, class New, class F>
+bool read_converted(Reader& r, std::vector<New>& out, F&& conv) {
+    std::vector<Old> old;
+    if (!r.vec(old)) return false;
+    out.clear();
+    out.reserve(old.size());
+    for (const auto& o : old) out.push_back(conv(o));
+    return true;
+}
 
 }  // namespace
 
@@ -121,7 +218,7 @@ bool World::save(const std::string& path, std::string* error) const {
     Writer w(f);
     f.write(kMagic, sizeof kMagic);
     w.value(kVersion);
-    w.value(layout_v15());
+    w.value(layout_v16());
     w.value(cfg_);
     w.value(rng_.state());
     w.value(rng_.increment());
@@ -208,23 +305,33 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     if (!f || std::memcmp(magic, kMagic, sizeof kMagic) != 0) { set_error(error, path + " is not a Veldt snapshot"); return std::nullopt; }
     uint32_t version = 0, layout = 0;
     if (!r.value(version) || version < 14 || version > kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
-    if (!r.value(layout) || layout != (version == 14 ? layout_v14() : layout_v15())) {
+    if (!r.value(layout) || layout != (version == 14 ? layout_v14() : version == 15 ? layout_v15() : layout_v16())) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
     }
 
     Config cfg;
-    if (version == 14) {
-        v14::Config old;
-        if (!r.value(old)) { set_error(error, "truncated snapshot"); return std::nullopt; }
-        cfg = convert(old);
+    if (version <= 15) {
+        v15::Config old15;
+        if (version == 14) {
+            v14::Config old14;
+            if (!r.value(old14)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+            old15 = convert(old14);
+        } else if (!r.value(old15)) {
+            set_error(error, "truncated snapshot");
+            return std::nullopt;
+        }
+        cfg = convert(old15);
     } else if (!r.value(cfg)) {
         set_error(error, "truncated snapshot");
         return std::nullopt;
     }
-    // Biting got dearer and hidden neurons cheaper (Dec 13, still v14):
-    // a world still on the old defaults moves to the new ones.
-    if (cfg.bite_cost == 0.1f) cfg.bite_cost = 0.55f;
+    // Old genomes keep the world's fixed sight cone as their fov gene.
+    const float old_fov = cfg.fov;
+    // Biting got dearer and hidden neurons cheaper (Dec 13, v14), then biting
+    // eased back to 0.30 (v16) after it starved fresh worlds: a world still
+    // on an old default moves to the current one.
+    if (cfg.bite_cost == 0.1f || cfg.bite_cost == 0.55f) cfg.bite_cost = 0.30f;
     if (cfg.neuron_cost == 0.015f) cfg.neuron_cost = 0.004f;
 
     World w(cfg, NoInit{});
@@ -235,21 +342,29 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
               r.value(w.year_event_) && r.value(w.year_event_for_) &&
               r.value(w.win_deaths_) && r.value(w.win_reseeds_) && r.value(w.total_births_) &&
               r.value(w.total_reseeds_) && r.value(w.wolf_reseed_timer_) && r.value(w.win_wolf_kills_) &&
-              r.value(w.win_wolves_killed_) && r.value(w.total_wolf_kills_) && r.value(w.total_wolves_killed_) &&
-              r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) && r.vec(w.hall_of_fame_);
+              r.value(w.win_wolves_killed_) && r.value(w.total_wolf_kills_) && r.value(w.total_wolves_killed_);
+    const bool old = version <= 15;
+    if (ok && old) {
+        // v14 and v15 creatures, hall of fame and species share one layout.
+        ok = read_converted<v15::Creature>(r, w.creatures_, [&](const v15::Creature& o) { return convert(o, old_fov); }) &&
+             r.vec(w.food_) && r.vec(w.patches_) &&
+             read_converted<v15::HallOfFameEntry>(r, w.hall_of_fame_, [&](const v15::HallOfFameEntry& o) { return convert(o, old_fov); });
+    } else if (ok) {
+        ok = r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) && r.vec(w.hall_of_fame_);
+    }
     if (ok && version == 14) {
-        std::vector<v14::StatsSample> old;
-        ok = r.vec(old);
-        w.stats_.clear();
-        w.stats_.reserve(old.size());
-        for (const auto& o : old) w.stats_.push_back(convert(o));
+        ok = read_converted<v14::StatsSample>(r, w.stats_, [](const v14::StatsSample& o) { return convert(convert(o)); });
+    } else if (ok && version == 15) {
+        ok = read_converted<v15::StatsSample>(r, w.stats_, [](const v15::StatsSample& o) { return convert(o); });
     } else if (ok) {
         ok = r.vec(w.stats_);
     }
     ok = ok && r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_) &&
               r.value(w.grazer_reseed_timer_) && r.value(w.win_grazers_caught_) && r.value(w.win_grazers_hunted_) &&
               r.value(w.total_grazers_caught_) && r.value(w.total_grazers_hunted_) && r.vec(w.grazers_) &&
-              r.vec(w.grazer_hall_of_fame_) && r.vec(w.ponds_) && r.vec(w.objects_) && r.vec(w.species_) &&
+              r.vec(w.grazer_hall_of_fame_) && r.vec(w.ponds_) && r.vec(w.objects_) &&
+              (old ? read_converted<v15::Species>(r, w.species_, [&](const v15::Species& o) { return convert(o, old_fov); })
+                   : r.vec(w.species_)) &&
               r.value(w.next_species_) && r.value(w.features_from_day_) && r.value(w.fruit_accumulator_) &&
               r.value(w.win_thirst_deaths_) && r.value(w.win_throws_) && r.value(w.win_stone_hits_) &&
               r.value(w.win_meat_eaten_) && r.vec(w.trees_) && r.value(w.win_nuts_cracked_) &&

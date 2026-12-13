@@ -20,7 +20,8 @@ namespace {
     X(lightning_rate) X(strike_spark_chance) X(fire_spread) X(cooked_bonus) X(seed_gut_chance) X(seed_sprout_chance)             \
     X(tool_reward) X(curriculum_days) X(frost_dps) X(frost_temp) X(season_strength) X(winter_cold) X(night_cold) X(winter_wind_chill) \
     X(food_fade_days) X(juvenile_size) X(juvenile_speed) X(juvenile_cold) X(juvenile_heat_loss) X(kin_huddle)              \
-    X(nurse_rate) X(nurse_efficiency) X(nurse_keep) X(nurse_kinship) X(species_protect_days) X(species_protect_margin) X(maturity_days) X(bite_cost) X(neuron_cost) X(repro_energy_fraction)
+    X(nurse_rate) X(nurse_efficiency) X(nurse_keep) X(nurse_kinship) X(species_protect_days) X(species_protect_margin) X(maturity_days) X(bite_cost) X(neuron_cost) X(repro_energy_fraction) \
+    X(value_gamma) X(value_lambda) X(value_rate) X(fov_range_exp) X(fov_cost_exp) X(mut_leak_sigma)
 #define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying)
 
 bool apply_override(Config& c, const std::string& kv) {
@@ -107,4 +108,11 @@ int main(int argc, char** argv) {
                 extinct_day > 0 ? ("EXTINCT day " + std::to_string(extinct_day)).c_str() : ("alive day " + std::to_string(days)).c_str(),
                 n ? min_pop : 0, min_day, n ? juv / n : 0.0, jd, deaths, deaths > 0 ? 100 * jd / deaths : 0.0, hn ? 100 * hud / hn : 0.0, nursed,
                 n ? ysp / n : 0.0);
+    // Longer-horizon brains (v16): genes at the last sample with creatures.
+    for (size_t i = st.size(); i-- > 0;)
+        if (st[i].population > 0) {
+            std::printf("  brains: day %.1f | hidden %.1f | fov %.2f rad | neuron memory %.2f s, slow %.0f%% | learned %.2f plast %.2f\n", st[i].day,
+                        st[i].mean_hidden, st[i].mean_fov, st[i].mean_memory_s, 100 * st[i].slow_neuron_share, st[i].mean_learned, st[i].mean_plasticity);
+            break;
+        }
 }

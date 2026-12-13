@@ -26,13 +26,22 @@ struct Brain {
     std::array<float, kInputs> x{};                      // senses from the last step
     float pleasure = 0.0f;                               // food and water taken in since the last step
     float last_health = -1.0f;                           // health share at the last step, -1 before the first
-    float reward_base = 0.0f;                            // usual reward per step
+    // Save format v16: learned value V(h, x), replacing the running-average
+    // reward used before. Features are the active hidden state then the senses.
+    std::array<float, kMaxHidden + kInputs> v_w{};       // value weights
+    std::array<float, kMaxHidden + kInputs> v_e{};       // value eligibility trace
+    float v_prev = 0.0f;                                 // V at the last step
+    float delta = 0.0f;                                  // last TD error (dopamine), for display
 
     // Runs one step. Writes raw outputs into `raw` and returns them.
     const std::array<float, kOutputs>& step(const Genome& g, const std::array<float, kInputs>& x);
     // Turns what was felt since the last step (pleasure from food, water and
     // children, pain from losing health) into weight changes along the traces.
+    // Call right after step(): the surprise is measured against the value of
+    // the state just entered, and the actor's traces still cover only the
+    // actions already taken.
     void learn(const Genome& g, float health_share, const Config& cfg);
+    float value(const Genome& g) const;  // V of the current hidden state and senses
     // Lays down traces for the random variations just tried on each action.
     void trace(const Genome& g, const std::array<float, kOutputs>& wobble, const Config& cfg);
     void feel(float amount) { pleasure += amount; }

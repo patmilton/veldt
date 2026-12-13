@@ -1,8 +1,19 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.1 (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.2 (newest first).
 
 ---
+
+## Longer-horizon brains (Milestone 2.2, save format v16)
+
+- **Leaky, multi-timescale neurons.** Each hidden neuron has an evolvable blend rate `leak` in (0, 1]: `h = (1 - leak) h + leak tanh(a)`. Leak 1 is the old instant neuron; small leaks hold their state for seconds (time constant ≈ 1 / (leak × 30 Hz), down to 60 s). New random brains get a log-spread mix from instant to ~30 s; leak mutates in log space (`mut_leak_sigma` 0.3). Converted worlds keep leak 1, so their brains behave as before.
+- **Learned value (dopamine-like surprise).** The running-average reward baseline in `Brain::learn()` is replaced by a linear value guess `V(h, x)` over the creature's own raw hidden state and senses, trained online by TD(λ) (`value_gamma` 0.997, `value_lambda` 0.95, normalized step `value_rate` 0.05, V clamped to ±10, weights to ±4, NaN-guarded). The surprise `delta = r + γ V_now − V_prev` gates the Hebbian change to `dw_out`/`dw_direct` via `tanh(delta × learn_gain)`, so a step that makes food likelier is credited when it happens. V starts at 0 at birth and is never inherited. Learning now runs just after each brain step.
+- **Room to grow.** `kMaxHidden` 24 → 40.
+- **Evolvable sight cone.** `Genome::fov` (start 2.4 rad, 0.8–4.5). The same eyes over a wider cone see less far: range = vision × (2.4 / fov)^0.25, and upkeep = vision_cost × vision × (fov / 2.4)^0.25. Narrow, far-seeing hunters and wide, short-sighted watchers can both evolve. Fire glow uses the creature's own cone.
+- **Biting eased.** `bite_cost` 0.55 → 0.30 (the 0.75× biting speed stays); worlds still on 0.55 (or 0.1) migrate on load.
+- **Stats & viewer:** `mean_fov`, `mean_memory_s`, `slow_neuron_share` in stats; *Bodies & genes* chart adds sight cone and neuron memory; the creature card shows sight range, cone and neuron memory; the live brain inspector shows each neuron's time constant (outlined if slower than 1 s), the value guess and the current surprise. The selected creature's wedge uses its own cone and range.
+- **Save format v16:** v15 and v14 worlds load (genomes and brains re-laid out for 40 neurons); v15 family files convert on load. `veldt_bench` prints a `brains:` line.
+- **Benchmark** ([benchmark-2026-12-13c.md](benchmark-2026-12-13c.md)): fresh `reseed=0` worlds still die out (day 6–49, 0 of 8 reach day 60), worse on average than v15; cause not yet isolated.
 
 ## Childhood and young species (Milestone 2.1, save format v15)
 

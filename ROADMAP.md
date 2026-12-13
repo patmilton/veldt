@@ -47,7 +47,7 @@ Four sequential passes to unlock complex multi-step behaviors (deliberate shelte
   - Offspring are born physically small and cold-sensitive, growing to adult size over `maturity_days`; staying near a parent or sheltered nook/hearth keeps them alive and warm, giving families a genuine evolutionary reason to anchor to a spot and invest in shelter.
   - Young-species protection so novel lineages (e.g. early tool/shelter experimenters) aren't wiped out before stabilizing.
   - Smooth the founding-food-to-first-winter transition so fresh random-brain worlds with *Allow extinction* (`reseed=0`) survive reliably past Day 60. *(Done: 15-day food fade, bite effort eased in over the curriculum. Worlds now last to day 28–45, but 0 of 4 reach day 60; see docs/HANDOFF.md.)*
-- [ ] **2.2 — Longer-horizon brain hardware *(still zero hardcoding)***
+- [x] **2.2 — Longer-horizon brain hardware *(still zero hardcoding)*** *(v16: leaky neurons with evolvable time constants, TD value learning, `kMaxHidden` 40, evolvable sight cone; fresh `reseed=0` worlds still die out, see docs/benchmark-2026-12-13c.md)*
   - Multi-timescale (leaky) recurrent neurons with evolvable time constants so brains can hold working memory for 10–120 s instead of overwriting state every tick.
   - A simple learned value / dopamine predictor (TD error on raw hidden state) so multi-step chains (pick up stone → crack nut; gather stones → warm night) get immediate credit assignment.
   - Higher hidden-neuron cap (e.g. `24 → 48`) and evolvable sensory cone (FOV) gene.

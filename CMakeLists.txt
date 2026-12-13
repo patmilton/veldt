@@ -61,6 +61,7 @@ add_executable(veldt_tests
   tests/test_fire.cpp
   tests/test_solids.cpp
   tests/test_childhood.cpp
+  tests/test_memory.cpp
 )
 target_compile_definitions(veldt_tests PRIVATE VELDT_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 target_link_libraries(veldt_tests PRIVATE veldt_core)
