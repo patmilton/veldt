@@ -36,6 +36,7 @@ Before narrowing genetic hair in 2.6b, understand why fresh random-brain worlds 
 
 2. **Slightly larger, zoned world (`160 → 220` for fresh worlds)**
    - Keep `world_size` in `Config` so existing `160 × 160` v19 saves load unchanged; fresh worlds default to `220 × 220`.
+   - Give the new landscape/material mechanics clean on/off switches (`Config::renewable_wood` and `Config::stone_outcrops`, alongside `world_size`) so Pass 1's survival impact can be A/B-tested in `veldt_bench`.
    - Distinct natural zones from the heightmap & soil:
      - **Rocky highlands:** higher, windier, cooler ridges where stones cluster naturally in outcrops ("quarries").
      - **Valley ponds & fruit groves:** fertile low ground with water and hanging fruit.
@@ -87,16 +88,16 @@ Before narrowing genetic hair in 2.6b, understand why fresh random-brain worlds 
 1. **On/off switch (`Config::place_memory`)**
    - Toggleable for A/B benchmarks against non-spatial controls.
 
-2. **3–4 personal remembered spots (never inherited, reset at birth)**
+2. **3 personal remembered spots (never inherited, reset at birth — fits inside `kInputs = 96`)**
+   - Using 3 slots (9 inputs) keeps total used inputs at `81 + 4 (Pass 1) + 9 = 94 ≤ 96`, avoiding a genome/brain array widening migration in `v21`.
    - Fixed-size biological memory slots updated purely by the creature's own experience:
-     - **Comfort / camp slot:** imprinted/refreshed on strong thermal relief, sheltered rest, or fireside warmth.
+     - **Home / comfort slot:** initialized at birth to the parent/nest spot, then refreshed on strong thermal relief, sheltered rest, fireside warmth, or nursing.
      - **Resource slot:** imprinted/refreshed on eating a rich meal or drinking while thirsty.
      - **Danger slot:** imprinted/refreshed on pain (wolf bite, burn, frost damage).
-     - **Family / home slot:** imprinted at birth (location of parent/nest) and refreshed when nursing or mating.
    - Each slot stores only a **relative vector `(dx, dy)`** and a **salience (`0..1`)**, updated every tick by `-creature_displacement` (path integration) with tiny cumulative drift and slow decay over days if unvisited.
 
 3. **Local egocentric senses**
-   - Each memory slot exposes **left/right bearing + closeness** (same geometry as water and hearing — 3 floats per slot, 12 inputs total).
+   - Each memory slot exposes **left/right bearing + closeness** (same geometry as water and hearing — 3 floats per slot, 9 inputs total).
    - No scripted "go to camp" or "flee danger" rule: the neural network evolves and learns how to combine *cold + comfort-spot-left → turn left* or *hurt + danger-spot-ahead → turn away*.
 
 ### 2.6d — Longer Lives, Deeper Plasticity, Grab Stability & Social Imitation
@@ -104,13 +105,12 @@ Before narrowing genetic hair in 2.6b, understand why fresh random-brain worlds 
 1. **On/off switch (`Config::social_learning`)**
    - Toggleable so we can measure whether skills genuinely spread by watching others vs. independent discovery.
 
-2. **Grab / wear exploration stability (from handoff notes)**
-   - Random motor exploration on `grab` (and `wear`) currently causes learners to accidentally drop working tools mid-use.
-   - **Important nuance:** Completely zeroing exploration on `grab` even when empty-handed could prevent lifetime learners from ever trying to pick up a stone or pelt in the first place. Prefer **suppressing (or heavily dampening) `grab`/`wear` exploration *while already holding/wearing*** (or A/B-test `grab_explore_while_holding=0` vs. full `grab_explore=0` in `veldt_bench` behind a `Config` knob).
+2. **Grab / wear exploration stability & `tool_reward` tuning (from handoff notes)**
+   - Random motor exploration on `grab` (and `wear`) currently causes learners to accidentally drop working tools mid-use, and `tool_reward` is currently very small.
+   - **Important nuance:** Completely zeroing exploration on `grab` even when empty-handed could prevent lifetime learners from ever trying to pick up a stone or pelt in the first place. Prefer **suppressing (or heavily dampening) `grab`/`wear` exploration *while already holding/wearing*** — and A/B-test both that vs. full `grab_explore=0`, alongside tuning `tool_reward`, behind `Config` knobs in `veldt_bench`.
 
-3. **Longer lifespan & childhood**
-   - Stretch `lifespan_days` (e.g. `5 → 12–15` days) and `maturity_days` (`0.5 → 1.5–2` days), tuning reproduction cooldowns so population stays balanced.
-   - Individuals now experience multiple seasonal swings and overlap meaningfully with growing children.
+3. **Longer lifespan & childhood (tested separately from imitation)**
+   - Longer lives slow down evolutionary generation turnover (especially on a larger map), so **keep `lifespan_days` / `maturity_days` at their defaults while first testing social imitation**, and A/B-test longer lives (e.g., `5 → 10–12` days, `maturity_days` `0.5 → 1.0–1.5` days) on their own via `Config` overrides so the two effects aren't confounded.
 
 4. **Social imitation bias (mirror-neuron style, no copy script)**
    - Add a mild **observational trace nudge** (strongest in juveniles, fading with age): when a creature watches nearby kin perform an action (holding/using an object, wearing insulation, resting in shelter) closely followed by that neighbour eating or warming up, its own eligibility traces for those motor outputs get a gentle positive nudge in its current sensory context.

@@ -84,7 +84,7 @@ Strictly biological cognitive & physical upgrades to unlock camp-anchoring, clot
 
 - [ ] **Step 0 — Fresh-world survival diagnosis:** Diagnose and fix the `reseed=0` day ~20 die-off before making winter harder with less genetic hair.
 - [ ] **Pass 1 (`2.6a + 2.6b`, save `v20`) — Object speed-up, zoned `220 × 220` landscape & wearable insulation:** Build the loose-object spatial index first (bit-for-bit verified); expand fresh worlds to `220 × 220` with rocky outcrops, renewable forest branches (fixing post-wildfire stick depletion), physical `insulation` + pelts/fibers, narrow human-like body hair, and a second body/drape carry slot (`out::kWear`). Playtest before Pass 2.
-- [ ] **Pass 2 (`2.6c + 2.6d`, save `v21`) — Place memory & cultural continuity:** 3–4 personal path-integrated spots (comfort/camp, resource, danger, family/birth; never inherited, no global map), grab/wear exploration stability (don't randomly drop working tools while holding), longer lives & childhood, juvenile-weighted social imitation nudges, and multi-timescale eligibility traces.
+- [ ] **Pass 2 (`2.6c + 2.6d`, save `v21`) — Place memory & cultural continuity:** 3 personal path-integrated spots (home/comfort initialized at birth, resource, danger — fits inside 96 inputs without widening the brain), grab/wear exploration stability + `tool_reward` tuning, juvenile-weighted social imitation nudges, multi-timescale eligibility traces, and longer lifespan tested on its own.
 
 ---
 
