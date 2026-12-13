@@ -128,10 +128,13 @@ void Brain::trace(const Genome& g, const std::array<float, kOutputs>& wobble, co
 }
 
 float Brain::learned_amount() const {
+    // Over the sense columns that exist (kUsedInputs), not the spare zero
+    // ones, so worlds with different sense counts compare fairly (v18).
     double s = 0.0;
     for (float v : dw_out) s += std::fabs(v);
-    for (float v : dw_direct) s += std::fabs(v);
-    return static_cast<float>(s / static_cast<double>(dw_out.size() + dw_direct.size()));
+    for (int o = 0; o < kOutputs; ++o)
+        for (int i = 0; i < kUsedInputs; ++i) s += std::fabs(dw_direct[static_cast<size_t>(o * kInputs + i)]);
+    return static_cast<float>(s / static_cast<double>(dw_out.size() + static_cast<size_t>(kOutputs * kUsedInputs)));
 }
 
 }  // namespace veldt

@@ -101,7 +101,7 @@ TEST(the_value_guess_ignores_the_noise_sense_and_fades_gently) {
 TEST(deep_calls_carry_far_and_cost_more_than_shrill_ones) {
     const Config cfg = arena();
     World w(cfg);
-    CHECK(std::fabs(cfg.call_range(0.0f) - 46.0f) < 1e-4f && std::fabs(cfg.call_range(1.0f) - 14.0f) < 1e-4f);
+    CHECK(std::fabs(cfg.call_range(0.0f) - 58.0f) < 1e-4f && std::fabs(cfg.call_range(1.0f) - 14.0f) < 1e-4f);
     CHECK(w.heard_loudness(1.0f, 0.0f, {40.0f, 0.0f}) > 0.1f);   // deep: heard at 40
     CHECK(w.heard_loudness(1.0f, 1.0f, {40.0f, 0.0f}) == 0.0f);  // shrill: gone by 40
     CHECK(w.heard_loudness(1.0f, 1.0f, {10.0f, 0.0f}) > 0.2f);   // but heard close by
@@ -129,7 +129,9 @@ TEST(a_listener_hears_the_pitch_of_the_loudest_call) {
         w.run_ticks(3);
         return *w.inspect_brain(id);
     };
-    const auto deep_near = heard(false, 10.0f), shrill_near = heard(true, 10.0f);
+    // Close enough to be heard clearly (v18: what a call sounds like fades
+    // with how loud it arrives).
+    const auto deep_near = heard(false, 4.0f), shrill_near = heard(true, 4.0f);
     CHECK(deep_near.inputs[in::kHearPitch] < -0.95f);
     CHECK(shrill_near.inputs[in::kHearPitch] > 0.95f);
     CHECK(deep_near.inputs[in::kHearLeft] > deep_near.inputs[in::kHearRight]);

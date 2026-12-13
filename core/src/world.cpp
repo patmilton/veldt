@@ -145,11 +145,15 @@ void World::step() {
     //    read from last tick's decisions before anyone decides again.
     call_loud_.resize(creatures_.size());
     call_pitch_.resize(creatures_.size());
+    call_tone_.resize(creatures_.size());
     willing_.resize(creatures_.size());
+    callers_.clear();
     for (size_t i = 0; i < creatures_.size(); ++i) {
         const float a = creatures_[i].act[out::kSignal];
         call_loud_[i] = a > 0.5f ? a : 0.0f;
         call_pitch_[i] = creatures_[i].act[out::kPitch];
+        call_tone_[i] = creatures_[i].act[out::kTone];
+        if (call_loud_[i] > 0.0f) callers_.push_back(static_cast<uint32_t>(i));
         willing_[i] = creatures_[i].act[out::kReproduce] > 0.5f && can_mate(creatures_[i]);
     }
     for (auto& c : creatures_) think(c);
@@ -572,30 +576,37 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     if (nearest) x[in::kKin] = g.kinship(nearest->genome);
 
     // Hearing: two ears on the sides of the head. Each call carries as far
-    // as its pitch lets it (v17): deep calls far, shrill calls near.
+    // as its pitch lets it (v17): deep calls far, shrill calls near; and
+    // loses loudness to whatever stands in the way (v18, heard_loudness_at).
     {
-        float ear_l = 0.0f, ear_r = 0.0f, kin_call = 0.0f, loudest = 0.0f, loudest_pitch = 0.5f;
-        const float reach = std::max(cfg_.call_range_low, cfg_.call_range_high);
-        auto check_call = [&](size_t idx, const Creature& o) {
-            const float loud = use_hashes ? call_loud_[idx] : (o.act[out::kSignal] > 0.5f ? o.act[out::kSignal] : 0.0f);
+        float ear_l = 0.0f, ear_r = 0.0f, kin_call = 0.0f, loudest = 0.0f, loudest_pitch = 0.5f, loudest_tone = 0.0f;
+        auto check_call = [&](float loud, float pitch, float tone, const Creature& o) {
             if (loud <= 0.0f || o.id == c.id) return;
-            const float pitch = use_hashes ? call_pitch_[idx] : o.act[out::kPitch];
-            const float l = heard_loudness(loud, pitch, o.pos - c.pos);
+            float dist = 0.0f;
+            const float l = heard_loudness_at(loud, pitch, o.pos, c.pos, o.id, c.id, &dist);
             if (l <= 0.0f) return;
             const Vec2 d = o.pos - c.pos;
-            const float dist = std::sqrt(d.len2());
             const float side = dist > 1e-4f ? d.dot(left) / dist : 0.0f;  // +1 left, -1 right
             ear_l += l * 0.5f * (1.0f + side);
             ear_r += l * 0.5f * (1.0f - side);
             kin_call = std::max(kin_call, l * g.kinship(o.genome));
-            if (l > loudest) { loudest = l; loudest_pitch = pitch; }
+            if (l > loudest) { loudest = l; loudest_pitch = pitch; loudest_tone = tone; }
         };
-        if (use_hashes) creature_hash_.query(c.pos, reach, [&](uint32_t idx) { check_call(idx, creatures_[idx]); });
-        else for (size_t idx = 0; idx < creatures_.size(); ++idx) check_call(idx, creatures_[idx]);
+        if (use_hashes) {
+            for (uint32_t idx : callers_) check_call(call_loud_[idx], call_pitch_[idx], call_tone_[idx], creatures_[idx]);
+        } else {
+            for (const auto& o : creatures_)
+                check_call(o.act[out::kSignal] > 0.5f ? o.act[out::kSignal] : 0.0f, o.act[out::kPitch], o.act[out::kTone], o);
+        }
         x[in::kHearLeft] = std::tanh(ear_l);
         x[in::kHearRight] = std::tanh(ear_r);
         x[in::kKinCall] = kin_call;
-        x[in::kHearPitch] = loudest > 0.0f ? 2.0f * loudest_pitch - 1.0f : 0.0f;
+        // What a call sounds like fades with how loud it is heard (v18): a
+        // call at the edge of hearing tells little, instead of snapping from
+        // a full -1 or +1 to 0 when it passes out of range.
+        const float clarity = std::min(1.0f, 2.0f * loudest);
+        x[in::kHearPitch] = (2.0f * loudest_pitch - 1.0f) * clarity;
+        x[in::kHearTone] = loudest_tone * clarity;
     }
 
     x[in::kScentLeft] = std::tanh(scent_l * 0.25f);
@@ -649,7 +660,10 @@ void World::think(Creature& c) {
     c.act[out::kRest] = sigmoid(raw[out::kRest]);
     c.act[out::kReproduce] = sigmoid(raw[out::kReproduce]);
     c.act[out::kPitch] = sigmoid(raw[out::kPitch]);
+    c.act[out::kTone] = std::tanh(raw[out::kTone]);
     if (learns) {
+        // A silent creature's call qualities did nothing: no credit for them (v18).
+        if (c.act[out::kSignal] <= 0.5f) wobble[out::kPitch] = wobble[out::kTone] = 0.0f;
         c.brain.trace(c.genome, wobble, cfg_);
     }
 }
@@ -971,24 +985,23 @@ void World::think_wolf(Wolf& w) {
         x[win::kHeatLeft] = std::tanh(hl);
         x[win::kHeatRight] = std::tanh(hr);
     }
-    // Creature calls by side (v17), carried by the same pitch physics the
-    // creatures hear with. Calls from behind count fully on their side, so
-    // a wolf can turn round toward them.
+    // Creature calls by side (v17), carried by the same pitch physics and
+    // through the same obstacles (v18) the creatures hear with. Calls from
+    // behind count fully on their side, so a wolf can turn round toward them.
     {
         float hl = 0.0f, hr = 0.0f;
-        const float reach = std::max(cfg_.call_range_low, cfg_.call_range_high);
-        creature_hash_.query(w.pos, reach, [&](uint32_t idx) {
-            if (idx >= call_loud_.size() || call_loud_[idx] <= 0.0f) return;
-            const Vec2 d = creatures_[idx].pos - w.pos;
-            const float l = heard_loudness(call_loud_[idx], call_pitch_[idx], d);
-            if (l <= 0.0f) return;
-            const float dist = std::sqrt(d.len2());
-            if (dist < 1e-4f) return;
+        for (uint32_t idx : callers_) {
+            if (idx >= creatures_.size()) continue;
+            const Creature& o = creatures_[idx];
+            float dist = 0.0f;
+            const float l = heard_loudness_at(call_loud_[idx], call_pitch_[idx], o.pos, w.pos, o.id, 0, &dist);
+            if (l <= 0.0f || dist < 1e-4f) continue;
+            const Vec2 d = o.pos - w.pos;
             const float side = d.dot(left) / dist, ahead = d.dot(fwd) / dist;
             const float lean = ahead > 0.0f ? side : (side >= 0.0f ? 1.0f : -1.0f);
             hl += l * 0.5f * (1.0f + lean);
             hr += l * 0.5f * (1.0f - lean);
-        });
+        }
         x[win::kHearLeft] = std::tanh(hl);
         x[win::kHearRight] = std::tanh(hr);
     }
@@ -1704,19 +1717,41 @@ void World::record_stats() {
     s.calling_near_wolf_share = -1.0f;
     if (!creatures_.empty()) {
         int calling = 0, near = 0, near_calling = 0;
-        double pitch = 0.0, near_pitch = 0.0;
+        double pitch = 0.0, near_pitch = 0.0, tone = 0.0, near_tone = 0.0;
+        // Tone is charted 0 smooth .. 1 harsh, like pitch 0 deep .. 1 shrill.
+        auto tone01 = [](const Creature& c) { return 0.5 * (1.0 + static_cast<double>(c.act[out::kTone])); };
         for (const auto& c : creatures_) {
             const bool calls = c.act[out::kSignal] > 0.5f;
             calling += calls;
-            if (calls) pitch += c.act[out::kPitch];
+            if (calls) { pitch += c.act[out::kPitch]; tone += tone01(c); }
             bool sees = false;
             for (const auto& w : wolves_) sees |= (w.pos - c.pos).len2() < c.genome.vision * c.genome.vision;
             if (sees) {
                 ++near;
                 near_calling += calls;
-                if (calls) near_pitch += c.act[out::kPitch];
+                if (calls) { near_pitch += c.act[out::kPitch]; near_tone += tone01(c); }
             }
         }
+        s.mean_call_tone = calling ? static_cast<float>(tone / calling) : -1.0f;
+        s.near_wolf_call_tone = near_calling ? static_cast<float>(near_tone / near_calling) : -1.0f;
+        // How much of each call the surroundings swallow (v18): from every
+        // caller to 8 spots around it at half its call's range, split by
+        // whether the caller sits in an enclosure.
+        double muf[2] = {0.0, 0.0};
+        int mufn[2] = {0, 0};
+        for (const auto& c : creatures_) {
+            if (c.act[out::kSignal] <= 0.5f) continue;
+            const int k = c.enclosure >= 0.5f ? 1 : 0;
+            for (int a = 0; a < 8; ++a) {
+                const float reach = 0.5f * cfg_.call_range(c.act[out::kPitch]);
+                const Vec2 to = c.pos + Vec2::from_angle(static_cast<float>(a) * 0.785398f) * reach;
+                if (to.x < 0 || to.y < 0 || to.x > cfg_.world_size || to.y > cfg_.world_size) continue;
+                muf[k] += 1.0 - sound_transmission(c.pos, to, c.act[out::kPitch], c.id, 0);
+                ++mufn[k];
+            }
+        }
+        s.exposed_call_muffling = mufn[0] ? static_cast<float>(muf[0] / mufn[0]) : -1.0f;
+        s.sheltered_call_muffling = mufn[1] ? static_cast<float>(muf[1] / mufn[1]) : -1.0f;
         s.calling_share = static_cast<float>(calling) / static_cast<float>(creatures_.size());
         // -1 when nobody was near a wolf: no sample, not "nobody called".
         s.calling_near_wolf_share = near ? static_cast<float>(near_calling) / static_cast<float>(near) : -1.0f;
@@ -1731,7 +1766,7 @@ void World::record_stats() {
             bool hears = false;
             for (const auto& c : creatures_)
                 if (!hears && c.act[out::kSignal] > 0.5f)
-                    hears = heard_loudness(c.act[out::kSignal], c.act[out::kPitch], c.pos - w.pos) > 0.0f;
+                    hears = heard_loudness_at(c.act[out::kSignal], c.act[out::kPitch], c.pos, w.pos, c.id, 0) > 0.0f;
             hearing += hears;
         }
         s.wolves_hearing_share = static_cast<float>(hearing) / static_cast<float>(wolves_.size());

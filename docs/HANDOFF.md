@@ -1,4 +1,4 @@
-# Veldt handoff (Dec 13, 2026, v17)
+# Veldt handoff (Dec 13, 2026, v18)
 
 Read this first if you are a new Claude picking up Veldt. Then read README.md
 (what the sim does, by feature) and ROADMAP.md (phases, done vs next).
@@ -20,13 +20,13 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
   - Childhood is in (Milestone 2.1, v15), as physics only: small newborns, cold, kin warmth, suckling/feeding by biting.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
-- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14, v15, v16 and v17 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
+- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14, v15, v16, v17 and v18 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
 
 ## Build, test, run
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 128 tests today
+cmake --build build && ./build/veldt_tests                 # 138 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
@@ -50,9 +50,10 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `soil.cpp`: soil grid and wind.
   - `shelter.cpp`: windbreak, enclosure, felt temperature.
   - `terrain.cpp`: hills.
+  - `acoustics.cpp`: sound through obstacles (v18): the per-tick obstacle grid, `sound_transmission()`, `heard_loudness_at()`.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load (format v17; v16, v15 and v14 converted via `snapshot_v16.hpp`/`snapshot_v15.hpp`/`snapshot_v14.hpp`. Older files chain: v14 → v15 → v16 → v17. `convert_v15.hpp` re-lays out 24-neuron genomes and brains into the frozen v16 types; `convert_v16.hpp` widens v16 genomes and brains to 8 outputs and 96 sense columns. v1–v13 converters were removed and remain in git history).
+  - `snapshot.cpp`: save/load (format v18; v17, v16, v15 and v14 converted via `snapshot_v17.hpp` … `snapshot_v14.hpp`. Older files chain: v14 → v15 → v16 → v17 → v18. `convert_v15.hpp` re-lays out 24-neuron genomes and brains into the frozen v16 types; `convert_v16.hpp` widens v16 genomes and brains into the frozen v17 types (8 outputs, 96 sense columns); `convert_v17.hpp` adds the 9th output row (tone). v1–v13 converters were removed and remain in git history).
 - `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker.
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
@@ -68,9 +69,9 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 - `out/`: Patrick's data. Never delete or overwrite anything here.
   - `world.veldt`: his live v14 world (seed 1111).
   - `world-before-day-258.veldt`: v14 backup (seed 1234).
-  - Both are still v14 files on disk; they load as v17 and are saved as v17 the next time the app autosaves.
+  - Both are still v14 files on disk; they load as v18 and are saved as v18 the next time the app autosaves.
 
-## Save format and versioning (current: v17)
+## Save format and versioning (current: v18)
 
 - Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
 - **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
@@ -81,8 +82,8 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   5. In `World::load`, read old versions into `vN::` vectors, then convert them.
   6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
   7. Add a fixture: build the previous commit in the scratchpad (`git archive HEAD | tar -x -C dir`, cmake, link a small program that runs seed 77 to day 0.6 and saves). Copy the file to `tests/data/world_vN.veldt`, then add a load-and-determinism test.
-- **Senses:** kInputs is 96 and 80 are used (`kUsedInputs`), since v17. Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
-- **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v16-size (7 outputs, 80 senses) and v14/v15-size (24 neurons) genomes on load. Fixtures `tests/data/family_v15.vfam`, `family_v16.vfam`.
+- **Senses:** kInputs is 96 and 81 are used (`kUsedInputs`), since v18. Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
+- **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v17-size (8 outputs), v16-size (7 outputs, 80 senses) and v14/v15-size (24 neurons) genomes on load. Fixtures `tests/data/family_v15.vfam`, `family_v16.vfam`, `family_v17.vfam`.
 
 ### Sense map (indices)
 
@@ -113,14 +114,15 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 | 76 | radiant heat on the body |
 | 77 | fire glow in the field of view |
 | 78 | held object's heat (burning branch, hot stone) |
-| 79 | pitch of the loudest call heard (-1 deep, +1 shrill, 0 none) |
-| 80–95 | spare (zero, skipped) |
+| 79 | pitch of the loudest call heard (-1 deep, +1 shrill, 0 none), × min(1, 2 × loudness) since v18 |
+| 80 | tone of the loudest call heard (-1 smooth, +1 harsh), × min(1, 2 × loudness) (v18) |
+| 81–95 | spare (zero, skipped) |
 
 Wolves have 20 inputs, 19 used: 15–16 are heat L/R (their instinct turns away from heat), 17–18 are creature calls heard L/R (v17; their instinct turns toward calls a little). Grazers reuse the wolf brain layout but leave 15–18 at zero.
 
 Fire is a 64×64 grid (`fire_cells`) over the world: `fuel_` regrows slowly, `flame_` burns it down; `heat_`, `fire_src_` and `smoke_src_` are derived and rebuilt every tick and on load (they must not be saved state, or resume breaks determinism). Food kind bits: `food::kMeat`, `food::kCooked`.
 
-There are 8 outputs: thrust, turn, bite, grab, signal, rest, reproduce, pitch (v17). Releasing grab while still and slow sets the object down; otherwise it is thrown. A call is signal > 0.5; its pitch (0 deep .. 1 shrill) sets how far it carries (`Config::call_range`, 46 → 14 units) and its cost factor (`call_cost_factor`, 1.4 → 0.6). `World::heard_loudness()` is the one rule both creatures and wolves hear by.
+There are 9 outputs: thrust, turn, bite, grab, signal, rest, reproduce, pitch (v17), tone (v18, tanh -1 smooth .. +1 harsh, no effect on range or cost). Releasing grab while still and slow sets the object down; otherwise it is thrown. A call is signal > 0.5; its pitch (0 deep .. 1 shrill) sets how far it carries (`Config::call_range`, 58 → 14 units since v18) and its cost factor (`call_cost_factor`, 1.4 → 0.6). `World::heard_loudness_at()` (open-air `heard_loudness()` × `sound_transmission()`) is the one rule creatures, wolves and the stats hear by.
 
 ## Gotchas hit so far
 
@@ -207,6 +209,17 @@ Config fields (end of Config): `juvenile_size` 0.55, `juvenile_speed` 0.7, `juve
 - **Stats:** `mean_call_pitch`, `near_wolf_call_pitch`, `wolves_hearing_share` (−1 = no sample), charted on *Calls, family and mates*; frames carry `pitch100`; rings are amber/wide for deep calls and violet/tight for shrill.
 - **Tests:** `tests/test_acoustics.cpp` (value ignores noise and fades, pitch range and cost, heard pitch, wolves turn toward deep calls and miss distant shrill ones, v16 world and family fixtures).
 - **Bench (docs/benchmark-2026-12-13d.md):** reseed=0 still 0/4 reach day 60 (15/13/42/16, mean 21.5 vs v16's 20). The brain fixes didn't move founding survival; thirst and cold deaths after the founding food fades are the likelier cause.
+
+## Milestone 2.3b: call tone and sound through obstacles (v18)
+
+- **Tone:** `out::kTone` (tanh), `in::kHearTone` (slot 80). `call_tone_` beside `call_loud_`/`call_pitch_`; `callers_` lists the creatures calling at the start of the tick (creature hearing and wolf hearing iterate it instead of the hash).
+- **Occlusion (`acoustics.cpp`):** `build_occluders()` gathers loose objects (damping from `PhysicalProps`, × `occl_wedged` if wedged, computed with an x-sweep that mirrors `World::wedged`), trunks, canopies and creature bodies into a 4-unit grid. It is mutable derived state, rebuilt lazily whenever `tick_` has moved on since the last build (`occl_built_for_`), so save/load and the live inspector stay deterministic. `sound_transmission(from, to, pitch, skip_a, skip_b)` adds terrain rise above the head-to-head line (sampled every 4 units), walks the grid cells on the line (DDA, stamps to visit each obstacle once) and returns `exp(-damping × occl_diffraction(pitch))`. Config knobs: "Sound through obstacles" at the end of Config.
+- **Fades and learning:** heard pitch and tone × `min(1, 2 × loudest)`; `World::think` zeroes the pitch and tone wobble while not calling, so no trace builds on them.
+- **`call_range_low` 58** (46 migrates on load). Wolf scent stays 40.
+- **Stats:** `mean_call_tone`, `near_wolf_call_tone` (stored 0..1, -1 no sample), `sheltered_call_muffling` / `exposed_call_muffling` (8 probe spots at half the call's range, split by caller enclosure ≥ 0.5).
+- **Speed:** about 25% slower per tick than v17 on Patrick's 116-creature world (0.55 vs 0.44 ms/tick). Hot spots: `sound_transmission` and `build_occluders`. If it matters, skip occlusion for calls already below a loudness floor, or cache per caller.
+- **Tests:** `tests/test_sound.cpp` (tone independent of pitch and free, smooth fade, stones/piles/fruit, trunks/canopies/bodies, hill shadow, stone ring vs wolf and kin, muffling stats, silent traces, `learned_amount`, v17 world and family fixtures).
+- Not benchmarked (Patrick is playtesting a 300+ day run himself). Milestone 2.4 (long-run benchmarks and the `reseed=0` die-out diagnostic) is next.
 
 ## Open ideas (not started)
 

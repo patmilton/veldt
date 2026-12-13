@@ -150,7 +150,9 @@ struct Config {
     // ears, so they can tell the direction, and sense whether the caller is
     // family. Calling costs energy, so it only lasts if it pays.
     float call_cost = 0.3f;           // energy/s at full loudness (x the pitch factor since v17)
-    float hearing_range = 30.0f;      // before v17; calls now carry by pitch (call_range_*)
+    // Reserved: unused since v17 (calls carry by pitch, call_range_*), kept
+    // only so the saved Config layout stays the same.
+    float hearing_range = 30.0f;
 
     // --- Wolves -------------------------------------------------------------
     // Background predators on small brains. They arrive once the creatures
@@ -459,12 +461,40 @@ struct Config {
     // and costs about what every call did before v17. Wolves hear calls by
     // the same physics, so a call that reaches distant kin reaches distant
     // wolves too.
-    float call_range_low = 46.0f;   // units a deepest call carries
+    // 58 since v18 (46 before; worlds on 46 move to 58 on load), well past the
+    // 40 units wolves smell prey at, so a deep call gives a caller away to
+    // wolves that could not have smelled it.
+    float call_range_low = 58.0f;   // units a deepest call carries
     float call_range_high = 14.0f;  // units a shrillest call carries
     float call_cost_low = 1.4f;     // x call_cost at the deepest pitch
     float call_cost_high = 0.6f;    // x call_cost at the shrillest pitch
     float call_range(float pitch) const { return call_range_low + (call_range_high - call_range_low) * pitch; }
     float call_cost_factor(float pitch) const { return call_cost_low + (call_cost_high - call_cost_low) * pitch; }
+
+    // --- Sound through obstacles (save format v18) ---------------------------
+    // A call is muffled by what lies on the straight line from caller to
+    // listener: heard loudness x exp(-damping x diffraction(pitch)). Damping
+    // adds up from each obstacle the line passes through:
+    //   loose objects: occl_object x (hardness + mass + 0.5 length) / 2.5,
+    //     x occl_wedged when wedged into a pile (stones: ~1, fruit ~0.2);
+    //   tree trunks: occl_trunk; canopies (line within the crown): occl_canopy;
+    //   other creatures' bodies: occl_body;
+    //   ground: occl_hill per unit of height a crest rises above the line
+    //     between the two heads (both occl_ear_height above the ground).
+    // Deep sound bends round obstacles, shrill sound does not: the damping
+    // is scaled from occl_deep (pitch 0) to occl_shrill (pitch 1). Creatures,
+    // wolves and the stats all hear through World::heard_loudness_at().
+    bool  occlusion = true;
+    float occl_object = 1.0f;      // damping of one stone-like object
+    float occl_wedged = 1.8f;      // x for an object wedged into a pile
+    float occl_trunk = 1.4f;       // damping of a tree trunk
+    float occl_canopy = 0.15f;     // damping of passing through a crown
+    float occl_body = 0.15f;       // damping of another creature's body
+    float occl_hill = 0.6f;        // damping per unit of terrain above the line
+    float occl_ear_height = 0.6f;  // head height above the ground, world units
+    float occl_deep = 0.35f;       // damping scale at pitch 0 (diffracts round)
+    float occl_shrill = 1.6f;      // damping scale at pitch 1 (blocked)
+    float occl_diffraction(float pitch) const { return occl_deep + (occl_shrill - occl_deep) * pitch; }
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

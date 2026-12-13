@@ -1,8 +1,25 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.3 (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.3b (newest first).
 
 ---
+
+## Call tone and sound through obstacles (Milestone 2.3b, save format v18)
+
+- **Calls have a tone.** A 9th actuator, `tone` (tanh, −1 smooth whistle .. +1 harsh, pulsed call), sets every call's timbre. Tone has no effect on range or cost, so calls are free to evolve different meanings (say "wolf!" vs "where are you?") at the same distance. Listeners hear it through a new sense `in::kHearTone` (slot 80, `kUsedInputs` 81). Converted brains start with zero tone weights: their calls sit at neutral tone 0 and they ignore heard tone until mutation or learning finds it.
+- **Sound is muffled by what lies in the way.** Every heard call (creatures, wolves and the stats share `World::heard_loudness_at()`) is multiplied by `exp(−damping × diffraction(pitch))`, with damping summed along the straight line from caller to listener:
+  - loose objects by their physical properties (`mass × (0.4 + 0.6 hardness) × (1 + 0.5 length)`, so a stone ≈ 1, a branch ≈ 0.5, a fruit ≈ 0.1), ×1.8 when wedged into a pile;
+  - tree trunks 1.4, passing under a crown 0.15;
+  - other creatures' bodies 0.15 each (the caller's and listener's own don't count);
+  - hills: 0.6 per unit a crest rises above the line between the two heads (0.6 units above the ground).
+  - **Pitch-dependent diffraction:** the damping is scaled from 0.35 for the deepest call to 1.6 for the shrillest. One stone between caller and listener lets ~70% of a deep call through but ~18% of a shrill one. A shrill call inside a ring of touching stones reaches kin inside at full loudness, and a wolf 9 units outside hears about 5% of what it would hear in the open. All knobs live in Config "Sound through obstacles" (`occlusion`, `occl_*`).
+- **Pitch and tone fade with loudness.** The heard pitch and tone are scaled by `min(1, 2 × loudness)`, so a call at the edge of hearing fades smoothly to 0 instead of snapping between ±1 and 0 (and no longer tops the inspector's strongest senses).
+- **No learning on silent call qualities.** While a creature isn't calling, its pitch and tone exploration noise lays down no learning traces, so unrelated rewards don't drift pitch or tone weights.
+- **Deep calls give you away.** `call_range_low` 46 → 58 units, well past the 40 units wolves smell prey at; worlds still on 46 move to 58 on load. (Survival and difficulty defaults are otherwise unchanged.)
+- **Faster hearing.** A list of this tick's callers replaces the hash scan over mostly silent creatures, and the distance is computed once per heard call. Obstacles sit in a 4-unit grid rebuilt once per tick (derived, never saved) and each call walks only the cells its line crosses. With occlusion on, a 116-creature world runs about 25% slower per tick than v17.
+- **Small fixes.** `Brain::learned_amount()` averages over the senses that exist (`kUsedInputs`), not spare zero columns. `Config::hearing_range` is marked reserved (unused since v17, kept for the save layout).
+- **Stats and viewer.** `mean_call_tone`, `near_wolf_call_tone` (0 smooth .. 1 harsh, −1 no sample), `sheltered_call_muffling` and `exposed_call_muffling` (share of a call lost to obstacles at half its range, for callers in an enclosure vs not). The *Calls, family and mates* chart adds tone, tone near wolves and sheltered muffling. Call rings are solid for smooth calls and broken, shimmering dashes for harsh ones; the inspector shows the tone output and "Heard a smooth/harsh call"; the creature card says how it is calling. `replay.html`'s legend and chart copy now match `live.html`. `veldt_bench` takes acoustics overrides (`call_*`, `occl_*`, `occlusion=0`) and prints a `calls:` table per third.
+- **Save format v18:** v17, v16, v15 and v14 worlds load (v14 → v15 → v16 → v17 → v18), and v17, v16 and v15 family files convert. Fixtures `tests/data/world_v17.veldt`, `family_v17.vfam`. 138 tests (`tests/test_sound.cpp`).
 
 ## Acoustics and communication (Milestone 2.3, save format v17)
 

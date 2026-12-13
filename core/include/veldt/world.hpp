@@ -112,6 +112,7 @@ constexpr float kThrowForce = 1.35f;           // a full-speed thrown stone stri
 // Solid things (see body.cpp). No rule builds a wall or a hearth; these are
 // just how bodies, stones, branches and trunks push on each other.
 constexpr float kTrunkRadius = 0.5f;     // the solid part of a tree
+constexpr float kObjectRadius[4] = {0.45f, 0.55f, 0.4f, 0.3f};  // stone, branch, fruit, nut
 constexpr float kTouching = 0.1f;        // gap that still counts as touching
 constexpr float kWedgedResist = 400.0f;  // a wedged stone or branch is this much harder to shove (friction in the pile)
 constexpr float kWolfMass = 2.0f;        // a wolf's body, against size^2 for creatures
@@ -306,6 +307,15 @@ struct StatsSample {
     float mean_call_pitch = -1.0f;       // of creatures calling now, -1 if none
     float near_wolf_call_pitch = -1.0f;  // of callers that see a wolf now, -1 if none
     float wolves_hearing_share = -1.0f;  // share of wolves hearing a call now, -1 if no wolves
+    // Save format v18: call tone and sound through obstacles. Tone is stored
+    // 0 smooth .. 1 harsh (the actuator's -1..+1 mapped), -1 if no sample.
+    float mean_call_tone = -1.0f;        // of creatures calling now
+    float near_wolf_call_tone = -1.0f;   // of callers that see a wolf now
+    // Share of a call's loudness lost to obstacles, averaged over 8 spots
+    // round each caller at half its call's range, for callers in an enclosure (>= 0.5) and the
+    // rest. -1 if no such caller.
+    float sheltered_call_muffling = -1.0f;
+    float exposed_call_muffling = -1.0f;
 };
 
 struct BrainSnapshot {
@@ -354,13 +364,25 @@ public:
     // wider cone sees a little less far), and the eyes' upkeep in energy/s.
     float sight_range(const Genome& g) const;
     // How loud a call (loudness above 0.5, pitch 0 deep .. 1 shrill) is
-    // heard at offset d from the caller: fades linearly to 0 at the pitch's
-    // range (v17). Creatures and wolves hear by the same rule.
-    float heard_loudness(float loud, float pitch, Vec2 d) const {
+    // heard at offset d from the caller in open air: fades linearly to 0 at
+    // the pitch's range (v17). If dist is given, it receives |d|.
+    float heard_loudness(float loud, float pitch, Vec2 d, float* dist = nullptr) const {
         const float range = cfg_.call_range(pitch), d2 = d.len2();
         if (loud <= 0.0f || d2 >= range * range) return 0.0f;
-        return loud * (1.0f - std::sqrt(d2) / range);
+        const float r = std::sqrt(d2);
+        if (dist) *dist = r;
+        return loud * (1.0f - r / range);
     }
+    // The one hearing rule creatures, wolves and the stats share (v18): the
+    // open-air loudness from a caller at `from` to a listener at `to`, times
+    // what gets through the obstacles on the line between them (see Config
+    // "Sound through obstacles"). The two ids (creatures, 0 for none) are
+    // left out of the bodies in the way. dist receives the distance.
+    float heard_loudness_at(float loud, float pitch, Vec2 from, Vec2 to, uint64_t caller_id, uint64_t listener_id,
+                            float* dist = nullptr) const;
+    // Share of a call's loudness that gets through the obstacles on the line
+    // from `from` to `to`: 1 in the open, toward 0 behind stone walls.
+    float sound_transmission(Vec2 from, Vec2 to, float pitch, uint64_t skip_a = 0, uint64_t skip_b = 0) const;
     float vision_upkeep(const Genome& g) const;
     // Outside temperature here and now, -1 freezing .. +1 hot.
     float ambient_temp(Vec2 at) const;
@@ -554,6 +576,17 @@ private:
     std::vector<Creature> births_;  // appended after the act phase
     std::vector<float> call_loud_;   // loudness of each creature's call at the start of the tick (derived, not saved)
     std::vector<float> call_pitch_;  // and its pitch (v17)
+    std::vector<float> call_tone_;   // and its tone (v18)
+    std::vector<uint32_t> callers_;  // indices of the creatures calling at the start of the tick (v18)
+    // Sound obstacles (v18), derived from where things are; rebuilt lazily
+    // whenever the tick has moved on since the last build (never saved).
+    struct Occluder { Vec2 pos; float r = 0.0f, damp = 0.0f; uint64_t creature = 0; };
+    mutable std::vector<Occluder> occl_;
+    mutable std::vector<uint32_t> occl_cell_start_, occl_items_, occl_stamp_;
+    mutable uint32_t occl_stamp_now_ = 0;
+    mutable uint64_t occl_built_for_ = ~0ull;
+    mutable int occl_dim_ = 0;
+    void build_occluders() const;
     std::vector<uint8_t> willing_;   // ready and wanting to breed at the start of the tick (derived, not saved)
     std::vector<Food> food_;
     std::vector<FoodPatch> patches_;

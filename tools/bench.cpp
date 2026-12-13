@@ -21,8 +21,10 @@ namespace {
     X(tool_reward) X(curriculum_days) X(frost_dps) X(frost_temp) X(season_strength) X(winter_cold) X(night_cold) X(winter_wind_chill) \
     X(food_fade_days) X(juvenile_size) X(juvenile_speed) X(juvenile_cold) X(juvenile_heat_loss) X(kin_huddle)              \
     X(nurse_rate) X(nurse_efficiency) X(nurse_keep) X(nurse_kinship) X(species_protect_days) X(species_protect_margin) X(maturity_days) X(bite_cost) X(neuron_cost) X(repro_energy_fraction) \
-    X(value_gamma) X(value_lambda) X(value_rate) X(fov_range_exp) X(fov_cost_exp) X(mut_leak_sigma)
-#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying)
+    X(value_gamma) X(value_lambda) X(value_rate) X(fov_range_exp) X(fov_cost_exp) X(mut_leak_sigma)             \
+    X(call_cost) X(call_range_low) X(call_range_high) X(call_cost_low) X(call_cost_high)                     \
+    X(occl_object) X(occl_wedged) X(occl_trunk) X(occl_canopy) X(occl_body) X(occl_hill) X(occl_ear_height) X(occl_deep) X(occl_shrill)
+#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion)
 
 bool apply_override(Config& c, const std::string& kv) {
     const auto eq = kv.find('=');
@@ -108,6 +110,26 @@ int main(int argc, char** argv) {
                 extinct_day > 0 ? ("EXTINCT day " + std::to_string(extinct_day)).c_str() : ("alive day " + std::to_string(days)).c_str(),
                 n ? min_pop : 0, min_day, n ? juv / n : 0.0, jd, deaths, deaths > 0 ? 100 * jd / deaths : 0.0, hn ? 100 * hud / hn : 0.0, nursed,
                 n ? ysp / n : 0.0);
+    // Calls (v17 pitch, v18 tone and obstacles), per third: share calling
+    // overall and near wolves, pitch and tone (0..1) overall and near wolves,
+    // wolves within earshot, and how much of a call obstacles swallow for
+    // callers in an enclosure vs in the open. "-" = no sample.
+    std::printf("  calls:  third  call%%  nearW%%  pitch nearW  tone nearW  wolvesHear%%  muffled shelt/open (shelt n)\n");
+    for (int t = 0; t < 3; ++t) {
+        const size_t a = n * t / 3, b = n * (t + 1) / 3;
+        double v[8] = {}; int k[8] = {};
+        for (size_t i = a; i < b; ++i) {
+            const auto& s = st[i];
+            const float x[8] = {s.calling_share, s.calling_near_wolf_share, s.mean_call_pitch, s.near_wolf_call_pitch,
+                                s.mean_call_tone, s.near_wolf_call_tone, s.wolves_hearing_share, s.sheltered_call_muffling};
+            for (int j = 0; j < 8; ++j) if (x[j] >= 0.0f) { v[j] += x[j]; ++k[j]; }
+        }
+        double ex = 0; int exn = 0;
+        for (size_t i = a; i < b; ++i) if (st[i].exposed_call_muffling >= 0.0f) { ex += st[i].exposed_call_muffling; ++exn; }
+        auto m = [&](int j, double scale) { static char buf[8][16]; if (!k[j]) return "    -"; std::snprintf(buf[j], 16, "%5.2f", v[j] / k[j] * scale); return (const char*)buf[j]; };
+        std::printf("          %d     %s  %s   %s %s  %s %s   %s        %s/%s (%d)\n", t + 1, m(0, 100), m(1, 100), m(2, 1), m(3, 1), m(4, 1), m(5, 1),
+                    m(6, 100), m(7, 1), exn ? std::to_string(ex / exn).substr(0, 5).c_str() : "    -", k[7]);
+    }
     // Longer-horizon brains (v16): genes at the last sample with creatures.
     for (size_t i = st.size(); i-- > 0;)
         if (st[i].population > 0) {

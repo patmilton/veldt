@@ -1,6 +1,7 @@
 #pragma once
 // v16 -> v17 conversion of brains and genomes, shared by snapshot.cpp and
-// family.cpp. v17 added an 8th output (call pitch) and widened the senses
+// family.cpp. Produces the frozen v17 types; convert_v17.hpp takes them on
+// to the current layout. v17 added an 8th output (call pitch) and widened the senses
 // from 80 to 96 columns (slot 79 is the heard pitch), so every input- and
 // output-indexed array is re-laid out.
 //
@@ -10,14 +11,17 @@
 
 #include <algorithm>
 
-#include "veldt/brain.hpp"
 #include "veldt/genome.hpp"
 #include "snapshot_v16.hpp"
+#include "snapshot_v17.hpp"
 
 namespace veldt::conv17 {
 
 constexpr int kOldIn = v16::kInputs, kOldOut = v16::kOutputs;
+constexpr int kInputs = v17::kInputs, kOutputs = v17::kOutputs, kMaxHidden = v17::kMaxHidden;
 static_assert(v16::kMaxHidden == kMaxHidden && kOldIn <= kInputs && kOldOut <= kOutputs);
+using Genome = v17::Genome;
+using Brain = v17::Brain;
 
 // [rows][old_cols] -> [rows][new_cols], new columns zero.
 template <size_t NO, size_t NN>

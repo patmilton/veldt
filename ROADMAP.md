@@ -53,6 +53,7 @@ Four sequential passes to unlock complex multi-step behaviors (deliberate shelte
   - Higher hidden-neuron cap (e.g. `24 → 48`) and evolvable sensory cone (FOV) gene.
 - [x] **2.3 — Acoustics & communication** *(v17: call pitch actuator, pitch-dependent range and cost, heard-pitch sense, wolves hearing calls by side; plus the two 2.2 fixes: value guess ignores noise and fades gently, mostly-fast founder neurons. See docs/benchmark-2026-12-13d.md)*
   - Call pitch / loudness physics paired with **wolf hearing** — low loud calls travel far (reaching distant mates and kin, but alerting wolves), while high soft calls stay local.
+- [x] **2.3b — Call tone & sound through obstacles** *(v18: tone actuator and heard-tone sense, property-based occlusion by objects, wedged piles, trunks, canopies, hills and bodies with pitch-dependent diffraction, smooth fade of heard pitch/tone, no learning on silent call qualities, deep calls 58 units vs 40-unit wolf scent, callers list. See docs/CHANGELOG.md)*
 - [ ] **2.4 — Long-run emergence benchmark (300–500 days)**
   - Run multi-seed 300–500 day benchmarks to measure nut-shell arms races, fruit-calorie evolution, deliberate sheltering/piling, winter fire warming/torches, and alarm calls.
 

@@ -11,7 +11,6 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 constexpr float kTwoPi = 6.28318530718f;
-constexpr float kObjectRadius[4] = {0.45f, 0.55f, 0.4f, 0.3f};  // stone, branch, fruit, nut
 constexpr float kObjectMass[4] = {0.8f, 0.4f, 0.3f, 0.2f};
 float drop_lifespan_noise(int i) {  // deterministic 0..1 spread from an index
     const float v = static_cast<float>(i) * 0.6180339887f;

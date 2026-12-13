@@ -65,7 +65,7 @@ TEST(leak_one_is_the_old_instant_neuron_and_random_brains_mix_time_constants) {
         const float m = g.memory_s(j, 30.0f);
         CHECK(g.leak[j] > 0.0f && g.leak[j] <= 1.0f);
         fast += m < 0.2f;
-        slow += m > 2.0f;
+        slow += m > 0.9f;  // slow ones are log-spread from 1 s up
     }
     CHECK(fast >= 2 && slow >= 2);  // the first neurons alone already hold both kinds
     // Leak 1 gives exactly tanh of the input, as before v16.

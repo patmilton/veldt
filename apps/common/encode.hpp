@@ -21,7 +21,7 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
            "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\","
-           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\",\"pitch100\"]";
+           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\",\"pitch100\",\"tone100\"]";
 }
 
 inline const char* wolf_fields() {
@@ -66,7 +66,7 @@ inline std::string frame(const World& w) {
         }
         const int nh = std::max(1, c.genome.hidden);
         s << ',' << q(c.genome.fov, 100) << ',' << q(w.sight_range(c.genome), 10) << ',' << q(mem / static_cast<float>(nh), 100)
-          << ',' << q(static_cast<float>(slow) / static_cast<float>(nh), 100) << ',' << q(c.act[out::kPitch], 100);
+          << ',' << q(static_cast<float>(slow) / static_cast<float>(nh), 100) << ',' << q(c.act[out::kPitch], 100) << ',' << q(c.act[out::kTone], 100);
     }
     s << "],\"f\":[";
     first = true;
@@ -249,6 +249,11 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("call_pitch", [&](const StatsSample& x) { return maybe(x.mean_call_pitch, 1000); });
     series("call_pitch_near_wolf", [&](const StatsSample& x) { return maybe(x.near_wolf_call_pitch, 1000); });
     series("wolves_hearing", [&](const StatsSample& x) { return maybe(x.wolves_hearing_share, 1000); });
+    // v18: tone 0 smooth .. 100 harsh, and the share of a call lost to obstacles.
+    series("call_tone", [&](const StatsSample& x) { return maybe(x.mean_call_tone, 1000); });
+    series("call_tone_near_wolf", [&](const StatsSample& x) { return maybe(x.near_wolf_call_tone, 1000); });
+    series("muffled_sheltered", [&](const StatsSample& x) { return maybe(x.sheltered_call_muffling, 1000); });
+    series("muffled_exposed", [&](const StatsSample& x) { return maybe(x.exposed_call_muffling, 1000); });
     series("food_rate", [](const StatsSample& x) { return std::round(x.food_rate * 10) / 10; });
     series("warmth", [](const StatsSample& x) { return std::round(x.warmth * 100) / 100; });
     series("year_event", [](const StatsSample& x) { return x.year_event; });

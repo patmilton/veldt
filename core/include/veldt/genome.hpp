@@ -17,10 +17,11 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // added without changing the save format.
 // Widened from 64 to 80 in save format v12, leaving room for shelter, fire
 // and social senses, and to 96 in v17 (call pitch filled the last of the 80).
+// v18 used slot 80 for the heard call tone.
 constexpr int kInputs = 96;
-constexpr int kUsedInputs = 80;
-// 8 since save format v17 (call pitch).
-constexpr int kOutputs = 8;
+constexpr int kUsedInputs = 81;
+// 8 since save format v17 (call pitch), 9 since v18 (call tone).
+constexpr int kOutputs = 9;
 // Raised from 24 to 40 in save format v16 (neurons are cheap since neuron_cost 0.004).
 constexpr int kMaxHidden = 40;
 constexpr int kMinHidden = 1;
@@ -98,10 +99,14 @@ constexpr int kFireGlow = 77;
 constexpr int kHeldHeat = 78;
 // Acoustics (v17): the pitch of the loudest call heard, -1 the deepest,
 // +1 the shrillest, 0 when nothing is heard (or the call is mid-pitched).
+// Since v18 it fades with the call's loudness (barely heard calls tell
+// little), and so does the tone (v18): -1 smooth .. +1 harsh.
 constexpr int kHearPitch = 79;
+constexpr int kHearTone = 80;
 }  // namespace in
 
-// The physical actuators: the blueprint's 7, plus call pitch (v17).
+// The physical actuators: the blueprint's 7, plus call pitch (v17) and call
+// tone (v18).
 namespace out {
 constexpr int kThrust = 0;
 constexpr int kTurn = 1;
@@ -113,6 +118,10 @@ constexpr int kReproduce = 6;
 // Pitch of the call (v17), 0 deep .. 1 shrill. A deep call carries far and
 // costs more; a shrill one fades fast and costs less (Config "Acoustics").
 constexpr int kPitch = 7;
+// Tone of the call (v18), -1 smooth whistle .. +1 harsh, pulsed call. It has
+// no effect on range or cost: free for calls to differ in meaning at the
+// same distance.
+constexpr int kTone = 8;
 }  // namespace out
 
 struct Genome {
