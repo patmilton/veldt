@@ -481,6 +481,60 @@ bool World::wedged(const Object& o) const {
     return false;
 }
 
+// World::wedged for every object at once: a sweep along x over the unheld
+// stones and branches, then trunks for the rest. Gives exactly what
+// World::wedged(objects_[i]) gives for each i (dead and thrown objects
+// included), so it can stand in for it wherever nothing moves in between.
+void World::refresh_wedged() const {
+    const size_t n = objects_.size();
+    wedged_.assign(n, 0);
+    wedged_objects_ = n;
+    wedged_trees_ = trees_.size();
+    wedged_ok_ = wedged_window_;
+    auto solid_kind = [](const Object& o) { return o.held_by == 0 && (o.kind == obj::kStone || o.kind == obj::kBranch); };
+    auto asks = [](const Object& o) { return o.thrown_by == 0; };   // World::wedged's own object
+    auto counts = [](const Object& o) { return o.alive; };          // a neighbour that counts
+    std::vector<uint32_t>& order = wedged_order_;
+    order.clear();
+    for (size_t i = 0; i < n; ++i)
+        if (solid_kind(objects_[i])) order.push_back(static_cast<uint32_t>(i));
+    if (order.empty()) return;
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
+        return objects_[a].pos.x < objects_[b].pos.x || (objects_[a].pos.x == objects_[b].pos.x && a < b);
+    });
+    // wedged_ counts touching neighbours (capped at 2) first, then becomes the flag.
+    const float reach = 2.0f * kObjectRadius[obj::kBranch] + kTouching;
+    for (size_t a = 0; a < order.size(); ++a) {
+        const Object& p = objects_[order[a]];
+        for (size_t b = a + 1; b < order.size(); ++b) {
+            const Object& q = objects_[order[b]];
+            if (q.pos.x - p.pos.x >= reach) break;
+            const float d = kObjectRadius[p.kind] + kObjectRadius[q.kind] + kTouching;
+            if ((q.pos - p.pos).len2() >= d * d) continue;
+            uint8_t& cp = wedged_[order[a]];
+            uint8_t& cq = wedged_[order[b]];
+            if (counts(q) && cp < 2) ++cp;
+            if (counts(p) && cq < 2) ++cq;
+        }
+    }
+    for (uint32_t i : order) {
+        const Object& o = objects_[i];
+        if (!asks(o)) { wedged_[i] = 0; continue; }
+        bool stuck = wedged_[i] >= 2;
+        for (size_t t = 0; !stuck && t < trees_.size(); ++t) {
+            const float d = kObjectRadius[o.kind] + kTrunkRadius + kTouching;
+            stuck = (trees_[t].pos - o.pos).len2() < d * d;
+        }
+        wedged_[i] = stuck ? 1 : 0;
+    }
+}
+
+bool World::wedged_at(size_t i) const {
+    if (!wedged_window_) return wedged(objects_[i]);
+    if (!wedged_ok_ || wedged_objects_ != objects_.size() || wedged_trees_ != trees_.size()) refresh_wedged();
+    return wedged_[i] != 0;
+}
+
 float World::shove_mass(const Object& o) const {
     return kObjectMass[o.kind] * (wedged(o) ? kWedgedResist : 1.0f);
 }

@@ -33,7 +33,7 @@ Nothing in Veldt is scripted for the main creatures. There are no `forage()`, `f
 Requires CMake 3.20+, Ninja, and a C++20 compiler (macOS Command Line Tools is enough).
 
 ```bash
-# Build and run unit tests (117 tests)
+# Build and run unit tests (149 tests)
 cmake -S . -B build -G Ninja
 cmake --build build
 ./build/veldt_tests
@@ -42,7 +42,7 @@ cmake --build build
 ./build/veldt_live
 ```
 
-At `1×`, one simulated day takes 2 minutes and uses ~2% of one CPU core. The live world autosaves to `out/world.veldt` every 2 minutes and on quit (`--new --seed 7` starts a fresh world).
+At `1×`, one simulated day takes 2 minutes and uses ~2% of one CPU core. The live world autosaves to `out/world.veldt` every 2 minutes and on quit (`--new --seed 7` starts a fresh world). The *Multi-core* checkbox (or `--threads N` headless) spreads thinking over up to 4 cores for faster fast-forward, with the exact same world; *Worlds & backups* saves, loads and deletes named backups.
 
 ### Mac app (`Veldt.app`)
 

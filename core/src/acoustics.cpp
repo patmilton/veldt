@@ -11,6 +11,7 @@
 // its line crosses.
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 #include "veldt/world.hpp"
@@ -28,6 +29,16 @@ float object_damping(const PhysicalProps& p) {
 }
 
 // Does the segment a -> a + d (|d|^2 = dd) pass within r of c?
+// Ids for obstacle-grid builds, unique across worlds, so a thread's stamps
+// know when the grid they were sized for is gone.
+std::atomic<uint64_t> next_occl_gen{0};
+struct VisitStamps {
+    std::vector<uint32_t> stamp;
+    uint32_t now = 0;
+    uint64_t gen = ~0ull;
+};
+thread_local VisitStamps visit_stamps;
+
 bool segment_hits(Vec2 a, Vec2 d, float dd, Vec2 c, float r) {
     const Vec2 ac = c - a;
     const float t = dd > 1e-8f ? std::clamp(ac.dot(d) / dd, 0.0f, 1.0f) : 0.0f;
@@ -40,43 +51,15 @@ void World::build_occluders() const {
     occl_built_for_ = tick_;
     occl_.clear();
     if (!cfg_.occlusion) return;
-    // Which stones and branches are wedged (the same rule as World::wedged,
-    // done with a sweep along x instead of every pair).
-    std::vector<uint32_t> solid;
-    for (size_t i = 0; i < objects_.size(); ++i) {
-        const Object& o = objects_[i];
-        if (o.alive && o.held_by == 0 && (o.kind == obj::kStone || o.kind == obj::kBranch)) solid.push_back(static_cast<uint32_t>(i));
-    }
-    std::sort(solid.begin(), solid.end(), [&](uint32_t a, uint32_t b) {
-        return objects_[a].pos.x < objects_[b].pos.x || (objects_[a].pos.x == objects_[b].pos.x && a < b);
-    });
-    std::vector<uint8_t> touching(objects_.size(), 0);
-    const float reach = 2.0f * kObjectRadius[obj::kBranch] + kTouching;
-    for (size_t a = 0; a < solid.size(); ++a) {
-        const Object& p = objects_[solid[a]];
-        for (size_t b = a + 1; b < solid.size(); ++b) {
-            const Object& q = objects_[solid[b]];
-            if (q.pos.x - p.pos.x >= reach) break;
-            const float d = kObjectRadius[p.kind] + kObjectRadius[q.kind] + kTouching;
-            if ((q.pos - p.pos).len2() < d * d) {
-                touching[solid[a]] = static_cast<uint8_t>(std::min(2, touching[solid[a]] + 1));
-                touching[solid[b]] = static_cast<uint8_t>(std::min(2, touching[solid[b]] + 1));
-            }
-        }
-    }
+    // Which stones and branches are wedged (World::wedged, shared with
+    // shelter_at through the derived wedged flags).
+    refresh_wedged();
     for (size_t i = 0; i < objects_.size(); ++i) {
         const Object& o = objects_[i];
         if (!o.alive || o.held_by != 0 || o.thrown_by != 0) continue;
         float damp = cfg_.occl_object * object_damping(object_props(o));
         if (damp <= 0.0f) continue;
-        if (o.kind == obj::kStone || o.kind == obj::kBranch) {
-            bool stuck = touching[i] >= 2;
-            for (size_t t = 0; !stuck && t < trees_.size(); ++t) {
-                const float d = kObjectRadius[o.kind] + kTrunkRadius + kTouching;
-                stuck = (trees_[t].pos - o.pos).len2() < d * d;
-            }
-            if (stuck) damp *= cfg_.occl_wedged;
-        }
+        if (wedged_[i]) damp *= cfg_.occl_wedged;
         occl_.push_back({o.pos, kObjectRadius[o.kind], damp, 0});
     }
     for (const auto& t : trees_) {
@@ -105,7 +88,8 @@ void World::build_occluders() const {
     }
     for (size_t c = 1; c <= cells; ++c) occl_cell_start_[c] += occl_cell_start_[c - 1];
     occl_items_.resize(occl_cell_start_[cells]);
-    std::vector<uint32_t> cursor(occl_cell_start_.begin(), occl_cell_start_.end() - 1);
+    std::vector<uint32_t>& cursor = occl_cursor_;
+    cursor.assign(occl_cell_start_.begin(), occl_cell_start_.end() - 1);
     for (size_t k = 0; k < occl_.size(); ++k) {
         int x0, x1, y0, y1;
         span(occl_[k].pos.x, occl_[k].r, x0, x1);
@@ -113,8 +97,7 @@ void World::build_occluders() const {
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) occl_items_[cursor[static_cast<size_t>(y * occl_dim_ + x)]++] = static_cast<uint32_t>(k);
     }
-    occl_stamp_.assign(occl_.size(), 0u);
-    occl_stamp_now_ = 0;
+    occl_gen_ = next_occl_gen.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
 float World::sound_transmission(Vec2 from, Vec2 to, float pitch, uint64_t skip_a, uint64_t skip_b) const {
@@ -143,11 +126,20 @@ float World::sound_transmission(Vec2 from, Vec2 to, float pitch, uint64_t skip_a
     // Things on the ground: walk the grid cells the line crosses.
     if (occl_built_for_ != tick_) build_occluders();
     if (occl_.empty()) return std::exp(-damp * scale);
-    if (++occl_stamp_now_ == 0) {  // wrapped: clear the stamps
-        std::fill(occl_stamp_.begin(), occl_stamp_.end(), 0u);
-        occl_stamp_now_ = 1;
+    // Visit stamps are per thread, so calls from the think pool never share
+    // a write (they only dedupe obstacles spanning several cells).
+    VisitStamps& vs = visit_stamps;
+    if (vs.gen != occl_gen_ || vs.stamp.size() != occl_.size()) {
+        vs.stamp.assign(occl_.size(), 0u);
+        vs.now = 0;
+        vs.gen = occl_gen_;
     }
-    const uint32_t stamp = occl_stamp_now_;
+    if (++vs.now == 0) {  // wrapped: clear the stamps
+        std::fill(vs.stamp.begin(), vs.stamp.end(), 0u);
+        vs.now = 1;
+    }
+    const uint32_t stamp = vs.now;
+    uint32_t* const occl_stamp_ = vs.stamp.data();
     auto cell_of = [&](float v) { return std::clamp(static_cast<int>(std::floor(v / kOcclCell)), 0, occl_dim_ - 1); };
     int x = cell_of(from.x), y = cell_of(from.y);
     const int xe = cell_of(to.x), ye = cell_of(to.y);

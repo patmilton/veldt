@@ -26,11 +26,11 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 146 tests today
+cmake --build build && ./build/veldt_tests                 # 149 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
-./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
-./build/veldt_bench 60 SEED on|off [shelter 1|0] [key=value ...]  # benchmark in thirds; overrides e.g. fire=0 food_rate_end=16
+./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
+./build/veldt_bench 60 SEED on|off [shelter 1|0] [key=value ...]  # benchmark in thirds; overrides e.g. fire=0 food_rate_end=16, threads=4
 tools/mac/build_app.sh                                     # rebuilds ~/Applications/Veldt.app (swiftc, no Xcode)
 ```
 
@@ -50,6 +50,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `soil.cpp`: soil grid and wind.
   - `shelter.cpp`: windbreak, enclosure (smooth per-side curve since v19), shade (v19), felt temperature.
   - `terrain.cpp`: hills.
+  - `parallel.cpp/.hpp`: the process-wide thread pool behind `World::set_threads` (`parallel_for`).
   - `acoustics.cpp`: sound through obstacles (v18): the per-tick obstacle grid, `sound_transmission()`, `heard_loudness_at()`.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
@@ -232,6 +233,16 @@ Prompted by Patrick's 12-seed `reseed=0` check on v18: 0/12 reached day 100 (mea
 - **Sound grid:** `add_object`/`add_tree`/`add_creature` reset `occl_built_for_`.
 - **Tests:** `tests/test_shade.cpp` (shade in sun vs night, body in shade, smooth curve, wedged > loose, relief, no hard years before year 3, same-tick sound grid, v18 fixture). `a_tree_alone_is_a_small_enclosure_...` in `test_body.cpp` now expects a small nonzero enclosure next to a trunk.
 - Not benchmarked: Patrick runs a 10-seed sweep himself next. Things to look for: `mufN > 0` (sheltered callers), shelter ratio vs baseline in summer, thirst deaths in summer, coat spread, and how many worlds pass day 30.
+
+## Engine speed and backup UX (Dec 13, still v19)
+
+Patrick skipped the slow Milestone 2.4 sweep (enough v19 data plus his own day 200+ live run) in favour of speed and backup polish. No physics, difficulty or format change; hashes unchanged (checked against the previous build on seed 1008 and a copy of his day-200 world).
+
+- **Multi-core think:** `World::set_threads(n)` (runtime only, default 1, not saved). `World::think_creatures()` in `world.cpp`: builds the sound grid, pre-draws noise and exploration normals from `rng_` in creature order, senses everyone in parallel (`sense(..., &seen_idx)`), then decides (`World::decide`) in waves so the one cross-creature read (`in::kNeighborResting`, the nearest seen creature's *fresh* rest output if it comes earlier in the list) matches the sequential loop. `sound_transmission()` keeps visit stamps `thread_local`, keyed by `occl_gen_`. Anything new read in `sense()` must stay read-only, or be added to the wave rule if it reads another creature's state that `decide()` writes. `tests/test_threads.cpp` catches violations (verified by breaking the wave rule: it fails).
+- **Speed:** fresh 150-creature world ≈2.5× at 4–6 threads; a mature ~80–100 world ≈1.3–1.5× (acting, collisions and upkeep stay single-core). Biggest single-core cost left in a mature world: the grab and shove loops over all objects in `act_hands` (they call `wedged()` live because objects move during the act pass). A spatial index that stays exact while objects move would be the next step.
+- **Wedged flags:** `refresh_wedged()` (body.cpp) equals `wedged()` for every object. Trusted by `wedged_at(i)` only inside `wedged_window_` (the metabolism loop and `record_stats`) and rebuilt if the object or tree count changed; elsewhere `wedged_at` calls `wedged()`.
+- **Live page:** *Multi-core* checkbox (`cmd=multicore&on=1`, up to 4 cores, kept across new/loaded worlds, off at startup). *Worlds & backups*: **Save backup** (`cmd=save_backup&name=`; unique file next to `world.veldt`, never overwrites), **Delete** (`cmd=delete_backup&file=`; `is_safe_filename`, `.veldt`/`.veldt.bak` only, never the active world file), and *Start new world* / *Load* skip the `world-before-day-N` copy when the current world has 0 alive (dialog and notice say so).
+- **Docs:** ROADMAP gains Milestone 2.5 (viewer, charts and speed UX polish) before Milestone 3; 2.4 is deferred.
 
 ## Open ideas (not started)
 

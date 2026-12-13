@@ -26,7 +26,7 @@
           <button data-x="1" title="Real time">1×</button>
           <button data-x="5">5×</button>
           <button data-x="20">20×</button>
-          <button data-x="0" title="As fast as one processor core allows">Max</button>
+          <button data-x="0" title="As fast as the computer allows (one core, or several with Multi-core on)">Max</button>
         </span>
         <span class="status" id="status"></span>
       </div>
@@ -39,6 +39,7 @@
         <label class="check" title="When on, the world is never refilled from its best past creatures, so they can die out"><input type="checkbox" id="extinction"> Allow extinction</label>
         <label class="check" title="When on, creatures learn during their lives from what felt good or bad. What they learn is not passed on; only the learning gene is."><input type="checkbox" id="learning"> Lifetime learning</label>
         <label class="check" title="When on, dry ground can burn: lightning in summer storms and sparks from stone struck on stone light it, and it spreads with the wind."><input type="checkbox" id="fire"> Fire</label>
+        <label class="check" title="Think on several processor cores at once. Faster at 20× and Max, same world bit for bit, but the computer works harder and runs warmer. Off keeps a laptop cool at 1×–5×."><input type="checkbox" id="multicore"> Multi-core</label>
         <button id="lightning" title="Strike lightning at a random spot. It only catches if the ground there is dry, or it hits a tree.">Strike lightning</button>
       </div>
       <div class="extinct" id="extinct" hidden></div>
@@ -102,7 +103,11 @@
       </div>
       <div class="notice" id="notice"></div>
       <div class="backup-section">
-        <h3>Start from a backup</h3>
+        <h3>Backups</h3>
+        <div class="controls">
+          <button id="save-backup" title="Save a copy of this world as it is now, under its own name. The world keeps running.">Save backup</button>
+          <span class="explain">Load one to continue it; the running world is kept as a backup first (unless it has died out).</span>
+        </div>
         <div class="world-list" id="world-list"><span class="explain">Checking saved worlds…</span></div>
       </div>
     </section>
@@ -297,6 +302,10 @@ function showStatus() {
   $('extinction').checked = !s.reseed;
   if (s.learning != null) { $('learning').checked = s.learning; meta.learning = s.learning; }
   if (s.fire != null) { $('fire').checked = s.fire; meta.fire = s.fire; }
+  if (s.multicore != null) {
+    $('multicore').checked = s.multicore;
+    $('multicore').parentElement.title = `Think on up to ${s.cores} processor cores at once. Faster at 20× and Max, same world bit for bit, but the computer works harder and runs warmer. Off keeps a laptop cool at 1×–5×.`;
+  }
   $('extinct').hidden = !(s.extinct_day >= 0);
   if (s.extinct_day >= 0) $('extinct').textContent = `The creatures died out on day ${s.extinct_day.toFixed(1)}. Start a new world below, perhaps from a saved family.`;
   if (s.notice !== lastNotice) { lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); refreshWorlds(); }
@@ -375,15 +384,31 @@ async function refreshWorlds() {
   const el = $('world-list');
   if (!list.length) { el.innerHTML = '<span class="explain">No backup world files found yet.</span>'; return; }
   el.innerHTML = list.map(w => w.error
-    ? `<div class="world-row"><div class="w-info"><div class="w-name">${VV.esc(w.file)}</div><div class="w-meta">${VV.esc(w.error)}</div></div></div>`
-    : `<div class="world-row"><div class="w-info"><div class="w-name">${VV.esc(w.file)}</div><div class="w-meta">day ${w.day.toFixed(1)} · seed ${w.seed} · ${w.population} alive · ${w.size_kb} KB</div></div><button type="button" data-file="${VV.esc(w.file)}" data-day="${w.day.toFixed(1)}">Load</button></div>`).join('');
+    ? `<div class="world-row"><div class="w-info"><div class="w-name">${VV.esc(w.file)}</div><div class="w-meta">${VV.esc(w.error)}</div></div><span class="w-actions"><button type="button" class="danger" data-delete="${VV.esc(w.file)}" title="Delete this backup file">Delete</button></span></div>`
+    : `<div class="world-row"><div class="w-info"><div class="w-name">${VV.esc(w.file)}</div><div class="w-meta">day ${w.day.toFixed(1)} · seed ${w.seed} · ${w.population} alive · ${w.size_kb} KB</div></div><span class="w-actions"><button type="button" data-file="${VV.esc(w.file)}" data-day="${w.day.toFixed(1)}">Load</button><button type="button" class="danger" data-delete="${VV.esc(w.file)}" title="Delete this backup file">Delete</button></span></div>`).join('');
   for (const btn of el.querySelectorAll('button[data-file]')) {
     btn.onclick = () => {
       const f = btn.dataset.file, d = btn.dataset.day;
-      if (!confirm(`Load backup "${f}" (day ${d})? The current world will be saved as a backup first.`)) return;
+      if (!confirm(`Load backup "${f}" (day ${d})? ${keptNote('current')}`)) return;
       control('load_world', `&file=${encodeURIComponent(f)}`);
     };
   }
+  for (const btn of el.querySelectorAll('button[data-delete]')) {
+    btn.onclick = () => {
+      const f = btn.dataset.delete;
+      if (!confirm(`Delete the backup "${f}"? The file is removed from disk for good. The running world is not affected.`)) return;
+      control('delete_backup', `&file=${encodeURIComponent(f)}`);
+    };
+  }
+}
+
+// What happens to the running world when another replaces it: kept as a
+// backup, or (when no one is left alive) discarded.
+function keptNote(which) {
+  const dead = status && status.population === 0;
+  return dead
+    ? `The ${which} world has died out (0 alive), so it will be discarded, not kept as a backup.`
+    : `The ${which} world will be saved and kept as a backup file first.`;
 }
 
 async function refreshHighlights() {
@@ -425,6 +450,13 @@ $('extinction').onchange = e => control('extinction', `&on=${e.target.checked ? 
 $('learning').onchange = e => control('learning', `&on=${e.target.checked ? 1 : 0}`);
 $('fire').onchange = e => control('fire', `&on=${e.target.checked ? 1 : 0}`);
 $('lightning').onclick = () => control('lightning', '');
+$('multicore').onchange = e => control('multicore', `&on=${e.target.checked ? 1 : 0}`);
+$('save-backup').onclick = () => {
+  const day = status ? Math.floor(status.day) : 0;
+  const name = prompt('Name for this backup (letters, digits, - and _):', `seed-${meta.seed}-day-${day}`);
+  if (name === null) return;
+  control('save_backup', `&name=${encodeURIComponent(name)}`);
+};
 const saveAs = by => {
   if (selected == null) return;
   const name = prompt(by === 'species' ? 'Name for this species:' : 'Name for this family:', `Day ${Math.floor(curr.t / (meta.ticks_per_second * meta.seconds_per_day))} ${by}`);
@@ -437,7 +469,7 @@ $('new-world').onclick = () => {
   if (picked.length > 4) { $('notice').textContent = 'Pick at most four families.'; return; }
   const seed = Math.max(1, Math.floor(+$('new-seed').value || 1));
   const what = picked.length ? `${picked.length} saved famil${picked.length > 1 ? 'ies' : 'y'}` : 'random creatures';
-  if (!confirm(`Start a new world (map seed ${seed}) with ${what}? The current world is saved and kept as a backup file.`)) return;
+  if (!confirm(`Start a new world (map seed ${seed}) with ${what}? ${keptNote('current')}`)) return;
   control('new_world', `&seed=${seed}&extinct=${$('new-extinct').checked ? 1 : 0}&families=${encodeURIComponent(picked.join(','))}`);
 };
 window.addEventListener('resize', () => charts && charts.draw());

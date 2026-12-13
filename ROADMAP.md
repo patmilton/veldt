@@ -13,7 +13,7 @@ Repository: https://github.com/patmilton/veldt
 3. **Problems before solutions.** A behavior only evolves if the world poses a problem that the behavior solves. Every emergence goal below is paired with the pressure that makes it pay off.
 4. **Deterministic core.** Fixed timestep and seeded random streams. The same seed and settings give the same world, tick for tick — enabling replays, reproducible tests and compact save/load.
 5. **Measure, don't guess.** Every emergence goal has a metric. Highlights and benchmarks run on metrics, not hand-written story rules.
-6. **Cool by default.** One or two threads while watching. Multi-core runs only on explicit fast-forward.
+6. **Cool by default.** One thread while watching. Multi-core (deterministic, same world bit for bit) only when switched on.
 
 ## Targets
 
@@ -54,12 +54,27 @@ Four sequential passes to unlock complex multi-step behaviors (deliberate shelte
 - [x] **2.3 — Acoustics & communication** *(v17: call pitch actuator, pitch-dependent range and cost, heard-pitch sense, wolves hearing calls by side; plus the two 2.2 fixes: value guess ignores noise and fades gently, mostly-fast founder neurons. See docs/benchmark-2026-12-13d.md)*
   - Call pitch / loudness physics paired with **wolf hearing** — low loud calls travel far (reaching distant mates and kin, but alerting wolves), while high soft calls stay local.
 - [x] **2.3b — Call tone & sound through obstacles** *(v18: tone actuator and heard-tone sense, property-based occlusion by objects, wedged piles, trunks, canopies, hills and bodies with pitch-dependent diffraction, smooth fade of heard pitch/tone, no learning on silent call qualities, deep calls 58 units vs 40-unit wolf scent, callers list. See docs/CHANGELOG.md)*
-- [ ] **2.4 — Long-run emergence benchmark (300–500 days)**
+- [x] **2.3c — Shade, smooth shelter, felt relief, safe founding years** *(v19)*
+- [ ] **2.4 — Long-run emergence benchmark (300–500 days)** *(deferred, Dec 13: enough v19 multi-seed data and a Day 200+ live run for now)*
   - Run multi-seed 300–500 day benchmarks to measure nut-shell arms races, fruit-calorie evolution, deliberate sheltering/piling, winter fire warming/torches, and alarm calls.
+- [x] **Engine speed & backup UX** *(Dec 13, still v19, same worlds bit for bit)*
+  - Optional deterministic **multi-core think** (`World::set_threads`, live *Multi-core* checkbox, `--threads N`, `threads=N`): bit-for-bit the same world as one thread; about 2.5× faster on a fresh 150-creature world and 1.3–1.5× on a mature ~80–100 world (the rest of the tick stays on one core). Off by default.
+  - Shared per-tick wedged flags for shelter and sound, reusable sound-grid buffers.
+  - *Worlds & backups:* **Save backup** of the running world, **Delete** per backup (never the active `world.veldt`), and no automatic backup of a world that has died out.
 
 **Emergence scorecard:**
 - *Achieved:* 48× foraging skill, wolf-fighting & body-size arms races, 25–30% mate choice, herbivore diet optimization, upward evolution of lifetime learning (`plasticity`), living plant hardiness evolution, held-tool nut cracking.
 - *Target for Milestone 2:* deliberate shelter-seeking & wedged piles/stone rings, fruit knocking, winter fire warming & torches, meaningful alarm/mate calls.
+
+---
+
+## Milestone 2.5 — Viewer, Charts & Speed UX Polish
+
+Viewer-only polish before the 3D milestone (no simulation changes):
+
+- **Charts:** declutter and simplify the live charts: fewer lines per chart, clearer default tabs, consistent smoothing and units, and hide series that have no data yet.
+- **Speed controls:** smoother, more intuitive speed choices with a target speed and live feedback on the speed actually reached, instead of jumpy *Max* swings; make clear when *Multi-core* would help.
+- **General viewer polish:** tidier controls and cards, clearer notices, and small quality-of-life fixes found while watching long runs.
 
 ---
 

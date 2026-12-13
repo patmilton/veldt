@@ -1,10 +1,12 @@
 // Controlled benchmark: one fresh world, summarised in thirds so trends show
 // (rising = emerging, flat or falling = accidental).
 //
-// usage: veldt_bench DAYS SEED on|off [shelter 1|0] [key=value ...]
+// usage: veldt_bench DAYS SEED on|off [shelter 1|0] [key=value ...] [threads=N]
 //   on|off      lifetime learning
 //   key=value   overrides a Config field from the list below, e.g.
 //               learn_explore=0.1 fire=0 food_rate_end=16
+//   threads=N   think on N threads (runtime only; the world is the same bit for bit)
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -45,15 +47,18 @@ bool apply_override(Config& c, const std::string& kv) {
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: veldt_bench DAYS SEED on|off [shelter 1|0] [key=value ...]\n");
+        std::fprintf(stderr, "usage: veldt_bench DAYS SEED on|off [shelter 1|0] [key=value ...] [threads=N]\n");
         return 2;
     }
     const int days = std::atoi(argv[1]);
     Config c; c.seed = std::strtoull(argv[2], nullptr, 10);
     c.learning = std::string(argv[3]) == "on";
     std::string extra;
+    int threads = 1;
     for (int i = 4; i < argc; ++i) {
-        if (std::strchr(argv[i], '=')) {
+        if (std::strncmp(argv[i], "threads=", 8) == 0) {
+            threads = std::max(1, std::atoi(argv[i] + 8));
+        } else if (std::strchr(argv[i], '=')) {
             if (!apply_override(c, argv[i])) { std::fprintf(stderr, "unknown override %s\n", argv[i]); return 2; }
             extra += std::string(" ") + argv[i];
         } else if (i == 4) {
@@ -61,6 +66,7 @@ int main(int argc, char** argv) {
         }
     }
     World w(c);
+    w.set_threads(threads);
     const int tpd = static_cast<int>(c.ticks_per_day());
     int extinct_day = -1;
     for (int d = 0; d < days; ++d) {

@@ -1,4 +1,5 @@
 #include "veldt/world.hpp"
+#include "parallel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -157,7 +158,7 @@ void World::step() {
         if (call_loud_[i] > 0.0f) callers_.push_back(static_cast<uint32_t>(i));
         willing_[i] = creatures_[i].act[out::kReproduce] > 0.5f && can_mate(creatures_[i]);
     }
-    for (auto& c : creatures_) think(c);
+    think_creatures();
     const bool wolves_think = cfg_.wolf_think_every <= 1 || tick_ % static_cast<uint64_t>(cfg_.wolf_think_every) == 0;
     if (wolves_think) for (auto& w : wolves_) think_wolf(w);
     if (wolves_think) for (auto& z : grazers_) think_grazer(z);
@@ -170,8 +171,12 @@ void World::step() {
     // 4. Bodies push each other apart.
     resolve_collisions();
 
-    // 5. Metabolism, ageing, death.
+    // 5. Metabolism, ageing, death. Nothing moves here, so shelter can
+    // share one set of wedged flags.
+    wedged_window_ = true;
+    wedged_ok_ = false;
     for (auto& c : creatures_) metabolize(c, dt);
+    wedged_window_ = false;
     for (auto& w : wolves_) metabolize_wolf(w, dt);
     for (auto& z : grazers_) metabolize_grazer(z, dt);
     win_creature_ticks_ += creatures_.size();
@@ -377,7 +382,7 @@ float World::vision_upkeep(const Genome& g) const {
     return cfg_.vision_cost * g.vision * std::pow(std::max(0.1f, g.fov) / cfg_.fov_base, cfg_.fov_cost_exp);
 }
 
-std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use_hashes) const {
+std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use_hashes, int* seen_idx) const {
     std::array<float, kInputs> x{};
     const Genome& g = c.genome;
     const Vec2 fwd = Vec2::from_angle(c.heading);
@@ -469,6 +474,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         x[in::kNeighborAte] = seen->ate ? 1.0f : 0.0f;
         x[in::kNeighborResting] = seen->act[out::kRest] > 0.5f ? 1.0f : 0.0f;
     }
+    if (seen_idx) *seen_idx = seen ? static_cast<int>(seen - creatures_.data()) : -1;
     // Shelter: what this spot feels like (from the last body update).
     if (cfg_.temperature) x[in::kAmbientTemp] = std::clamp(c.felt_temp, -1.0f, 1.0f);
     if (cfg_.wind) x[in::kLocalWind] = std::clamp(wind_strength_ * exposure(c.pos) * (1.0f - c.windbreak), 0.0f, 1.0f);
@@ -629,13 +635,20 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
 }
 
 void World::think(Creature& c) {
-    const bool learns = cfg_.learning && cfg_.heredity && c.genome.plasticity > 0.0f;
+    const bool learn = learns(c);
     const auto x = sense(c, rng_.range(-1.0f, 1.0f));
+    std::array<float, kOutputs> normals{};
+    if (learn)
+        for (auto& v : normals) v = rng_.normal();
+    decide(c, x, normals, learn);
+}
+
+void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learn) {
     auto raw = c.brain.step(c.genome, x);
     // Learning (v16) runs after the step, so the surprise is judged against
     // the value of the state just entered. This tick's outputs already used
     // the links as they were.
-    if (learns) {
+    if (learn) {
         c.brain.learn(c.genome, c.health / c.max_health, cfg_);
     }
     // A learner tries small random variations on what its brain says, and
@@ -643,7 +656,7 @@ void World::think(Creature& c) {
     // The variation drifts smoothly (lasting about learn_explore_tau) so a
     // try lasts long enough to matter, and it fades with age.
     std::array<float, kOutputs> wobble{};
-    if (learns) {
+    if (learn) {
         const float tau = cfg_.learn_explore_tau;
         const float a = tau > 0.0f ? std::exp(-cfg_.dt() / tau) : 0.0f;
         const float b = std::sqrt(1.0f - a * a);
@@ -651,7 +664,7 @@ void World::think(Creature& c) {
         const float amp = cfg_.learn_explore * std::min(1.0f, c.genome.plasticity) * (1.0f - (1.0f - cfg_.learn_explore_old) * life);
         for (int o = 0; o < kOutputs; ++o) {
             float& e = c.explore[static_cast<size_t>(o)];
-            e = a * e + b * rng_.normal();
+            e = a * e + b * normals[static_cast<size_t>(o)];
             wobble[static_cast<size_t>(o)] = e;
             raw[static_cast<size_t>(o)] += amp * e;
         }
@@ -665,10 +678,79 @@ void World::think(Creature& c) {
     c.act[out::kReproduce] = sigmoid(raw[out::kReproduce]);
     c.act[out::kPitch] = sigmoid(raw[out::kPitch]);
     c.act[out::kTone] = std::tanh(raw[out::kTone]);
-    if (learns) {
+    if (learn) {
         // A silent creature's call qualities did nothing: no credit for them (v18).
         if (c.act[out::kSignal] <= 0.5f) wobble[out::kPitch] = wobble[out::kTone] = 0.0f;
         c.brain.trace(c.genome, wobble, cfg_);
+    }
+}
+
+// Every creature thinks. With one thread, in index order. With more, the
+// same world comes out bit for bit:
+//  - the random draws (sense noise, then exploration if it learns) are taken
+//    from rng_ first, in index order, exactly as the sequential loop takes them;
+//  - the derived obstacle grid is built first, so sensing only reads;
+//  - sensing runs for everyone at once (it reads the start-of-tick world);
+//  - the one sense that reads another creature's fresh decision (whether the
+//    nearest creature in sight rests: an earlier creature has already
+//    decided this tick, a later one has not) is honoured by deciding in
+//    waves: a creature whose nearest seen creature comes earlier in the list
+//    decides in the wave after that creature's.
+void World::think_creatures() {
+    const size_t n = creatures_.size();
+    if (threads_ <= 1 || n < 16) {
+        for (auto& c : creatures_) think(c);
+        return;
+    }
+    if (cfg_.occlusion && occl_built_for_ != tick_) build_occluders();
+    par_x_.resize(n);
+    par_normals_.resize(n);
+    par_noise_.resize(n);
+    par_seen_.resize(n);
+    par_level_.resize(n);
+    par_learns_.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        const bool l = learns(creatures_[i]);
+        par_learns_[i] = l ? 1 : 0;
+        par_noise_[i] = rng_.range(-1.0f, 1.0f);
+        par_normals_[i] = {};
+        if (l)
+            for (auto& v : par_normals_[i]) v = rng_.normal();
+    }
+    parallel_for(threads_, n, [&](size_t i) {
+        int seen = -1;
+        par_x_[i] = sense(creatures_[i], par_noise_[i], true, &seen);
+        par_seen_[i] = seen;
+    });
+    // Waves.
+    int top = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const int s = par_seen_[i];
+        par_level_[i] = (s >= 0 && static_cast<size_t>(s) < i) ? par_level_[static_cast<size_t>(s)] + 1 : 0;
+        top = std::max(top, par_level_[i]);
+    }
+    par_level_start_.assign(static_cast<size_t>(top) + 2, 0u);
+    for (size_t i = 0; i < n; ++i) ++par_level_start_[static_cast<size_t>(par_level_[i]) + 1];
+    for (size_t l = 1; l < par_level_start_.size(); ++l) par_level_start_[l] += par_level_start_[l - 1];
+    par_order_.resize(n);
+    {
+        std::vector<uint32_t> fill(par_level_start_.begin(), par_level_start_.end() - 1);
+        for (size_t i = 0; i < n; ++i) par_order_[fill[static_cast<size_t>(par_level_[i])]++] = static_cast<uint32_t>(i);
+    }
+    auto decide_one = [&](size_t i) {
+        Creature& c = creatures_[i];
+        const int s = par_seen_[i];
+        if (s >= 0 && static_cast<size_t>(s) < i)
+            par_x_[i][in::kNeighborResting] = creatures_[static_cast<size_t>(s)].act[out::kRest] > 0.5f ? 1.0f : 0.0f;
+        decide(c, par_x_[i], par_normals_[i], par_learns_[i] != 0);
+    };
+    for (int l = 0; l <= top; ++l) {
+        const uint32_t a = par_level_start_[static_cast<size_t>(l)], b = par_level_start_[static_cast<size_t>(l) + 1];
+        if (b - a < 8) {
+            for (uint32_t k = a; k < b; ++k) decide_one(par_order_[k]);
+        } else {
+            parallel_for(threads_, b - a, [&](size_t k) { decide_one(par_order_[a + k]); });
+        }
     }
 }
 
@@ -1495,6 +1577,13 @@ void World::reseed_if_needed() {
 // ---------------------------------------------------------------------------
 
 void World::record_stats() {
+    // Stats only look: nothing moves while they are taken, so shelter can
+    // share one set of wedged flags.
+    struct Window {
+        World& w;
+        explicit Window(World& world) : w(world) { w.wedged_window_ = true; w.wedged_ok_ = false; }
+        ~Window() { w.wedged_window_ = false; }
+    } window(*this);
     StatsSample s;
     s.tick = tick_;
     s.day = day();

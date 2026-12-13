@@ -60,6 +60,8 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
 .world-row .w-name { font-weight: 600; word-break: break-word; }
 .world-row .w-meta { color: var(--muted); }
 .world-row button { padding: 3px 10px; font-size: 12px; flex-shrink: 0; }
+.world-row .w-actions { display: inline-flex; gap: 6px; flex-shrink: 0; }
+.world-row button.danger { color: #c0492f; }
 .hl-list { display: flex; flex-direction: column; gap: 6px; max-height: 190px; overflow-y: auto; margin-top: 8px; }
 .hl-row { display: flex; align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: 8px; background: var(--bg); font-size: 12px; }
 .hl-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }

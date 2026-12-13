@@ -474,6 +474,12 @@ public:
     void set_reseed(bool on) { cfg_.reseed = on; }
     // Switch lifetime learning on or off for this world.
     void set_learning(bool on) { cfg_.learning = on; }
+    // Threads for the think phase (runtime only, not saved in Config). With
+    // n > 1 and at least 16 creatures, sensing and deciding run on a small
+    // persistent thread pool; the result is bit-for-bit the same world as
+    // with 1 thread (same RNG stream, same order of effects).
+    void set_threads(int n) { threads_ = n < 1 ? 1 : n; }
+    int threads() const { return threads_; }
 
     // Setup helpers for tests and, later, god tools.
     uint64_t add_creature(const Genome& g, Vec2 pos, float heading, float energy_fraction,
@@ -495,7 +501,15 @@ private:
     void spawn_food(float dt);
     Vec2 random_food_position();
     void think(Creature& c);
-    std::array<float, kInputs> sense(const Creature& c, float noise, bool use_hashes = true) const;
+    // Every creature thinks; on the thread pool when threads_ > 1 (see set_threads).
+    void think_creatures();
+    // The rest of think() after sensing: brain step, learning, outputs.
+    // normals are the exploration draws (used only when learns).
+    void decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learns);
+    bool learns(const Creature& c) const { return cfg_.learning && cfg_.heredity && c.genome.plasticity > 0.0f; }
+    // seen_idx, if given, receives the index of the nearest creature in
+    // sight (whose resting flag fills in::kNeighborResting), or -1.
+    std::array<float, kInputs> sense(const Creature& c, float noise, bool use_hashes = true, int* seen_idx = nullptr) const;
     void act(Creature& c, float dt);
     void try_reproduce(Creature& c);
     bool ready_to_breed(const Creature& c) const;
@@ -585,11 +599,30 @@ private:
     // whenever the tick has moved on since the last build (never saved).
     struct Occluder { Vec2 pos; float r = 0.0f, damp = 0.0f; uint64_t creature = 0; };
     mutable std::vector<Occluder> occl_;
-    mutable std::vector<uint32_t> occl_cell_start_, occl_items_, occl_stamp_;
-    mutable uint32_t occl_stamp_now_ = 0;
+    mutable std::vector<uint32_t> occl_cell_start_, occl_items_, occl_cursor_;
     mutable uint64_t occl_built_for_ = ~0ull;
+    mutable uint64_t occl_gen_ = 0;  // unique id of the current build (each thread keeps its own visit stamps)
     mutable int occl_dim_ = 0;
     void build_occluders() const;
+    // Wedged flags (World::wedged) for every object, derived once with a
+    // sweep along x instead of a scan per object. Trusted only inside a
+    // window where nothing moves (the metabolism pass, stats); outside one,
+    // wedged_at() asks World::wedged directly. Never saved.
+    mutable std::vector<uint8_t> wedged_;
+    mutable std::vector<uint32_t> wedged_order_;
+    mutable size_t wedged_objects_ = 0, wedged_trees_ = 0;
+    mutable bool wedged_ok_ = false;
+    bool wedged_window_ = false;
+    void refresh_wedged() const;
+    bool wedged_at(size_t i) const;
+    // Multi-core think (runtime only).
+    int threads_ = 1;
+    std::vector<std::array<float, kInputs>> par_x_;
+    std::vector<std::array<float, kOutputs>> par_normals_;
+    std::vector<float> par_noise_;
+    std::vector<int> par_seen_, par_level_;
+    std::vector<uint8_t> par_learns_;
+    std::vector<uint32_t> par_order_, par_level_start_;
     std::vector<uint8_t> willing_;   // ready and wanting to breed at the start of the tick (derived, not saved)
     std::vector<Food> food_;
     std::vector<FoodPatch> patches_;

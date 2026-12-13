@@ -50,7 +50,8 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
     float block = 0.0f;
     float side[kEnclosureSides] = {};
     float open_sky = 1.0f;  // share of the sun getting through
-    for (const auto& o : objects_) {
+    for (size_t i = 0; i < objects_.size(); ++i) {
+        const Object& o = objects_[i];
         if (o.held_by != 0) continue;
         const Vec2 d = o.pos - p;
         const float d2 = d.len2();
@@ -61,7 +62,7 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
         if (dist < E && b >= 0.2f) {
             // Like a trunk, an object closes each side its body reaches into
             // (one, or two when it straddles a boundary).
-            const float close = wedged(o) ? 1.0f : kLooseClose;
+            const float close = wedged_at(i) ? 1.0f : kLooseClose;
             const float a = std::atan2(d.y, d.x);
             const float half = std::min(kPi / kEnclosureSides, std::asin(std::min(1.0f, kObjectRadius[o.kind] / dist)));
             const int s0 = side_of(Vec2::from_angle(a - half)), s1 = side_of(Vec2::from_angle(a + half));

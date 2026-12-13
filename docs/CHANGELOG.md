@@ -1,8 +1,28 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.3c (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.3c and the engine-speed pass (newest first).
 
 ---
+
+## Engine speed and backup UX (Dec 13, still save format v19)
+
+No change to physics, difficulty or the save format; every world runs bit for bit as before (checked by `World::hash()` on a fresh seed-1008 world and a copy of Patrick's day-200 world, 1,500–3,000 ticks each).
+
+- **Optional multi-core think (`World::set_threads(n)`, runtime only, not in Config).** With n > 1 and at least 16 creatures, the think phase runs on a small persistent thread pool (`core/src/parallel.cpp`, no threads created per tick):
+  - the obstacle grid for sound (and its wedged flags) is built first, so sensing only reads the world;
+  - each creature's sense noise and, for learners, its 9 exploration draws are taken from `rng_` first, in creature order, exactly as the one-thread loop takes them;
+  - sensing runs for everyone at once; `sound_transmission()` keeps its visit stamps per thread (`thread_local`), so nothing shared is written;
+  - deciding (brain step, learning, outputs) runs in waves: the one sense that reads another creature's fresh decision (whether the nearest creature in sight rests: an earlier creature in the list has already decided this tick, a later one has not) is honoured by letting a creature decide in the wave after the creature it saw.
+  - **Result:** the same world as one thread, bit for bit (`tests/test_threads.cpp`: 360 ticks of a busy 150-creature world with learning, wolves from day 0, fire, shelter, stone rings and calls at 1 vs 4 threads; a v18 fixture at 3 threads; save at 4 threads and resume at 1).
+  - **Speed (M-series MacBook, short runs):** fresh 150-creature world (seed 1008, first 1,500 ticks) 1.24 → ~0.5 ms/tick (≈2.5×); a copy of Patrick's day-200 world (72 → 97 creatures, 3,000 ticks) 0.52 → ~0.35–0.40 ms/tick (≈1.3–1.5×). Little gain past 3–4 threads: acting, collisions and body upkeep stay on one core.
+  - **Where:** the live page's **Multi-core** checkbox (off by default; uses up to 4 cores), `veldt_headless --threads N`, `veldt_bench ... threads=N`.
+- **Shared wedged flags.** `World::refresh_wedged()` computes `World::wedged` for every object with one sweep along x. Sound's obstacle grid uses it every tick, and `shelter_at()` uses it during the metabolism pass and stats (where nothing moves), instead of a scan over all objects and trees per nearby stone. Shoving and collisions still ask `wedged()` live, because objects move during those passes. On today's worlds this barely shows (few stones lie within enclosure range of a body); the main single-core cost found in a profile is the grab/shove scans in `act_hands`.
+- **Reusable sound buffers.** `build_occluders()` keeps its wedged, cursor and stamp buffers between ticks instead of allocating them every tick.
+- **Backups (live page, *Worlds & backups*):**
+  - **Save backup** writes a snapshot of the running world under a name you choose (default `seed-<seed>-day-<day>`) as a new `.veldt` file next to `world.veldt`; it never overwrites a file and the world keeps running.
+  - **Delete** next to each backup, after a confirmation. The server only deletes plain `.veldt`/`.veldt.bak` file names in the world's folder and never the active `world.veldt`.
+  - **No backups of dead worlds.** *Start new world* and *Load* keep the current world as `world-before-day-N.veldt` only if anyone is alive in it; a world that has died out is discarded. The confirmation dialog and the notice say which will happen.
+- 149 tests.
 
 ## Shade, smooth shelter, felt relief and safe founding years (Milestone 2.3c, save format v19)
 

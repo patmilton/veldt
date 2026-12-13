@@ -41,6 +41,7 @@ struct Options {
     std::string save_path;
     bool seed_given = false;
     bool no_wolves = false;
+    int threads = 1;             // think-phase threads (same world bit for bit)
 };
 
 struct AssayResult {
@@ -65,6 +66,7 @@ void usage() {
         "  --record-every K    ticks between recorded frames (default 6)\n"
         "  --clip-seconds S    length of each recorded clip (default 60)\n"
         "  --assay N           foraging assay on N creatures vs N random brains (default 60, 0 = off)\n"
+        "  --threads N         think on N threads (default 1; the world is the same bit for bit)\n"
         "  --quiet             only print the summary\n";
 }
 
@@ -82,6 +84,7 @@ bool parse(int argc, char** argv, Options& o) {
         else if (a == "--days") o.days = std::strtof(next(), nullptr);
         else if (a == "--control") o.control = true;
         else if (a == "--quiet") o.quiet = true;
+        else if (a == "--threads") o.threads = std::max(1, std::atoi(next()));
         else if (a == "--assay") o.assay = std::max(0, std::atoi(next()));
         else if (a == "--csv") o.csv_path = next();
         else if (a == "--html") o.html_path = next();
@@ -218,6 +221,7 @@ int main(int argc, char** argv) {
         loaded.emplace(cfg);
     }
     World& world = *loaded;
+    world.set_threads(o.threads);
     const Config& cfg = world.config();
     const bool control = !cfg.heredity;
 

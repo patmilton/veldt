@@ -132,6 +132,7 @@ struct Shared {
     bool reseed = true;
     bool learning = true;
     bool fire = true;
+    bool multicore = false;      // think on several cores (runtime only, off by default to stay cool)
     uint64_t world_number = 0;   // changes when a new world starts, so the page reloads
 };
 
@@ -145,6 +146,30 @@ fs::path families_dir(const Options& o) { return world_dir(o) / "families"; }
 bool is_safe_filename(const std::string& f) {
     return !f.empty() && f.find('/') == std::string::npos && f.find('\\') == std::string::npos &&
            f.find("..") == std::string::npos && f[0] != '.';
+}
+
+// Cores the "Multi-core" switch uses: up to 4. Timing on an M-series
+// laptop (Dec 2026) showed no gain past 3-4 threads, since the rest of the
+// tick stays on one core; fewer threads keep the machine cooler.
+int multicore_threads() { return std::max(1, std::min(4, static_cast<int>(std::thread::hardware_concurrency()))); }
+
+// A manual backup's file: the given name (letters, digits, space, - and _
+// only), or seed-<seed>-day-<day>; never one that exists already.
+fs::path unique_named_backup_path(const Options& o, const std::string& name, const World& w) {
+    std::string base;
+    for (char ch : name)
+        if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_') base += ch;
+        else if (ch == ' ') base += '-';
+    if (base.size() > 60) base.resize(60);
+    while (!base.empty() && (base.back() == '-' || base.front() == '-')) {
+        if (base.back() == '-') base.pop_back();
+        else base.erase(base.begin());
+    }
+    if (base.empty()) base = "seed-" + std::to_string(w.config().seed) + "-day-" + std::to_string(static_cast<int>(w.day()));
+    fs::path p = world_dir(o) / (base + ".veldt");
+    for (int k = 2; fs::exists(p) || p.filename() == fs::path(o.world_path).filename(); ++k)
+        p = world_dir(o) / (base + "-" + std::to_string(k) + ".veldt");
+    return p;
 }
 
 fs::path unique_backup_path(const Options& o, float day) {
@@ -564,6 +589,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
     uint64_t saved_tick = world.tick();
     std::thread assay_worker;
     HighlightTracker highlights;
+    bool multicore = false;  // the page's "Multi-core" switch (runtime only)
     highlights.reset(world);
     {
         std::lock_guard<std::mutex> lk(sh.mu);
@@ -649,13 +675,66 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.notice = msg;
                 sh.families_json = list;
+            } else if (part[0] == "multicore" && part.size() == 2) {
+                multicore = part[1] == "1";
+                world.set_threads(multicore ? multicore_threads() : 1);
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.multicore = multicore;
+            } else if (part[0] == "save_backup" && part.size() == 2) {
+                // A snapshot of the running world under its own name; the
+                // world keeps running from where it is.
+                const fs::path p = unique_named_backup_path(o, part[1], world);
+                std::string err;
+                char day_buf[32];
+                std::snprintf(day_buf, sizeof day_buf, "%.1f", static_cast<double>(world.day()));
+                const bool ok = world.save(p.string(), &err);
+                const std::string worlds = list_worlds(o);
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.notice = ok ? "Saved a backup of this world (day " + std::string(day_buf) + ") as " + p.filename().string() + "."
+                               : "Could not save the backup: " + err;
+                sh.worlds_json = worlds;
+            } else if (part[0] == "delete_backup" && part.size() == 2) {
+                const std::string& file = part[1];
+                std::string msg;
+                const fs::path target = world_dir(o) / file;
+                std::error_code ec;
+                if (!is_safe_filename(file) || !(file.ends_with(".veldt") || file.ends_with(".veldt.bak"))) {
+                    msg = "Invalid backup filename.";
+                } else if (fs::path(file).filename() == fs::path(o.world_path).filename() ||
+                           fs::equivalent(target, o.world_path, ec)) {
+                    msg = "The active world file " + file + " is never deleted.";
+                } else if (!fs::is_regular_file(target, ec)) {
+                    msg = "No backup called " + file + ".";
+                } else if (!fs::remove(target, ec) || ec) {
+                    msg = "Could not delete " + file + (ec ? ": " + ec.message() : ".");
+                } else {
+                    msg = "Deleted the backup " + file + ".";
+                }
+                const std::string worlds = list_worlds(o);
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.notice = msg;
+                sh.worlds_json = worlds;
             } else if (part[0] == "new_world" && part.size() == 4) {
                 // seed, allow extinction (1/0), comma-separated family files
-                do_save();
+                // A world with no one left alive is not kept (dead early
+                // runs would pile up); any other is saved and kept as a backup.
+                const bool keep = !world.creatures().empty();
+                const float old_day = world.day();
                 std::string msg;
-                std::error_code ec;
-                const fs::path backup = unique_backup_path(o, world.day());
-                fs::copy_file(o.world_path, backup, fs::copy_options::overwrite_existing, ec);
+                fs::path backup;
+                std::string kept_msg;
+                if (keep) {
+                    do_save();
+                    std::error_code ec;
+                    backup = unique_backup_path(o, world.day());
+                    fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
+                    kept_msg = ec ? " Could not keep the old world as a backup: " + ec.message() + "."
+                                  : " The old one is kept as " + backup.filename().string() + ".";
+                } else {
+                    char day_buf[32];
+                    std::snprintf(day_buf, sizeof day_buf, "%.1f", static_cast<double>(old_day));
+                    kept_msg = std::string(" The old world (day ") + day_buf + ") had died out, so it was not kept as a backup.";
+                }
                 Config cfg;
                 cfg.seed = std::strtoull(part[1].c_str(), nullptr, 10);
                 cfg.reseed = part[2] != "1";
@@ -672,12 +751,13 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 if (fams.empty()) wopt.emplace(cfg);
                 else wopt.emplace(World::founded(cfg, fams, names));
                 wp = &*wopt;
+                world.set_threads(multicore ? multicore_threads() : 1);
                 saved_tick = ~0ull;
                 do_save();
                 highlights.reset(world);
                 const std::string worlds = list_worlds(o);
                 msg += "Started a new world (seed " + part[1] + (fams.empty() ? ", random creatures" : ", " + std::to_string(fams.size()) + " saved famil" + (fams.size() == 1 ? "y" : "ies")) +
-                       "). The old one is kept as " + backup.filename().string() + ".";
+                       ")." + kept_msg;
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.notice = msg;
                 sh.meta = encode::world_meta(world);
@@ -710,19 +790,28 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                         std::lock_guard<std::mutex> lk(sh.mu);
                         sh.notice = "Could not load " + file + ": " + err;
                     } else {
-                        do_save();
-                        std::error_code ec;
-                        const fs::path backup = unique_backup_path(o, world.day());
-                        fs::copy_file(o.world_path, backup, fs::copy_options::overwrite_existing, ec);
+                        const bool keep = !world.creatures().empty();
+                        std::string kept_msg;
+                        if (keep) {
+                            do_save();
+                            std::error_code ec;
+                            const fs::path backup = unique_backup_path(o, world.day());
+                            fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
+                            kept_msg = ec ? " Could not keep the previous world as a backup: " + ec.message() + "."
+                                          : " Previous world kept as " + backup.filename().string() + ".";
+                        } else {
+                            kept_msg = " The previous world had died out, so it was not kept as a backup.";
+                        }
                         wopt = std::move(loaded);
                         wp = &*wopt;
+                        world.set_threads(multicore ? multicore_threads() : 1);
                         saved_tick = ~0ull;
                         do_save();
                         highlights.reset(world);
                         const std::string worlds = list_worlds(o);
                         char day_buf[32];
                         std::snprintf(day_buf, sizeof day_buf, "%.1f", static_cast<double>(world.day()));
-                        msg = "Loaded " + file + " (day " + day_buf + "). Previous world kept as " + backup.filename().string() + ".";
+                        msg = "Loaded " + file + " (day " + day_buf + ")." + kept_msg;
                         std::lock_guard<std::mutex> lk(sh.mu);
                         sh.notice = msg;
                         sh.meta = encode::world_meta(world);
@@ -882,6 +971,7 @@ std::string status_json(Shared& sh, const Options& o) {
       << ",\"stats_count\":" << sh.stats.size() << ",\"assay_running\":" << (sh.assay_running ? "true" : "false")
       << ",\"assay_day\":" << sh.assay_day << ",\"assay\":" << sh.assay_json
       << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"learning\":" << (sh.learning ? "true" : "false") << ",\"fire\":" << (sh.fire ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
+      << ",\"multicore\":" << (sh.multicore ? "true" : "false") << ",\"cores\":" << multicore_threads()
       << ",\"world_number\":" << sh.world_number << ",\"highlights_count\":" << sh.highlights_count
       << ",\"notice\":" << encode::json_string(sh.notice) << '}';
     return s.str();
@@ -961,7 +1051,20 @@ void handle(int fd, Shared& sh, const Options& o) {
         else if (cmd == "extinction") sh.commands.push_back("extinction\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "fire") sh.commands.push_back("fire\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "lightning") sh.commands.push_back("lightning");
-        else if (cmd == "save_family") {
+        else if (cmd == "multicore") {
+            sh.multicore = query_param(query, "on") == "1";
+            sh.commands.push_back("multicore\t" + std::string(sh.multicore ? "1" : "0"));
+        } else if (cmd == "save_backup") {
+            std::string name = url_decode(query_param(query, "name"));
+            for (char& ch : name) if (ch == '\t') ch = ' ';
+            sh.commands.push_back("save_backup\t" + name);
+            sh.notice = "Saving a backup...";
+        } else if (cmd == "delete_backup") {
+            std::string file = url_decode(query_param(query, "file"));
+            for (char& ch : file) if (ch == '\t') ch = ' ';
+            sh.commands.push_back("delete_backup\t" + file);
+            sh.notice = "Deleting " + file + "...";
+        } else if (cmd == "save_family") {
             const std::string by = query_param(query, "by") == "species" ? "species" : "family";
             sh.commands.push_back("save_family\t" + query_param(query, "id") + "\t" + by + "\t" + url_decode(query_param(query, "name")));
             sh.notice = "Saving...";
