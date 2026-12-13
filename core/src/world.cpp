@@ -93,6 +93,7 @@ uint64_t World::add_creature(const Genome& g, Vec2 pos, float heading, float ene
     c.pos = clamp_to_world(pos, c.radius, nullptr);
     c.heading = wrap_angle(heading);
     creatures_.push_back(c);
+    occl_built_for_ = ~0ull;  // the obstacle grid for sound is stale now
     return c.id;
 }
 
@@ -335,7 +336,10 @@ void World::spawn_food(float dt) {
     if (cfg_.seasons && year() != year_event_for_) {
         year_event_for_ = year();
         year_event_ = 0;
-        if (curriculum() >= 1.0f && rng_.chance(cfg_.hard_year_chance)) year_event_ = rng_.chance(0.5f) ? 1 : 2;
+        // Not while a world is still founding (v19): only from
+        // hard_year_from_year on, when the winter ramp is at full strength.
+        if (curriculum() >= 1.0f && year() >= cfg_.hard_year_from_year && rng_.chance(cfg_.hard_year_chance))
+            year_event_ = rng_.chance(0.5f) ? 1 : 2;
     }
     food_accumulator_ += food_rate() * dt;
     while (food_accumulator_ >= 1.0f) {

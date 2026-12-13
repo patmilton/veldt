@@ -791,7 +791,7 @@ const VV = (() => {
         ...(s.call_tone ? [
           { name: 'call tone ×100', values: smooth(s.call_tone), color: '#c9a227', fmt: Math.round },
           { name: 'tone near wolf ×100', values: smooth(s.call_tone_near_wolf), color: '#7a5a2e', fmt: Math.round },
-          { name: 'sheltered calls muffled %', values: smooth(s.muffled_sheltered), color: '#3d6b8f', fmt: Math.round },
+          { name: 'sheltered calls muffled %', values: smooth(s.muffled_sheltered), color: '#2a9bb5', fmt: Math.round },
         ] : []),
       ] : [];
     }

@@ -23,7 +23,8 @@ namespace {
     X(nurse_rate) X(nurse_efficiency) X(nurse_keep) X(nurse_kinship) X(species_protect_days) X(species_protect_margin) X(maturity_days) X(bite_cost) X(neuron_cost) X(repro_energy_fraction) \
     X(value_gamma) X(value_lambda) X(value_rate) X(fov_range_exp) X(fov_cost_exp) X(mut_leak_sigma)             \
     X(call_cost) X(call_range_low) X(call_range_high) X(call_cost_low) X(call_cost_high)                     \
-    X(occl_object) X(occl_wedged) X(occl_trunk) X(occl_canopy) X(occl_body) X(occl_hill) X(occl_ear_height) X(occl_deep) X(occl_shrill)
+    X(occl_object) X(occl_wedged) X(occl_trunk) X(occl_canopy) X(occl_body) X(occl_hill) X(occl_ear_height) X(occl_deep) X(occl_shrill) \
+    X(shade_cooling) X(thermal_comfort_reward) X(enclosure_warmth) X(heat_trap)
 #define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion)
 
 bool apply_override(Config& c, const std::string& kv) {
@@ -37,6 +38,7 @@ bool apply_override(Config& c, const std::string& kv) {
 #define X(f) if (k == #f) { c.f = v != 0.0f; return true; }
     VELDT_BENCH_BOOLS(X)
 #undef X
+    if (k == "hard_year_from_year") { c.hard_year_from_year = static_cast<int>(v); return true; }
     return false;
 }
 }  // namespace
@@ -126,9 +128,11 @@ int main(int argc, char** argv) {
         }
         double ex = 0; int exn = 0;
         for (size_t i = a; i < b; ++i) if (st[i].exposed_call_muffling >= 0.0f) { ex += st[i].exposed_call_muffling; ++exn; }
+        char exbuf[16] = "    -";
+        if (exn) std::snprintf(exbuf, sizeof exbuf, "%5.2f", ex / exn);
         auto m = [&](int j, double scale) { static char buf[8][16]; if (!k[j]) return "    -"; std::snprintf(buf[j], 16, "%5.2f", v[j] / k[j] * scale); return (const char*)buf[j]; };
         std::printf("          %d     %s  %s   %s %s  %s %s   %s        %s/%s (%d)\n", t + 1, m(0, 100), m(1, 100), m(2, 1), m(3, 1), m(4, 1), m(5, 1),
-                    m(6, 100), m(7, 1), exn ? std::to_string(ex / exn).substr(0, 5).c_str() : "    -", k[7]);
+                    m(6, 100), m(7, 1), exbuf, k[7]);
     }
     // Longer-horizon brains (v16): genes at the last sample with creatures.
     for (size_t i = st.size(); i-- > 0;)

@@ -1,8 +1,21 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.3b (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.3c (newest first).
 
 ---
+
+## Shade, smooth shelter, felt relief and safe founding years (Milestone 2.3c, save format v19)
+
+Driven by a 12-seed `reseed=0` check on v18: 0/12 reached day 100 (10-seed mean 22.6 days), 0/12 ever built an enclosure, and every lineage was pinned between thin coats (freezing in Hard Winters) and thick coats (overheating → 3× summer thirst). Pure physics fixes; wolves, food rates, the thirst clock and normal winters are untouched.
+
+- **Real shade in summer (`shelter.cpp`).** `World::ShelterHere` gains `shade` (0..1): a tree crown shades 0.65 underneath, fading out over 1.5 units past its edge; a trunk within enclosure range adds 0.15; an enclosure adds up to 0.6 (combined as shares of sun let through). `felt_temp` subtracts `shade_cooling` (0.7) × shade × light × max(0, ambient), so shade cools only in warm daylight and never makes a cold night colder. Midsummer noon under a crown feels ~0.3 cooler. Creatures already feel this through `in::kAmbientTemp` (felt temperature), so no new sense was needed.
+- **Enclosure warmth only when it's cool.** An enclosure's trapped warmth is full at ambient ≤ 0 and fades to nothing at 0.5, so a stone nook helps year-round instead of baking its occupant in midsummer. `enclosure_warmth` 0.2 → 0.28 (worlds on 0.2 move on load).
+- **Smooth enclosure curve.** Each of the 8 sides is now closed by a share: a loose stone or branch closes 0.85 of each side its body reaches into (one, or two when it straddles a boundary), one wedged into a pile or against a trunk closes all of it, a trunk closes its one or two sides fully. Enclosure = min(1, (closed sides / 7)^1.3): one loose stone ≈ 0.07, two ≈ 0.16, four ≈ 0.4, a full loose ring ≈ 0.96. (Before: `(n − 2) / 5` over whole sides, zero for one or two.) The `sheltered_call_muffling` split stays at enclosure ≥ 0.5 (about 4 closed sides, 4.5 before).
+- **Felt relief for learners (`body.cpp`).** A thermally stressed body (below −0.3 or above 0.5) feels `thermal_comfort_reward` (0.5) × the stress it just lost each tick through `brain.feel()`, negative when it gets worse, zero while comfortable. Recovering from a full 0.5 of stress is worth about 0.25 in total, spread over tens of seconds: far below a meal per tick, but enough for plastic brains to discover shade, windbreaks and fires within a life.
+- **No hard years while founding (`world.cpp`).** Hard Winters and Droughts are only rolled from `hard_year_from_year` (3, i.e. day 30, when the winter ramp reaches full strength), not from year 1.
+- **2.3b nitpicks.** The `Sound through obstacles` comment in `config.hpp` shows the real multiplicative damping formula. `add_object`, `add_tree` and `add_creature` invalidate the sound obstacle grid, so `sound_transmission()` sees them on the same tick. *Sheltered calls muffled %* has its own colour (teal) on the *Calls, family and mates* chart. `veldt_bench` prints `exposed_call_muffling` with `%5.2f` and takes `shade_cooling`, `thermal_comfort_reward`, `enclosure_warmth`, `heat_trap` and `hard_year_from_year` overrides.
+- **Speed:** about 8% slower per tick on a 58-creature world (stones near a body now check whether they are wedged).
+- **Save format v19:** only Config grew (`shade_cooling`, `thermal_comfort_reward`, `hard_year_from_year` at the end), so v18 worlds convert by prefix copy; v14–v17 chain through as before. Genome and Brain are unchanged, so family files need nothing. Fixture `tests/data/world_v18.veldt`. 146 tests (`tests/test_shade.cpp`). Not benchmarked (Patrick runs his own 10-seed sweep).
 
 ## Call tone and sound through obstacles (Milestone 2.3b, save format v18)
 

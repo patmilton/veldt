@@ -1,4 +1,4 @@
-# Veldt handoff (Dec 13, 2026, v18)
+# Veldt handoff (Dec 13, 2026, v19)
 
 Read this first if you are a new Claude picking up Veldt. Then read README.md
 (what the sim does, by feature) and ROADMAP.md (phases, done vs next).
@@ -20,13 +20,13 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
   - Childhood is in (Milestone 2.1, v15), as physics only: small newborns, cold, kin warmth, suckling/feeding by biting.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
-- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14, v15, v16, v17 and v18 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
+- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14 through v19 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
 
 ## Build, test, run
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 138 tests today
+cmake --build build && ./build/veldt_tests                 # 146 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
@@ -48,12 +48,12 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `world.cpp`: tick order, senses (`World::sense`), actions (`act`), reproduction, and stats (`World::stats` sampling).
   - `body.cpp`: ponds, objects, trees (ageing, sprouting, fruit), thrown objects, hands (grab, set down, throw), body upkeep (temperature, frost, thirst, fat).
   - `soil.cpp`: soil grid and wind.
-  - `shelter.cpp`: windbreak, enclosure, felt temperature.
+  - `shelter.cpp`: windbreak, enclosure (smooth per-side curve since v19), shade (v19), felt temperature.
   - `terrain.cpp`: hills.
   - `acoustics.cpp`: sound through obstacles (v18): the per-tick obstacle grid, `sound_transmission()`, `heard_loudness_at()`.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load (format v18; v17, v16, v15 and v14 converted via `snapshot_v17.hpp` … `snapshot_v14.hpp`. Older files chain: v14 → v15 → v16 → v17 → v18. `convert_v15.hpp` re-lays out 24-neuron genomes and brains into the frozen v16 types; `convert_v16.hpp` widens v16 genomes and brains into the frozen v17 types (8 outputs, 96 sense columns); `convert_v17.hpp` adds the 9th output row (tone). v1–v13 converters were removed and remain in git history).
+  - `snapshot.cpp`: save/load (format v19; v18, v17, v16, v15 and v14 converted via `snapshot_v18.hpp` … `snapshot_v14.hpp`. Older files chain: v14 → v15 → v16 → v17 → v18 → v19 (v18 → v19 is a Config prefix copy only). `convert_v15.hpp` re-lays out 24-neuron genomes and brains into the frozen v16 types; `convert_v16.hpp` widens v16 genomes and brains into the frozen v17 types (8 outputs, 96 sense columns); `convert_v17.hpp` adds the 9th output row (tone). v1–v13 converters were removed and remain in git history).
 - `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker.
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
@@ -69,9 +69,9 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 - `out/`: Patrick's data. Never delete or overwrite anything here.
   - `world.veldt`: his live v14 world (seed 1111).
   - `world-before-day-258.veldt`: v14 backup (seed 1234).
-  - Both are still v14 files on disk; they load as v18 and are saved as v18 the next time the app autosaves.
+  - Patrick swaps live worlds in and out (e.g. `world-before-day-NN.veldt` snapshots of recent runs); never delete any of them. Older files load and are saved as v19 the next time the app autosaves.
 
-## Save format and versioning (current: v18)
+## Save format and versioning (current: v19)
 
 - Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
 - **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
@@ -220,6 +220,18 @@ Config fields (end of Config): `juvenile_size` 0.55, `juvenile_speed` 0.7, `juve
 - **Speed:** about 25% slower per tick than v17 on Patrick's 116-creature world (0.55 vs 0.44 ms/tick). Hot spots: `sound_transmission` and `build_occluders`. If it matters, skip occlusion for calls already below a loudness floor, or cache per caller.
 - **Tests:** `tests/test_sound.cpp` (tone independent of pitch and free, smooth fade, stones/piles/fruit, trunks/canopies/bodies, hill shadow, stone ring vs wolf and kin, muffling stats, silent traces, `learned_amount`, v17 world and family fixtures).
 - Not benchmarked (Patrick is playtesting a 300+ day run himself). Milestone 2.4 (long-run benchmarks and the `reseed=0` die-out diagnostic) is next.
+
+## Milestone 2.3c: shade, smooth shelter, felt relief, safe founding years (v19)
+
+Prompted by Patrick's 12-seed `reseed=0` check on v18: 0/12 reached day 100 (mean 22.6 days, best 82), 0/12 built an enclosure, every lineage stuck between freezing thin coats and overheating thick ones. Physics only; wolves, food rates, thirst clock and normal winters untouched.
+
+- **Shade (`shelter.cpp`):** `ShelterHere::shade`: crown 0.65 (fading 1.5 units past the edge), trunk within enclosure range 0.15, enclosure up to 0.6, combined as sun let through. `felt_temp` subtracts `shade_cooling` × shade × light × max(0, ambient): no effect at night or in the cold. Enclosure warmth × (1 − clamp(ambient / 0.5)), `enclosure_warmth` 0.28 (0.2 migrates on load).
+- **Enclosure curve:** per-side closure (loose stone/branch 0.85 per side it reaches into, wedged 1, trunk 1), `min(1, (n / 7)^1.3)`. Constants at the top of `shelter.cpp`. `shelter_at` now calls `wedged()` for objects within enclosure range.
+- **Felt relief (`body.cpp`, body upkeep):** `brain.feel(thermal_comfort_reward × (stress_before − stress_after))`, stress = distance outside −0.3..0.5.
+- **Hard years:** rolled only from `year() >= hard_year_from_year` (3).
+- **Sound grid:** `add_object`/`add_tree`/`add_creature` reset `occl_built_for_`.
+- **Tests:** `tests/test_shade.cpp` (shade in sun vs night, body in shade, smooth curve, wedged > loose, relief, no hard years before year 3, same-tick sound grid, v18 fixture). `a_tree_alone_is_a_small_enclosure_...` in `test_body.cpp` now expects a small nonzero enclosure next to a trunk.
+- Not benchmarked: Patrick runs a 10-seed sweep himself next. Things to look for: `mufN > 0` (sheltered callers), shelter ratio vs baseline in summer, thirst deaths in summer, coat spread, and how many worlds pass day 30.
 
 ## Open ideas (not started)
 

@@ -97,6 +97,7 @@ uint64_t World::add_object(uint8_t kind, Vec2 pos) {
         o.plant[plant::kHardiness] = 0.5f;
     }
     objects_.push_back(o);
+    occl_built_for_ = ~0ull;  // the obstacle grid for sound is stale now
     return o.id;
 }
 
@@ -134,6 +135,7 @@ void World::add_tree(Vec2 pos, uint8_t kind) {
     t.plant[plant::kGrowth] = 0.8f + 0.4f * rng_.uniform();
     t.plant[plant::kHardiness] = rng_.uniform();
     trees_.push_back(t);
+    occl_built_for_ = ~0ull;  // the obstacle grid for sound is stale now
 }
 
 PhysicalProps object_props(const Object& o) {
@@ -664,8 +666,20 @@ void World::body_upkeep(Creature& c, float dt) {
         float rate = cfg_.body_heat_rate * (1.0f + cfg_.juvenile_heat_loss * young);
         // Enclosed, a body loses its heat more slowly.
         if (target < c.body_temp) rate *= 1.0f - cfg_.heat_trap * sh.enclosure;
+        // How far outside comfort the body is: below -0.3 it pays extra to
+        // keep warm, above 0.5 it thirsts faster.
+        auto stress = [](float bt) { return std::max(0.0f, -0.3f - bt) + std::max(0.0f, bt - 0.5f); };
+        const float stress_before = stress(c.body_temp);
         c.body_temp += (target - c.body_temp) * std::min(1.0f, rate * dt);
         c.body_temp = std::clamp(c.body_temp, -1.5f, 1.5f);
+        // Relief is felt (v19): a stressed body that warms or cools toward
+        // comfort feels a little good, one that gets worse a little bad. Only
+        // lifetime learning uses it, so a learner can find shade, a windbreak
+        // or a fire within its life. Zero while comfortable.
+        if (cfg_.thermal_comfort_reward != 0.0f) {
+            const float eased = stress_before - stress(c.body_temp);
+            if (eased != 0.0f) c.brain.feel(cfg_.thermal_comfort_reward * eased);
+        }
         if (c.body_temp < -0.3f) extra_cost += cfg_.cold_cost * (-0.3f - c.body_temp) * fade;
         // Too cold for too long hurts.
         if (cfg_.shelter && c.body_temp < cfg_.frost_temp) c.health -= cfg_.frost_dps * (cfg_.frost_temp - c.body_temp) * fade * winter_ramp() * dt;

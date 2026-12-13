@@ -1,4 +1,4 @@
-// World save and load (format v18; v17, v16, v15 and v14 files are converted on load).
+// World save and load (format v19; v18, v17, v16, v15 and v14 files are converted on load).
 //
 // Straight binary dump of trivially copyable structs with a header, version,
 // and layout fingerprint. Legacy v1-v13 converters were removed once all active
@@ -15,6 +15,7 @@
 #include "snapshot_v15.hpp"
 #include "snapshot_v16.hpp"
 #include "snapshot_v17.hpp"
+#include "snapshot_v18.hpp"
 #include "convert_v15.hpp"
 #include "convert_v16.hpp"
 #include "convert_v17.hpp"
@@ -24,7 +25,7 @@ namespace veldt {
 namespace {
 
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
-constexpr uint32_t kVersion = 18;
+constexpr uint32_t kVersion = 19;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
@@ -98,6 +99,11 @@ uint32_t layout_v17() {
                                  sizeof(v17::Species) * 13u + sizeof(v17::Food) * 17u + sizeof(v17::Tree) * 19u);
 }
 uint32_t layout_v18() {
+    return static_cast<uint32_t>(sizeof(v18::Config) * 31u + sizeof(v18::Creature) * 7u + sizeof(v18::Wolf) * 3u +
+                                 sizeof(v18::StatsSample) + sizeof(v18::Grazer) * 5u + sizeof(v18::Object) * 11u +
+                                 sizeof(v18::Species) * 13u + sizeof(v18::Food) * 17u + sizeof(v18::Tree) * 19u);
+}
+uint32_t layout_v19() {
     return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample) +
                                  sizeof(Grazer) * 5u + sizeof(Object) * 11u + sizeof(Species) * 13u + sizeof(Food) * 17u +
                                  sizeof(Tree) * 19u);
@@ -255,9 +261,9 @@ v17::Species convert(const v16::Species& o) {
 // StatsSample gained fields at the end; Genome and Brain gained a 9th output
 // row (tone), so Creature, HallOfFameEntry and Species are converted field
 // by field. The senses kept their 96 columns (slot 80 was spare).
-Config convert(const v17::Config& o) {
-    Config c;
-    prefix_copy(c, o, offsetof(Config, occlusion));
+v18::Config convert(const v17::Config& o) {
+    v18::Config c;
+    prefix_copy(c, o, offsetof(v18::Config, occlusion));
     return c;
 }
 StatsSample convert(const v17::StatsSample& o) {
@@ -299,6 +305,20 @@ static_assert(sizeof(v15::Wolf) == sizeof(Wolf) && sizeof(v15::Grazer) == sizeof
               sizeof(v17::Object) == sizeof(Object) && sizeof(v17::Food) == sizeof(Food) &&
               sizeof(v17::Tree) == sizeof(Tree) && sizeof(v17::WolfHallOfFameEntry) == sizeof(WolfHallOfFameEntry));
 
+// ---- v18 -> v19: shade, thermal comfort and safe founding years. Only
+// Config gained fields, at the end; every other saved struct is unchanged.
+Config convert(const v18::Config& o) {
+    Config c;
+    prefix_copy(c, o, offsetof(Config, shade_cooling));
+    return c;
+}
+static_assert(sizeof(v18::Config) < sizeof(Config) && sizeof(v18::Creature) == sizeof(Creature) &&
+              sizeof(v18::HallOfFameEntry) == sizeof(HallOfFameEntry) && sizeof(v18::Species) == sizeof(Species) &&
+              sizeof(v18::StatsSample) == sizeof(StatsSample) && sizeof(v18::Wolf) == sizeof(Wolf) &&
+              sizeof(v18::Grazer) == sizeof(Grazer) && sizeof(v18::Object) == sizeof(Object) &&
+              sizeof(v18::Food) == sizeof(Food) && sizeof(v18::Tree) == sizeof(Tree) &&
+              sizeof(v18::WolfHallOfFameEntry) == sizeof(WolfHallOfFameEntry));
+
 template <class Old, class New, class F>
 bool read_converted(Reader& r, std::vector<New>& out, F&& conv) {
     std::vector<Old> old;
@@ -323,7 +343,7 @@ bool World::save(const std::string& path, std::string* error) const {
     Writer w(f);
     f.write(kMagic, sizeof kMagic);
     w.value(kVersion);
-    w.value(layout_v18());
+    w.value(layout_v19());
     w.value(cfg_);
     w.value(rng_.state());
     w.value(rng_.increment());
@@ -411,13 +431,15 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     uint32_t version = 0, layout = 0;
     if (!r.value(version) || version < 14 || version > kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
     const uint32_t expect = version == 14 ? layout_v14() : version == 15 ? layout_v15() : version == 16 ? layout_v16()
-                          : version == 17 ? layout_v17() : layout_v18();
+                          : version == 17 ? layout_v17() : version == 18 ? layout_v18() : layout_v19();
     if (!r.value(layout) || layout != expect) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
     }
 
     Config cfg;
+    if (version <= 18) {
+    v18::Config old18;
     if (version <= 17) {
     v17::Config old17;
     if (version <= 16) {
@@ -442,7 +464,14 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
         set_error(error, "truncated snapshot");
         return std::nullopt;
     }
-    cfg = convert(old17);
+    old18 = convert(old17);
+    } else if (!r.value(old18)) {
+        set_error(error, "truncated snapshot");
+        return std::nullopt;
+    }
+    cfg = convert(old18);
+    // Enclosures hold a little more warmth since v19 (0.2 before).
+    if (cfg.enclosure_warmth == 0.2f) cfg.enclosure_warmth = 0.28f;
     } else if (!r.value(cfg)) {
         set_error(error, "truncated snapshot");
         return std::nullopt;

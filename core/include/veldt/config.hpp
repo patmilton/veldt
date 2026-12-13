@@ -330,7 +330,7 @@ struct Config {
     bool  shelter = true;
     float windbreak_range = 4.0f;     // how far upwind a blocker shelters
     float enclosure_range = 2.5f;     // how close things must be to enclose
-    float enclosure_warmth = 0.2f;    // body warmth added when fully enclosed
+    float enclosure_warmth = 0.28f;   // body warmth added when fully enclosed (0.2 before v19; fades out in hot weather since v19)
     float heat_trap = 0.6f;           // share of cooling slowed when fully enclosed
     float night_cold = 0.25f;         // extra cold at midnight in midwinter
     float winter_wind_chill = 0.3f;   // extra wind chill in midwinter
@@ -475,8 +475,8 @@ struct Config {
     // A call is muffled by what lies on the straight line from caller to
     // listener: heard loudness x exp(-damping x diffraction(pitch)). Damping
     // adds up from each obstacle the line passes through:
-    //   loose objects: occl_object x (hardness + mass + 0.5 length) / 2.5,
-    //     x occl_wedged when wedged into a pile (stones: ~1, fruit ~0.2);
+    //   loose objects: occl_object x mass x (0.4 + 0.6 hardness) x (1 + 0.5 length),
+    //     x occl_wedged when wedged into a pile (stones: ~1.1, fruit ~0.1);
     //   tree trunks: occl_trunk; canopies (line within the crown): occl_canopy;
     //   other creatures' bodies: occl_body;
     //   ground: occl_hill per unit of height a crest rises above the line
@@ -495,6 +495,24 @@ struct Config {
     float occl_deep = 0.35f;       // damping scale at pitch 0 (diffracts round)
     float occl_shrill = 1.6f;      // damping scale at pitch 1 (blocked)
     float occl_diffraction(float pitch) const { return occl_deep + (occl_shrill - occl_deep) * pitch; }
+
+    // --- Shade, thermal comfort and safe founding years (save format v19) ----
+    // Things overhead and close around a body shade it (World::ShelterHere::
+    // shade, 0..1): a tree crown most, a trunk or stones close by a little,
+    // an enclosure more. In warm daylight shade cools what a body feels:
+    // felt -= shade_cooling x shade x light x max(0, ambient). At night and
+    // in cold weather it does nothing. An enclosure's trapped warmth fades
+    // out as the air warms (full at ambient <= 0, none at 0.5 and up).
+    float shade_cooling = 0.7f;
+    // A thermally stressed body (body temperature below -0.3 or above 0.5)
+    // feels this much x the stress it just lost (or, negative, gained) each
+    // tick: stepping into shade, out of the wind or toward a fire is felt as
+    // relief. Small next to a meal; 0 turns it off.
+    float thermal_comfort_reward = 0.5f;
+    // Hard Winters and Droughts are only rolled from this year on (year 3 =
+    // day 30 at 10-day years, when the winter ramp reaches full strength),
+    // so a founding world is not hit by one while its founding food fades.
+    int   hard_year_from_year = 3;
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

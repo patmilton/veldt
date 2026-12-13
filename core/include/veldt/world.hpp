@@ -389,7 +389,10 @@ public:
     // Shelter at a spot: the share of the wind blocked upwind by objects,
     // trees and higher ground, and how closely things surround it (other
     // creatures are left out: huddling is counted separately).
-    struct ShelterHere { float windbreak = 0.0f, enclosure = 0.0f; };
+    // windbreak: wind blocked, 0..1. enclosure: how closely surrounded, 0..1,
+    // rising smoothly from the first closed side (v19). shade: sun kept off,
+    // 0..1 (v19).
+    struct ShelterHere { float windbreak = 0.0f, enclosure = 0.0f, shade = 0.0f; };
     ShelterHere shelter_at(Vec2 p) const;
     // Open-ground temperature with the blocked wind chill given back and the
     // enclosure's trapped warmth added.

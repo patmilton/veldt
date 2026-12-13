@@ -589,16 +589,17 @@ TEST(objects_upwind_block_the_wind_downwind_do_not) {
     CHECK(w2.shelter_at(p).windbreak < 0.45f);
 }
 
-TEST(a_tree_alone_is_no_enclosure_but_helps_close_one_in) {
+TEST(a_tree_alone_is_a_small_enclosure_but_helps_close_one_in) {
     Config cfg = cold_arena();
     World w(cfg);
     const Vec2 t{80, 80};
     w.add_tree(t, tree::kNutTree);
     // Under the canopy, and right against the trunk: some wind is taken
-    // out, but only the trunk's side is closed.
+    // out, but only the trunk's side is closed: a little enclosure since
+    // v19 (the curve rises from the first side), nowhere near a full one.
     for (const Vec2 p : {t + Vec2{1.5f, 0.0f}, t + Vec2{0.0f, 1.0f}, t + Vec2{0.3f, 0.3f}}) {
         const auto s = w.shelter_at(p);
-        CHECK(s.enclosure == 0.0f);
+        CHECK(s.enclosure > 0.0f && s.enclosure < 0.25f);
         CHECK(s.windbreak >= 0.35f && s.windbreak <= 0.45f);
     }
     // Stones piled around the far side finish the job.
