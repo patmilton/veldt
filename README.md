@@ -73,13 +73,12 @@ Builds a lightweight native `WKWebView` wrapper (via `swiftc`, no Xcode required
 | `apps/live/` | Local HTTP server, live controls, and Highlights detector (`veldt_live`) |
 | `apps/headless/` | Headless simulation runner and HTML replay generator (`veldt_headless`) |
 | `viewer/` | Live 2D canvas, interactive tabbed charts, and live brain inspector |
-| `tools/` | Multi-seed benchmark (`bench.cpp`), Mac app builder (`tools/mac/`), struct freezer |
-| `tests/` | Deterministic unit test suite (`veldt_tests`) |
-| `docs/` | [Changelog](docs/CHANGELOG.md), [benchmarks](docs/benchmark-2026-12-13b.md), and [dev handoff](docs/HANDOFF.md) |
+| `tools/` | Multi-seed benchmark (`bench.cpp`), Mac app builder (`tools/mac/`) |
+| `tests/` | Deterministic unit test suite (`veldt_tests`, 179 tests) |
+| `docs/` | [Changelog](docs/CHANGELOG.md) and [dev handoff](docs/HANDOFF.md) |
 
 ## Further reading
 
 * [ROADMAP.md](ROADMAP.md) — Current milestones (Deeper Emergence → 3D Diorama → Lab & God Tools)
-* [docs/CHANGELOG.md](docs/CHANGELOG.md) — Full chronological development log & save-format history (v1–v21)
-* [docs/benchmark-2026-12-13b.md](docs/benchmark-2026-12-13b.md) — Controlled multi-seed benchmarks (learning, fire, seeds, scarcity)
+* [docs/CHANGELOG.md](docs/CHANGELOG.md) — Full chronological development log & save-format history (v1–v22)
 * [docs/HANDOFF.md](docs/HANDOFF.md) — Architecture map, sense indices, and contributor / AI session guide
