@@ -13,10 +13,14 @@
 #include "veldt/brain.hpp"
 #include "veldt/genome.hpp"
 #include "snapshot_v17.hpp"
+#include "snapshot_v19.hpp"
 
 namespace veldt::conv18 {
 
-static_assert(v17::kMaxHidden == kMaxHidden && v17::kInputs == kInputs && v17::kOutputs < kOutputs);
+// Converts into the v18/v19 layout (frozen in snapshot_v19.hpp); v20 adds a
+// further output on top (convert_v19.hpp).
+static_assert(v17::kMaxHidden == v19::kMaxHidden && v17::kInputs == v19::kInputs && v17::kOutputs < v19::kOutputs);
+constexpr int kMaxHidden = v19::kMaxHidden, kInputs = v19::kInputs, kOutputs = v19::kOutputs;
 
 // Output-major arrays ([output][...]) keep the old rows first; new rows zero.
 template <size_t NN, size_t NO>
@@ -27,8 +31,8 @@ std::array<float, NN> widen(const std::array<float, NO>& o) {
     return n;
 }
 
-inline Genome genome(const v17::Genome& o) {
-    Genome g;
+inline v19::Genome genome(const v17::Genome& o) {
+    v19::Genome g;
     g.w_in = o.w_in;
     g.w_rec = o.w_rec;
     g.b_hidden = o.b_hidden;
@@ -52,8 +56,8 @@ inline Genome genome(const v17::Genome& o) {
     return g;
 }
 
-inline Brain brain(const v17::Brain& o) {
-    Brain b;
+inline v19::Brain brain(const v17::Brain& o) {
+    v19::Brain b;
     b.h = o.h;
     b.raw = widen<b.raw.size()>(o.raw);
     b.dw_out = widen<b.dw_out.size()>(o.dw_out);

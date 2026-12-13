@@ -1,4 +1,4 @@
-# Veldt handoff (Dec 13, 2026, v19, Milestone 2.5 done)
+# Veldt handoff (Dec 13, 2026, v20, Milestone 2.6 Pass 1 done)
 
 Read this first if you are a new Claude picking up Veldt. Then read README.md
 (what the sim does, by feature) and ROADMAP.md (phases, done vs next).
@@ -72,7 +72,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `world-before-day-258.veldt`: v14 backup (seed 1234).
   - Patrick swaps live worlds in and out (e.g. `world-before-day-NN.veldt` snapshots of recent runs); never delete any of them. Older files load and are saved as v19 the next time the app autosaves.
 
-## Save format and versioning (current: v19)
+## Save format and versioning (current: v20)
 
 - Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
 - **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
@@ -83,8 +83,8 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   5. In `World::load`, read old versions into `vN::` vectors, then convert them.
   6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
   7. Add a fixture: build the previous commit in the scratchpad (`git archive HEAD | tar -x -C dir`, cmake, link a small program that runs seed 77 to day 0.6 and saves). Copy the file to `tests/data/world_vN.veldt`, then add a load-and-determinism test.
-- **Senses:** kInputs is 96 and 81 are used (`kUsedInputs`), since v18. Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
-- **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v17-size (8 outputs), v16-size (7 outputs, 80 senses) and v14/v15-size (24 neurons) genomes on load. Fixtures `tests/data/family_v15.vfam`, `family_v16.vfam`, `family_v17.vfam`.
+- **Senses:** kInputs is 96 and 85 are used (`kUsedInputs`), since v20 (81 since v18). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
+- **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v19-size (9 outputs, via `convert_v19.hpp`), v17-size (8 outputs), v16-size (7 outputs, 80 senses) and v14/v15-size (24 neurons) genomes on load. Fixtures `tests/data/family_v15.vfam`, `family_v16.vfam`, `family_v17.vfam`, `family_v19.vfam`.
 
 ### Sense map (indices)
 
@@ -117,13 +117,16 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 | 78 | held object's heat (burning branch, hot stone) |
 | 79 | pitch of the loudest call heard (-1 deep, +1 shrill, 0 none), × min(1, 2 × loudness) since v18 |
 | 80 | tone of the loudest call heard (-1 smooth, +1 harsh), × min(1, 2 × loudness) (v18) |
-| 81–95 | spare (zero, skipped) |
+| 81–82 | soft (insulating) loose things in sight L/R (v20) |
+| 83 | own worn insulation (v20) |
+| 84 | nearest seen creature's worn insulation (v20) |
+| 85–95 | spare (zero, skipped) |
 
 Wolves have 20 inputs, 19 used: 15–16 are heat L/R (their instinct turns away from heat), 17–18 are creature calls heard L/R (v17; their instinct turns toward calls a little). Grazers reuse the wolf brain layout but leave 15–18 at zero.
 
 Fire is a 64×64 grid (`fire_cells`) over the world: `fuel_` regrows slowly, `flame_` burns it down; `heat_`, `fire_src_` and `smoke_src_` are derived and rebuilt every tick and on load (they must not be saved state, or resume breaks determinism). Food kind bits: `food::kMeat`, `food::kCooked`.
 
-There are 9 outputs: thrust, turn, bite, grab, signal, rest, reproduce, pitch (v17), tone (v18, tanh -1 smooth .. +1 harsh, no effect on range or cost). Releasing grab while still and slow sets the object down; otherwise it is thrown. A call is signal > 0.5; its pitch (0 deep .. 1 shrill) sets how far it carries (`Config::call_range`, 58 → 14 units since v18) and its cost factor (`call_cost_factor`, 1.4 → 0.6). `World::heard_loudness_at()` (open-air `heard_loudness()` × `sound_transmission()`) is the one rule creatures, wolves and the stats hear by.
+There are 10 outputs: thrust, turn, bite, grab, signal, rest, reproduce, pitch (v17), tone (v18, tanh -1 smooth .. +1 harsh, no effect on range or cost), wear (v20, sigmoid > 0.5 = wear: puts the held thing on the body, or takes up the nearest loose thing at the feet; < 0.5 drops it). Releasing grab while still and slow sets the object down; otherwise it is thrown. A call is signal > 0.5; its pitch (0 deep .. 1 shrill) sets how far it carries (`Config::call_range`, 58 → 14 units since v18) and its cost factor (`call_cost_factor`, 1.4 → 0.6). `World::heard_loudness_at()` (open-air `heard_loudness()` × `sound_transmission()`) is the one rule creatures, wolves and the stats hear by.
 
 ## Gotchas hit so far
 
@@ -256,6 +259,16 @@ Viewer and `apps/live/main.cpp` only; worlds and hashes unchanged.
 
 - **Review fixes (`947e8a5`, still v19, 151 tests):** `save_backup` now uses atomic `save_world()` (creates parent dir + `.tmp` rename) and strips trailing `.veldt`; `is_safe_filename()` rejects embedded NUL bytes; `POST /api/control` checks `Origin` when present; `World::set_threads()` capped to 1..64 and `Pool::run()` clamps helpers + uses an RAII waiter; `think_creatures()` reuses `par_cursor_`; added multi-hop resting wave-chain and thread-clamp tests in `tests/test_threads.cpp`.
 - **Early Hominid emergence plan (`docs/hominid-emergence-plan.md`, Milestone 2.6 in `ROADMAP.md`):** Patrick wants Veldtlings to evolve toward early-hominid behaviors (proto-behaviors around day 50–150, maturing over 200–400+ days) while staying strictly zero-scripted. Four phases: (A) `220 × 220` zoned landscape, renewable forest branches (fixing post-wildfire stick extinction), denser rocky hill stone outcrops, `insulation` property + pelts/fibers, loose-object spatial index; (B) narrow human-like body hair + second body/drape carry slot (`out::kWear`); (C) 3–4 personal path-integrated place-memory spots (no global map or A*); (D) longer lives/childhood, juvenile-weighted observational trace nudges, and multi-timescale eligibility traces.
+
+## Milestone 2.6 Pass 1: object index, 220 map, materials and wearing (v20)
+
+- **Step 0 finding (v19, 4 fresh `reseed=0` seeds to day 45):** three died out (days 9, 33, 33). 75–80% of deaths are starvation amid hundreds to thousands of pellets; each winter halves the population; then a wildfire or a few wolf kills finish off 15–25 survivors. No direct frost deaths. Patrick chose option 1 (`food_cold_keep`, done) and "maybe" option 3 (fewer fire/wolf deaths in tiny populations): only in a small physical form (e.g. fire spread tied to fuel/density, never a population check), and propose it to him before building if no clean physical version exists. Not started.
+- **Object spatial index (`object_index.cpp/.hpp`, commit a7e7b11):** a 4-unit cell grid of object indices. Rule: every write to an object's `pos` calls `objg_moved(i)`, every append `objg_added()`; `erase_if` on objects invalidates it (rebuilt lazily by `objg_ensure()`, which `think_creatures` calls before the parallel sense). `objects_near(p, r, sorted, fn)` visits candidates; pass `sorted=true` wherever the loop's order or early exit affects the result. Loops whose subject moves during the loop (shove, separation, wolves vs piles) query with a 1.0 drift margin and fall back to the brute-force remainder if the subject drifts further; keep that pattern or hashes change. Scratch lists are a thread_local deque (a vector of vectors dangled on nested queries). `set_object_index(false)` = old scans, for checks.
+- **Fresh worlds are 220 × 220** with area-tied counts ×1.9 (see `config.hpp` comment); loaded worlds keep their size. Several old tests pin `world_size = 160`.
+- **Materials:** `obj::kPelt` (4) and `obj::kFiber` (5), `kKinds` 6, `PhysicalProps::insulation`. Pelts drop only from kills (wolf killed by creatures; grazer killed by creatures or wolves). `age_soft_object()` handles cure and condition; a worn/held pelt cures, a cured one decays slowly even on the ground. Renewable wood (windfall + deadwood) and stone outcrops are in `body.cpp` (`update_trees`, `scatter_objects`).
+- **Wearing:** `Creature::worn` (object id; the object's `held_by` is the wearer too, so grab code must skip worn things), `act_body()`, `worn_insulation()`, `body_upkeep` uses it. `coat_band_now()` narrows the coat gene's warmth range over `coat_band_days` from `coat_band_from_day` (set to the load day for converted worlds).
+- **Format v20:** `snapshot_v19.hpp`, `convert_v19.hpp` (adds the wear row with bias −2, zeroes sense columns 81–84). Chain: v14 → … → v19 → v20.
+- **Quick survival check on the 220 map (v20, `reseed=0`, 40 days):** see CHANGELOG/the Pass 1 summary; fresh worlds still tend to die out in the first winter, mostly of starvation with food at its cap. This is the same Step 0 problem, not something Pass 1 introduced or fixed.
 
 ## Open ideas (not started)
 

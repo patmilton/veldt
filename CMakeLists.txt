@@ -72,6 +72,7 @@ add_executable(veldt_tests
   tests/test_shade.cpp
   tests/test_threads.cpp
   tests/test_object_index.cpp
+  tests/test_wearing.cpp
 )
 target_compile_definitions(veldt_tests PRIVATE VELDT_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 target_link_libraries(veldt_tests PRIVATE veldt_core)

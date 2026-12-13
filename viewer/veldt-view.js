@@ -32,6 +32,7 @@ const VV = (() => {
         memory: F.memory100 != null ? g('memory100') / 100 : null, slow: F.slow_pct != null ? g('slow_pct') / 100 : null,
         pitch: F.pitch100 != null ? g('pitch100') / 100 : 0.5,
         tone: F.tone100 != null ? g('tone100') / 100 : 0,
+        worn: F.worn_kind != null ? g('worn_kind') : -1,
       });
     }
     const wolves = [];
@@ -210,7 +211,8 @@ const VV = (() => {
     ctx.restore();
   }
 
-  // Loose objects: grey stone, brown branch, red fruit.
+  // Loose objects: grey stone, brown branch, red fruit, nut, pelt (v20: a
+  // brown hide), fibre (v20: a pale tuft).
   function drawObject(ctx, x, y, kind, r, angle = 0) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
     if (kind === 0) {
@@ -219,6 +221,17 @@ const VV = (() => {
     } else if (kind === 1) {
       ctx.beginPath(); ctx.moveTo(-r * 1.8, 0); ctx.lineTo(r * 1.8, 0); ctx.moveTo(r * 0.4, 0); ctx.lineTo(r * 1.1, -r * 0.8);
       ctx.strokeStyle = 'hsl(28, 45%, 30%)'; ctx.lineWidth = Math.max(2, r * 0.45); ctx.lineCap = 'round'; ctx.stroke();
+    } else if (kind === 4) {
+      ctx.beginPath();
+      for (let k = 0; k < 7; ++k) {
+        const a = k / 7 * Math.PI * 2, rr = r * (k % 2 ? 0.95 : 1.25);
+        k ? ctx.lineTo(Math.cos(a) * rr * 1.15, Math.sin(a) * rr * 0.85) : ctx.moveTo(Math.cos(a) * rr * 1.15, Math.sin(a) * rr * 0.85);
+      }
+      ctx.closePath(); ctx.fillStyle = 'hsl(25, 45%, 40%)'; ctx.fill();
+      ctx.lineWidth = Math.max(1, r * 0.15); ctx.strokeStyle = 'hsl(30, 35%, 65%)'; ctx.stroke();
+    } else if (kind === 5) {
+      ctx.strokeStyle = 'hsl(48, 55%, 72%)'; ctx.lineWidth = Math.max(1, r * 0.2); ctx.lineCap = 'round';
+      for (let k = -1; k <= 1; ++k) { ctx.beginPath(); ctx.moveTo(-r * 0.8, k * r * 0.35); ctx.quadraticCurveTo(0, k * r * 0.35 - r * 0.4, r * 0.8, k * r * 0.25); ctx.stroke(); }
     } else if (kind === 3) {
       ctx.beginPath(); ctx.ellipse(0, 0, r * 0.8, r * 0.65, 0, 0, Math.PI * 2); ctx.fillStyle = 'hsl(30, 45%, 38%)'; ctx.fill();
       ctx.lineWidth = Math.max(1, r * 0.18); ctx.strokeStyle = 'hsl(30, 40%, 22%)'; ctx.stroke();
@@ -419,6 +432,13 @@ const VV = (() => {
     for (const w of fr.wolves || []) {
       drawWolf(ctx, X(w.x), Y(w.y), w.h, Math.max(7, (meta.wolf_radius || 1.1) * S * scale), { bit: w.bit, pain: w.pain, health: w.health });
     }
+    // Something worn (v20): a cloak ring in the colour of what it is.
+    for (const c of fr.creatures) {
+      if (c.worn == null || c.worn < 0) continue;
+      ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), bodyPx(c) * 1.15, 0, Math.PI * 2);
+      ctx.strokeStyle = c.worn === 4 ? 'hsl(25, 50%, 38%)' : c.worn === 5 ? 'hsl(48, 60%, 70%)' : 'hsl(30, 6%, 55%)';
+      ctx.lineWidth = Math.max(2, bodyPx(c) * 0.45); ctx.stroke();
+    }
     for (const c of fr.creatures) {
       if (!c.body || c.body.held < 0) continue;
       const r = bodyPx(c);
@@ -491,7 +511,9 @@ const VV = (() => {
     if (c.flags & 128) parts.push('carrying a burning branch');
     if (c.flags & 32) parts.push('drinking');
     else if (c.flags & 64) parts.push('wading in water');
-    if (c.body && c.body.held >= 0) parts.push(`carrying a ${['stone', 'branch', 'fruit', 'nut'][c.body.held]}`);
+    const KINDS = ['stone', 'branch', 'fruit', 'nut', 'pelt', 'tuft of fibre'];
+    if (c.body && c.body.held >= 0) parts.push(`carrying a ${KINDS[c.body.held]}`);
+    if (c.worn >= 0) parts.push(c.worn === 4 || c.worn === 5 ? `wearing a ${KINDS[c.worn]}` : `with a ${KINDS[c.worn]} on its back`);
     if (c.flags & 1) parts.push('just ate a pellet');
     if (c.flags & 4) parts.push('resting to save energy');
     else if (c.speed > 0.5) parts.push(Math.abs(c.turn) > 0.3 ? `moving and turning ${c.turn > 0 ? 'right' : 'left'}` : 'moving straight ahead');
@@ -617,6 +639,10 @@ const VV = (() => {
     if (v(76) > 0.03) push({ label: 'Warmth of a fire', val: Math.min(1, v(76) * 2), color: '#d0603a' });
     if (v(77) > 0.05) push({ label: 'Fire glow ahead', val: v(77), color: '#e08a2a' });
     if (v(78) > 0.05) push({ label: v(78) > 0.6 ? 'Holding something burning' : 'Holding something warm', val: v(78), color: '#c0492f' });
+    // Wearing (v20): soft things in sight, what it wears, what the neighbour wears.
+    push(bilateral(81, 82, 'Soft, warm thing', '#8a5a3c'));
+    if (v(83) > 0.05) push({ label: 'Wearing something warm', val: v(83), color: '#8a5a3c' });
+    if (v(84) > 0.05) push({ label: 'Neighbour wears something warm', val: v(84), color: '#a07a5a' });
     if (v(15) > 0.5) push({ label: 'Bumped', val: 1, color: '#c07a3c' });
     if (v(16) > 0.5) push({ label: 'Just ate', val: 1, color: '#5f8f3a' });
     if (Math.abs(v(56)) > 0.2) push({ label: v(56) > 0 ? 'Uphill ahead' : 'Downhill ahead', val: Math.min(1, Math.abs(v(56))), color: '#6b625a' });
@@ -645,7 +671,8 @@ const VV = (() => {
       (act.length > 7 ? uniBar('Pitch (shrill)', act[7], '#8a5fa8') : '') +
       (act.length > 8 ? biBar('Tone (harsh)', act[8]) : '') +
       uniBar('Rest', act[5], '#3d6b8f') +
-      uniBar('Breed', act[6], '#4f9a7d');
+      uniBar('Breed', act[6], '#4f9a7d') +
+      (act.length > 9 ? uniBar('Wear', act[9], '#8a5a3c') : '');
 
     const sensesHTML = topSenses.length
       ? topSenses.map(s => `<div class="sense-row"><span class="sense-label" title="${esc(s.label)}">${esc(s.label)}</span>` +
@@ -867,6 +894,16 @@ const VV = (() => {
     ] : []);
 
     // ---- Tools & land
+    def(ids.wearing, s => has(s, 'wearing') ? [
+      line('wearing something in winter', avg(s.wearing_cold), '#3d6b8f', '%'),
+      line('wearing something in summer', avg(s.wearing_warm), '#d0603a', '%'),
+      line('pelts about', s.pelts, '#8a5a3c', '', { extra: true }),
+      line('fibre tufts about', s.fibers, '#c9b46a', '', { extra: true }),
+      line('loose branches', s.branches, '#6b4a2a', '', { extra: true }),
+      line('stones in piles', s.stones_in_piles, '#8a8fa8', '', { extra: true }),
+      line('pelts from kills a day', perDay(s.pelts_dropped), '#c0492f', '', { extra: true }),
+      line('coat warmth genes give', s.coat_band, '#8a5fa8', '%', { extra: true }),
+    ] : []);
     def(ids.objects, s => has(s, 'holding') ? [
       line('carrying something', s.holding, '#6b625a'),
       line('throws a day', perDay(s.throws), '#c07a3c'),
@@ -1005,7 +1042,7 @@ const VV = (() => {
     k('k-hurt', c => { drawBody(c, 22, 30, 0, 11, 150, { energy: 0.8 }); c.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; c.fillRect(11, 8, 22, 4); c.fillStyle = 'hsl(5, 75%, 48%)'; c.fillRect(11, 8, 11, 4); });
     k('k-hill', c => { for (const [r, a] of [[22, 0.12], [15, 0.2], [8, 0.3]]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.fillStyle = `rgba(255,255,245,${a})`; c.fill(); c.strokeStyle = 'rgba(255,255,245,0.35)'; c.lineWidth = 1; c.stroke(); } });
     k('k-pond', c => { c.beginPath(); c.arc(26, 26, 20, 0, Math.PI * 2); c.fillStyle = 'hsl(200, 50%, 40%)'; c.fill(); });
-    k('k-objects', c => { drawObject(c, 14, 16, 0, 5); drawObject(c, 30, 34, 1, 5, 0.4); drawObject(c, 40, 14, 2, 5); drawObject(c, 14, 38, 3, 5); });
+    k('k-objects', c => { drawObject(c, 14, 16, 0, 5); drawObject(c, 30, 34, 1, 5, 0.4); drawObject(c, 40, 14, 2, 5); drawObject(c, 14, 38, 3, 5); drawObject(c, 43, 42, 4, 4); drawObject(c, 26, 11, 5, 4); });
     k('k-soil', c => { c.fillStyle = 'rgba(70,150,70,0.35)'; c.fillRect(0, 0, 26, 52); c.fillStyle = 'rgba(170,135,70,0.35)'; c.fillRect(26, 0, 26, 52); });
     k('k-trees', c => { drawTree(c, 17, 18, 13, 0, 4, 5); drawTree(c, 36, 36, 12, 1, 0, 5); });
     k('k-meat', c => { c.fillStyle = 'hsl(355, 60%, 42%)'; for (const [x, y] of [[16, 20], [28, 16], [24, 32], [36, 30]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });

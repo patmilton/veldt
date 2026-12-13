@@ -106,6 +106,7 @@ TEST(a_thick_coat_and_a_huddle_keep_a_body_warm_in_the_cold) {
     Config cfg = body_arena();
     cfg.seasons = true;
     cfg.year_days = 10.0f;
+    cfg.coat_band = 1.0f;  // the full, pre-v20 coat (test_wearing.cpp checks the narrow one)
     World w(cfg);
     w.run_ticks(static_cast<uint64_t>(37.5f * cfg.ticks_per_day()));  // midwinter of year 4 (full cold)
     Genome thin = doing(0, false, false, true), thick = thin;
@@ -232,6 +233,7 @@ TEST(world_with_every_feature_resumes_exactly) {
 TEST(hills_are_slow_to_climb_and_cold_on_top) {
     Config cfg;
     cfg.seed = 9;
+    cfg.world_size = 160.0f;
     World w(cfg);
     // Find the highest and lowest sample points.
     Vec2 top, low;

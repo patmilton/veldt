@@ -58,6 +58,7 @@
         <label class="check" title="When on, the world is never refilled from its best past creatures, so they can die out"><input type="checkbox" id="extinction"> Allow extinction</label>
         <label class="check" title="When on, creatures learn during their lives from what felt good or bad. What they learn is not passed on; only the learning gene is."><input type="checkbox" id="learning"> Lifetime learning</label>
         <label class="check" title="When on, dry ground can burn: lightning in summer storms and sparks from stone struck on stone light it, and it spreads with the wind."><input type="checkbox" id="fire"> Fire</label>
+        <label class="check" title="When on, creatures can wear a pelt, fibre or anything else on the body (a second carry slot). What is worn keeps them warm by its insulation, and weighs by its mass. Off: everything worn falls."><input type="checkbox" id="wearing"> Wearing</label>
         <label class="check" title="Think on several processor cores at once. Same world bit for bit, but the computer works harder and runs warmer. Only worth it when the speed you ask for is more than one core reaches."><input type="checkbox" id="multicore"> Multi-core</label>
         <button id="lightning" title="Strike lightning at a random spot. It only catches if the ground there is dry, or it hits a tree.">Strike lightning</button>
         <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
@@ -73,7 +74,7 @@
     </section>
     <section class="card">
       <h2>How to read the map</h2>
-      <p class="explain">Top-down view of the whole 160 × 160 arena, live. One simulated day is 2 minutes at 1×. Creatures are drawn twice their real size so you can see them. Click any creature to follow it.</p>
+      <p class="explain">Top-down view of the whole arena (220 × 220 for new worlds, 160 × 160 for older ones), live. One simulated day is 2 minutes at 1×. Creatures are drawn twice their real size so you can see them. Click any creature to follow it.</p>
       <div class="key">
         <canvas id="k-creature" width="52" height="52"></canvas><span><b>Creature.</b> The pointed end is its head. Colour is a family marker: a gene that does nothing but drifts slowly, so relatives share a colour.</span>
         <canvas id="k-bite" width="52" height="52"></canvas><span><b>Open mouth</b> means it is biting. A green flash means it just ate a pellet.</span>
@@ -86,7 +87,7 @@
         <canvas id="k-hurt" width="52" height="52"></canvas><span><b>Red bar</b> over a creature is its health after a wolf bite. Wounds heal slowly, faster when resting.</span>
         <canvas id="k-hill" width="52" height="52"></canvas><span><b>Lighter, ringed ground</b> is high ground. Hills are slow to climb and quick to run down, colder on top, and grow less food. Ponds lie in the valleys.</span>
         <canvas id="k-pond" width="52" height="52"></canvas><span><b>Blue pools</b> are ponds. Creatures need water: they drink by biting with their mouth in a pond, and get a little from plant food. Everyone wades slowly in water, wolves too.</span>
-        <canvas id="k-objects" width="52" height="52"></canvas><span><b>Stones, branches and fruit</b> lie loose on the ground. Creatures push them by walking into them, can pick them up and carry them, and throw them by letting go. Fruit is worth several pellets. <b>Nuts</b> (brown) are worth even more, but their shells only crack when bitten with a stone held in the mouth, or hit by a thrown stone.</span>
+        <canvas id="k-objects" width="52" height="52"></canvas><span><b>Stones, branches and fruit</b> lie loose on the ground. Creatures push them by walking into them, can pick them up and carry them, and throw them by letting go. Fruit is worth several pellets. <b>Nuts</b> (brown) are worth even more, but their shells only crack when bitten with a stone held in the mouth, or hit by a thrown stone. <b>Pelts</b> (brown hides) drop from kills and rot within a day or two unless worn or carried, which cures them; <b>fibre</b> (pale tufts) is shed by trees. Either can be worn on the body (a coloured ring round the creature) to keep warm.</span>
         <canvas id="k-soil" width="52" height="52"></canvas><span><b>Greener ground</b> is wet, fertile soil where plants grow best; <b>tan ground</b> is dry. Water keeps the ground near ponds wet, summers and droughts dry it out, and grazing wears the soil down while dung and rotting food build it back up. The <b>wind</b> arrow (top right) shows where scent drifts; wind also chills exposed hilltops.</span>
         <canvas id="k-trees" width="52" height="52"></canvas><span><b>Trees.</b> Fruit trees (red dots: ripe fruit up high) grow by the water. A little fruit falls by itself; biting at the tree with a branch in the mouth knocks more down. Nut trees (darker) grow on open ground and drop nuts.</span>
         <canvas id="k-meat" width="52" height="52"></canvas><span><b>Dark red specks</b> are meat, left where a wolf or grazer died. How much it is worth depends on a creature's diet gene.</span>
@@ -239,6 +240,12 @@
         <div class="legend"></div>
       </div>
       <div class="chart-block" data-tab="tools">
+        <h2>Wearing and materials</h2>
+        <p class="explain">Pelts (from kills) and plant fibre can be worn on the body to keep warm, but a pelt also makes summer hotter and thirstier. Wearing more in winter than in summer is the sign that creatures wear things for warmth. Their own coat gives less and less warmth over the first three years (the "coat warmth" line), so winters come to depend on wearing, shelter, fire and huddling.</p>
+        <canvas class="chart" id="c-wearing"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="tools">
         <h2>Tools and objects</h2>
         <p class="explain">Stones, branches, fruit and nuts can be grabbed, carried and thrown. A held stone strengthens bites and cracks nuts; a held branch adds reach and knocks fruit out of trees. These uses only show up if creatures evolve or learn them.</p>
         <canvas class="chart" id="c-objects"></canvas>
@@ -300,7 +307,7 @@ async function start() {
   const s = await getJSON('/api/stats?from=0');
   stats = s.stats;
   const ids = {};
-  for (const k of ["families", "pop", "births", "gen", "forage", "deaths", "wolves", "shelter", "young", "calls", "sounds", "kin", "genes", "body", "learning", "objects", "land", "fire", "fireuse", "seeds"]) ids[k] = 'c-' + k;
+  for (const k of ["families", "pop", "births", "gen", "forage", "deaths", "wolves", "shelter", "young", "calls", "sounds", "kin", "genes", "body", "learning", "wearing", "objects", "land", "fire", "fireuse", "seeds"]) ids[k] = 'c-' + k;
   charts = VV.charts(ids, () => stats, { families: meta.families });
   setupFamilies();
   refreshWorlds();
@@ -371,6 +378,7 @@ function showStatus() {
   $('extinction').checked = !s.reseed;
   if (s.learning != null) { $('learning').checked = s.learning; meta.learning = s.learning; }
   if (s.fire != null) { $('fire').checked = s.fire; meta.fire = s.fire; }
+  if (s.wearing != null) $('wearing').checked = s.wearing;
   if (s.multicore != null) {
     $('multicore').checked = s.multicore;
     $('multicore').parentElement.title = `Think on up to ${s.cores} processor cores at once. Same world bit for bit, but the computer works harder and runs warmer. Only worth it when the speed you ask for is more than one core reaches.`;
@@ -604,6 +612,7 @@ $('assay').onclick = () => control('assay');
 $('extinction').onchange = e => control('extinction', `&on=${e.target.checked ? 1 : 0}`);
 $('learning').onchange = e => control('learning', `&on=${e.target.checked ? 1 : 0}`);
 $('fire').onchange = e => control('fire', `&on=${e.target.checked ? 1 : 0}`);
+$('wearing').onchange = e => control('wearing', `&on=${e.target.checked ? 1 : 0}`);
 $('lightning').onclick = () => control('lightning', '');
 $('multicore').onchange = e => control('multicore', `&on=${e.target.checked ? 1 : 0}`);
 $('save-backup').onclick = () => {

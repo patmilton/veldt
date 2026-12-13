@@ -191,6 +191,8 @@ void World::step() {
             else if (cfg_.shelter && !c.killed_by_wolf && c.body_temp < cfg_.frost_temp) ++win_cold_deaths_;
             if (c.held != 0)
                 if (Object* o = find_object(c.held)) o->held_by = 0;
+            if (c.worn != 0)  // what it wore falls where it died
+                if (Object* o = find_object(c.worn)) { o->held_by = 0; o->vel = {}; }
         }
     }
     std::erase_if(creatures_, [](const Creature& c) { return !c.alive; });
@@ -198,12 +200,16 @@ void World::step() {
         if (w.alive) continue;
         consider_wolf_hall_of_fame(w);
         drop_carcass(w.pos);
+        if (w.health <= 0.0f) drop_pelt(w.pos);  // killed, not starved or old: its hide (v20)
     }
     std::erase_if(wolves_, [](const Wolf& w) { return !w.alive; });
     for (const auto& z : grazers_) {
         if (z.alive) continue;
         consider_grazer_hall_of_fame(z);
-        if (z.killed_by_creature) drop_meat(z.pos, cfg_.grazer_meat_pellets);
+        if (z.killed_by_creature) {
+            drop_meat(z.pos, cfg_.grazer_meat_pellets);
+            drop_pelt(z.pos);
+        }
     }
     std::erase_if(grazers_, [](const Grazer& z) { return !z.alive; });
 
@@ -219,8 +225,10 @@ void World::step() {
     update_patches(dt);
     spawn_food(dt);
     const float food_life = cfg_.food_lifetime_days * cfg_.seconds_per_day;
+    // Food keeps in the cold (v20): pellets age more slowly in winter.
+    const float food_dt = dt * std::max(0.0f, 1.0f - cfg_.food_cold_keep * chill());
     for (auto& f : food_) {
-        f.age_s += dt;
+        f.age_s += food_dt;
         if (f.age_s > food_life) {
             f.alive = false;
             enrich(f.pos, cfg_.rot_fertility * ((f.kind & food::kMeat) ? 2.0f : 1.0f));
@@ -471,6 +479,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
                 x[in::kNeighborHeldEdible] = p.edible;
             }
         x[in::kNeighborAte] = seen->ate ? 1.0f : 0.0f;
+        x[in::kNeighborWorn] = worn_insulation(*seen);  // v20
         x[in::kNeighborResting] = seen->act[out::kRest] > 0.5f ? 1.0f : 0.0f;
     }
     if (seen_idx) *seen_idx = seen ? static_cast<int>(seen - creatures_.data()) : -1;
@@ -524,6 +533,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
             by_side(d, dist, close * p.hardness, in::kHardLeft);
             by_side(d, dist, close * p.length, in::kLongLeft);
             by_side(d, dist, close * p.edible, in::kEdibleObjLeft);
+            by_side(d, dist, close * p.insulation, in::kSoftLeft);  // v20
         }
     });
     // Fruit hanging up in a tree: food in sight but out of reach.
@@ -553,6 +563,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         x[in::kWaterRight] = std::min(1.0f, wr);
     }
     x[in::kThirst] = 1.0f - c.hydration;
+    x[in::kWornInsulation] = worn_insulation(c);  // v20
     x[in::kAltitude] = altitude(c.pos);
     x[in::kSlopeAhead] = std::clamp(altitude_gradient(c.pos).dot(fwd) * cfg_.hill_height, -1.0f, 1.0f);
     x[in::kInWater] = c.in_water ? 1.0f : 0.0f;
@@ -677,6 +688,7 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
     c.act[out::kReproduce] = sigmoid(raw[out::kReproduce]);
     c.act[out::kPitch] = sigmoid(raw[out::kPitch]);
     c.act[out::kTone] = std::tanh(raw[out::kTone]);
+    c.act[out::kWear] = sigmoid(raw[out::kWear]);
     if (learn) {
         // A silent creature's call qualities did nothing: no credit for them (v18).
         if (c.act[out::kSignal] <= 0.5f) wobble[out::kPitch] = wobble[out::kTone] = 0.0f;
@@ -807,6 +819,7 @@ void World::act(Creature& c, float dt) {
         c.drank = true;
     }
     act_hands(c, fwd);
+    act_body(c, fwd);
 
     // Bite: eat the closest pellet in front of the mouth.
     c.ate = false;
@@ -1156,6 +1169,7 @@ void World::act_wolf(Wolf& w, float dt) {
             best_z->pain = 1.0f;
             if (best_z->health <= 0.0f) {
                 best_z->alive = false;
+                drop_pelt(best_z->pos);  // what the wolves leave of it (v20)
                 w.energy = std::min(cfg_.wolf_capacity, w.energy + cfg_.grazer_kill_energy);
                 ++w.kills;
                 ++win_grazers_caught_;
@@ -1867,6 +1881,26 @@ void World::record_stats() {
         s.wolves_hearing_share = static_cast<float>(hearing) / static_cast<float>(wolves_.size());
     }
     win_wolf_kills_ = win_wolves_killed_ = 0;
+    // Renewable materials and wearing (v20).
+    for (size_t i = 0; i < objects_.size(); ++i) {
+        const Object& o = objects_[i];
+        if (!o.alive) continue;
+        if (o.kind == obj::kBranch && o.held_by == 0) ++s.branches;
+        if (o.kind == obj::kPelt) ++s.pelts;
+        if (o.kind == obj::kFiber) ++s.fibers;
+        if (o.kind == obj::kStone && o.held_by == 0 && wedged_at(i)) ++s.stones_in_piles;
+    }
+    s.pelts_dropped = win_pelts_dropped_;
+    win_pelts_dropped_ = 0;
+    {
+        int wearing = 0;
+        double ins = 0.0;
+        for (const auto& c : creatures_)
+            if (c.worn != 0) { ++wearing; ins += worn_insulation(c); }
+        s.wearing_share = creatures_.empty() ? 0.0f : static_cast<float>(wearing) / static_cast<float>(creatures_.size());
+        s.mean_worn_insulation = wearing ? static_cast<float>(ins / wearing) : -1.0f;
+    }
+    s.coat_band = coat_band_now();
     stats_.push_back(s);
     win_eaten_ = 0;
     win_creature_ticks_ = 0;
@@ -1920,6 +1954,12 @@ uint64_t World::hash() const {
     for (float v : fuel_) f.add(v);
     for (const auto& o : objects_) f.add(o.heat);
     f.add(wind_angle_);
+    // v20: what is worn, and how cured and worn out pelts and fibre are.
+    for (const auto& c : creatures_) f.add(c.worn);
+    for (const auto& o : objects_) {
+        f.add(o.cure);
+        f.add(o.condition);
+    }
     return f.h;
 }
 

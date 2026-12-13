@@ -90,6 +90,9 @@ TEST(wolves_catch_grazers) {
 TEST(grazers_arrive_and_stay_within_bounds) {
     Config cfg;
     cfg.seed = 8;
+    cfg.world_size = 160.0f;
+    cfg.min_grazers = 8;
+    cfg.max_grazers = 12;
     cfg.grazers_from_day = 0.05f;
     World w(cfg);
     w.run_ticks(30 * 3);

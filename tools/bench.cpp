@@ -26,8 +26,10 @@ namespace {
     X(value_gamma) X(value_lambda) X(value_rate) X(fov_range_exp) X(fov_cost_exp) X(mut_leak_sigma)             \
     X(call_cost) X(call_range_low) X(call_range_high) X(call_cost_low) X(call_cost_high)                     \
     X(occl_object) X(occl_wedged) X(occl_trunk) X(occl_canopy) X(occl_body) X(occl_hill) X(occl_ear_height) X(occl_deep) X(occl_shrill) \
-    X(shade_cooling) X(thermal_comfort_reward) X(enclosure_warmth) X(heat_trap)
-#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion)
+    X(shade_cooling) X(thermal_comfort_reward) X(enclosure_warmth) X(heat_trap) \
+    X(world_size) X(food_cold_keep) X(windfall_rate) X(fiber_rate) X(wear_warmth) X(wear_heat_hold) X(wear_cost) X(coat_band) X(coat_band_days) \
+    X(pelt_rot_days) X(pelt_cure_days) X(pelt_wear_days) X(pelt_cured_days) X(lifespan_days)
+#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion) X(wearing) X(renewable_wood) X(stone_outcrops)
 
 bool apply_override(Config& c, const std::string& kv) {
     const auto eq = kv.find('=');
@@ -139,6 +141,22 @@ int main(int argc, char** argv) {
         auto m = [&](int j, double scale) { static char buf[8][16]; if (!k[j]) return "    -"; std::snprintf(buf[j], 16, "%5.2f", v[j] / k[j] * scale); return (const char*)buf[j]; };
         std::printf("          %d     %s  %s   %s %s  %s %s   %s        %s/%s (%d)\n", t + 1, m(0, 100), m(1, 100), m(2, 1), m(3, 1), m(4, 1), m(5, 1),
                     m(6, 100), m(7, 1), exbuf, k[7]);
+    }
+    // Wearing and materials (v20), per third: share wearing something in the
+    // cold half of the year vs the warm half (the emergence signal), mean
+    // pelts, fibre, loose branches and piled stones, pelts from kills.
+    std::printf("  wear:   third  winter%%  summer%%  pelts fibre branches piled  pelts/day  cold_deaths\n");
+    for (int t = 0; t < 3; ++t) {
+        const size_t a = n * t / 3, b = n * (t + 1) / 3;
+        double wc = 0, ww = 0, pe = 0, fi = 0, br = 0, pi = 0, pd = 0, cd = 0; int nc = 0, nw = 0;
+        for (size_t i = a; i < b; ++i) {
+            const auto& s = st[i];
+            if (s.warmth < 0) { wc += s.wearing_share; ++nc; } else { ww += s.wearing_share; ++nw; }
+            pe += s.pelts; fi += s.fibers; br += s.branches; pi += s.stones_in_piles; pd += s.pelts_dropped; cd += s.cold_deaths;
+        }
+        const double k = std::max<size_t>(1, b - a);
+        std::printf("          %d     %6.2f   %6.2f   %5.1f %5.1f %8.1f %5.1f  %9.1f  %11.0f\n", t + 1, nc ? 100 * wc / nc : 0.0, nw ? 100 * ww / nw : 0.0,
+                    pe / k, fi / k, br / k, pi / k, pd / (days / 3.0), cd);
     }
     // Longer-horizon brains (v16): genes at the last sample with creatures.
     for (size_t i = st.size(); i-- > 0;)

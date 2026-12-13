@@ -17,11 +17,13 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // added without changing the save format.
 // Widened from 64 to 80 in save format v12, leaving room for shelter, fire
 // and social senses, and to 96 in v17 (call pitch filled the last of the 80).
-// v18 used slot 80 for the heard call tone.
+// v18 used slot 80 for the heard call tone; v20 slots 81-84 for soft
+// (insulating) things in sight and what is worn.
 constexpr int kInputs = 96;
-constexpr int kUsedInputs = 81;
-// 8 since save format v17 (call pitch), 9 since v18 (call tone).
-constexpr int kOutputs = 9;
+constexpr int kUsedInputs = 85;
+// 8 since save format v17 (call pitch), 9 since v18 (call tone), 10 since
+// v20 (wear).
+constexpr int kOutputs = 10;
 // Raised from 24 to 40 in save format v16 (neurons are cheap since neuron_cost 0.004).
 constexpr int kMaxHidden = 40;
 constexpr int kMinHidden = 1;
@@ -103,6 +105,13 @@ constexpr int kHeldHeat = 78;
 // little), and so does the tone (v18): -1 smooth .. +1 harsh.
 constexpr int kHearPitch = 79;
 constexpr int kHearTone = 80;
+// Wearing (v20): soft, insulating loose things in sight by side (closeness
+// x insulation, like hard/long/edible), the insulation of what one wears on
+// the body, and of what the nearest creature in sight wears (0..1).
+constexpr int kSoftLeft = 81;
+constexpr int kSoftRight = 82;
+constexpr int kWornInsulation = 83;
+constexpr int kNeighborWorn = 84;
 }  // namespace in
 
 // The physical actuators: the blueprint's 7, plus call pitch (v17) and call
@@ -122,6 +131,11 @@ constexpr int kPitch = 7;
 // no effect on range or cost: free for calls to differ in meaning at the
 // same distance.
 constexpr int kTone = 8;
+// Wear (v20), sigmoid: above 0.5 the body holds something. Turning it on
+// moves what the mouth holds onto the body (or, with an empty mouth, picks
+// up a loose thing at the feet); turning it off lets it fall. Whatever is
+// worn insulates by its own insulation and weighs by its mass.
+constexpr int kWear = 9;
 }  // namespace out
 
 struct Genome {

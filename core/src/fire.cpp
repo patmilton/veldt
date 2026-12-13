@@ -332,9 +332,7 @@ void World::update_fire(float dt) {
                 if (o.fuel_s <= 0.0f) {
                     o.alive = false;  // burnt to ash
                     enrich(o.pos, 0.05f);
-                    if (o.held_by != 0)
-                        for (auto& c : creatures_)
-                            if (c.id == o.held_by) c.held = 0;
+                    release_object(o);
                 }
             } else {
                 o.heat = wet ? 0.0f : o.heat + (around - o.heat) * std::min(1.0f, dt / 4.0f);

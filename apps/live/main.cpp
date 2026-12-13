@@ -134,6 +134,7 @@ struct Shared {
     bool reseed = true;
     bool learning = true;
     bool fire = true;
+    bool wearing = true;
     bool multicore = false;      // think on several cores (runtime only, off by default to stay cool)
     uint64_t world_number = 0;   // changes when a new world starts, so the page reloads
 };
@@ -637,10 +638,16 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.learning = world.config().learning;
                 sh.fire = world.config().fire;
+                sh.wearing = world.config().wearing;
+            } else if (part[0] == "wearing" && part.size() == 2) {
+                world.set_wearing(part[1] == "1");
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.wearing = world.config().wearing;
             } else if (part[0] == "fire" && part.size() == 2) {
                 world.set_fire(part[1] == "1");
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.fire = world.config().fire;
+                sh.wearing = world.config().wearing;
             } else if (c == "lightning") {
                 // A god-tool strike at a random spot: tries a few spots and
                 // stops at the first that catches.
@@ -786,6 +793,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.reseed = world.config().reseed;
                 sh.learning = world.config().learning;
                 sh.fire = world.config().fire;
+                sh.wearing = world.config().wearing;
                 ++sh.world_number;
             } else if (part[0] == "load_world" && part.size() == 2) {
                 const std::string& file = part[1];
@@ -840,6 +848,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                         sh.reseed = world.config().reseed;
                         sh.learning = world.config().learning;
                 sh.fire = world.config().fire;
+                sh.wearing = world.config().wearing;
                         sh.paused = false;
                         ++sh.world_number;
                     }
@@ -1018,7 +1027,7 @@ std::string status_json(Shared& sh, const Options& o) {
       << ",\"save_error\":" << encode::json_string(sh.save_error) << ",\"world_path\":" << encode::json_string(o.world_path)
       << ",\"stats_count\":" << sh.stats.size() << ",\"assay_running\":" << (sh.assay_running ? "true" : "false")
       << ",\"assay_day\":" << sh.assay_day << ",\"assay\":" << sh.assay_json
-      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"learning\":" << (sh.learning ? "true" : "false") << ",\"fire\":" << (sh.fire ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
+      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"learning\":" << (sh.learning ? "true" : "false") << ",\"fire\":" << (sh.fire ? "true" : "false") << ",\"wearing\":" << (sh.wearing ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
       << ",\"multicore\":" << (sh.multicore ? "true" : "false") << ",\"cores\":" << multicore_threads()
       << ",\"world_number\":" << sh.world_number << ",\"highlights_count\":" << sh.highlights_count
       << ",\"notice\":" << encode::json_string(sh.notice) << '}';
@@ -1120,6 +1129,7 @@ void handle(int fd, Shared& sh, const Options& o) {
         else if (cmd == "learning") sh.commands.push_back("learning\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "extinction") sh.commands.push_back("extinction\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "fire") sh.commands.push_back("fire\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
+        else if (cmd == "wearing") sh.commands.push_back("wearing\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "lightning") sh.commands.push_back("lightning");
         else if (cmd == "multicore") {
             sh.multicore = query_param(query, "on") == "1";
@@ -1194,6 +1204,7 @@ int main(int argc, char** argv) {
     sh.reseed = world->config().reseed;
     sh.learning = world->config().learning;
     sh.fire = world->config().fire;
+    sh.wearing = world->config().wearing;
     sh.families_json = list_families(o);
     sh.worlds_json = list_worlds(o);
 

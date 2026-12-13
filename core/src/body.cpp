@@ -12,7 +12,7 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 constexpr float kTwoPi = 6.28318530718f;
-constexpr float kObjectMass[4] = {0.8f, 0.4f, 0.3f, 0.2f};
+constexpr float kObjectMass[obj::kKinds] = {0.8f, 0.4f, 0.3f, 0.2f, 0.45f, 0.08f};
 float drop_lifespan_noise(int i) {  // deterministic 0..1 spread from an index
     const float v = static_cast<float>(i) * 0.6180339887f;
     return v - std::floor(v);
@@ -86,6 +86,7 @@ uint64_t World::add_object(uint8_t kind, Vec2 pos) {
     o.kind = kind;
     o.pos = clamp_to_world(pos, kObjectRadius[kind], nullptr);
     if (kind == obj::kBranch) o.fuel_s = cfg_.branch_burn_s;
+    if (kind == obj::kFiber) o.fuel_s = kFiberBurnS;
     if (kind == obj::kFruit) {  // a fruit's seed; trees overwrite this with their own genes
         o.plant[plant::kCalories] = cfg_.fruit_energy;
         o.plant[plant::kGrowth] = 1.0f;
@@ -114,8 +115,34 @@ void World::scatter_objects() {
         }
         return p;
     };
-    // Stones lie in loose clusters; branches are spread about.
-    for (int i = 0; i < cfg_.stone_count;) {
+    // Rocky outcrops (v20): most stones lie in a few clusters on high
+    // ground, where gathering enough for a ring or a wall is easy.
+    int placed = 0;
+    if (cfg_.stone_outcrops && cfg_.outcrops > 0) {
+        const int in_outcrops = static_cast<int>(std::lround(cfg_.outcrop_share * static_cast<float>(cfg_.stone_count)));
+        std::vector<Vec2> centres;
+        for (int k = 0; k < cfg_.outcrops; ++k) {
+            Vec2 best{};
+            float best_h = -1.0f;
+            for (int t = 0; t < 16; ++t) {
+                const Vec2 p = dry_spot();
+                bool clear = p.x > 8.0f && p.y > 8.0f && p.x < s - 8.0f && p.y < s - 8.0f;
+                for (const Vec2& q : centres) clear &= (q - p).len2() > 30.0f * 30.0f;
+                const float h = altitude(p) + (clear ? 1.0f : 0.0f);
+                if (h > best_h) { best_h = h; best = p; }
+            }
+            centres.push_back(best);
+        }
+        for (int i = 0; i < in_outcrops; ++i) {
+            const Vec2 c = centres[static_cast<size_t>(i) % centres.size()];
+            Vec2 p = c + Vec2{rng_.normal(), rng_.normal()} * 3.0f;
+            if (in_water(p)) p = c;
+            add_object(obj::kStone, p);
+        }
+        placed = in_outcrops;
+    }
+    // The rest lie in loose clusters; branches are spread about.
+    for (int i = placed; i < cfg_.stone_count;) {
         const Vec2 c = dry_spot();
         const int n = 1 + static_cast<int>(rng_.below(5));
         for (int k = 0; k < n && i < cfg_.stone_count; ++k, ++i) add_object(obj::kStone, c + Vec2{rng_.normal(), rng_.normal()} * 2.0f);
@@ -149,6 +176,8 @@ PhysicalProps object_props(const Object& o) {
         case obj::kNut:
             return {std::clamp(o.plant[plant::kHardness], 0.0f, 1.0f), 0.1f, 0.35f,
                     std::clamp(o.plant[plant::kCalories] / 60.0f, 0.2f, 1.0f)};
+        case obj::kPelt: return {0.05f, 0.3f, 0.45f, 0.0f, 0.85f};
+        case obj::kFiber: return {0.02f, 0.2f, 0.08f, 0.0f, 0.45f};
         default: return {};
     }
 }
@@ -214,9 +243,44 @@ void World::update_trees(float dt) {
             --kin;
             enrich(t.pos, 0.15f);
             ++win_trees_died_;
+            // A dead tree leaves its wood (v20).
+            if (cfg_.renewable_wood && cfg_.objects) {
+                const int n = cfg_.deadwood_min + static_cast<int>(rng_.below(std::max(1, cfg_.deadwood_max - cfg_.deadwood_min + 1)));
+                for (int k = 0; k < n; ++k)
+                    add_object(obj::kBranch, t.pos + Vec2::from_angle(rng_.range(-kPi, kPi)) * rng_.range(0.8f, t.radius + 1.0f));
+            }
         }
     }
     std::erase_if(trees_, [](const Tree& t) { return !t.alive; });
+    // Renewable materials (v20): grown trees shed dry branches (more in
+    // wind) and fibre and bark (more on lush ground), up to what lies about.
+    int branches = 0, fibers = 0;
+    if (cfg_.objects && (cfg_.renewable_wood || cfg_.fiber_rate > 0.0f))
+        for (const auto& o : objects_) {
+            if (!o.alive) continue;
+            branches += o.kind == obj::kBranch && o.held_by == 0;
+            fibers += o.kind == obj::kFiber;
+        }
+    for (auto& t : trees_) {
+        if (!cfg_.objects) break;
+        const bool grown = t.age_s > 0.1f * lifespan;
+        if (cfg_.renewable_wood && grown && branches < cfg_.max_branches &&
+            rng_.chance(cfg_.windfall_rate * (0.5f + wind_strength_) * dt / day)) {
+            int near = 0;
+            objects_near(t.pos, 6.0f, false, [&](size_t i) {
+                const Object& o = objects_[i];
+                near += o.kind == obj::kBranch && o.alive && o.held_by == 0 && (o.pos - t.pos).len2() < 36.0f;
+            });
+            if (near < cfg_.windfall_cap) {
+                add_object(obj::kBranch, t.pos + Vec2::from_angle(rng_.range(-kPi, kPi)) * rng_.range(0.8f, t.radius + 1.5f));
+                ++branches;
+            }
+        }
+        if (cfg_.fiber_rate > 0.0f && fibers < cfg_.max_fibers && rng_.chance(cfg_.fiber_rate * lushness(t.pos) * dt / day)) {
+            add_object(obj::kFiber, t.pos + Vec2::from_angle(rng_.range(-kPi, kPi)) * rng_.range(0.6f, t.radius + 1.0f));
+            ++fibers;
+        }
+    }
     for (auto& t : trees_) {
         t.knock_cooldown_s = std::max(0.0f, t.knock_cooldown_s - dt);
         const float growth = t.plant[plant::kGrowth] * season * dt;
@@ -334,6 +398,10 @@ void World::update_objects(float dt) {
     for (auto& o : objects_) {
         if (!o.alive) continue;  // eaten, roasted or burnt this tick
         o.age_s += dt;
+        if (o.kind == obj::kPelt || o.kind == obj::kFiber) {
+            age_soft_object(o, dt);
+            if (!o.alive) continue;
+        }
         if (o.kind == obj::kFruit && o.age_s > fruit_life && o.held_by == 0) {
             o.alive = false;
             // Fallen fruit nobody ate may grow into a fruit tree, while there
@@ -736,6 +804,113 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
 }
 
 // ---------------------------------------------------------------------------
+// Wearing (v20): a second carry slot on the body
+// ---------------------------------------------------------------------------
+
+void World::release_object(Object& o) {
+    if (o.held_by != 0)
+        for (auto& c : creatures_)
+            if (c.id == o.held_by) {
+                if (c.held == o.id) c.held = 0;
+                if (c.worn == o.id) c.worn = 0;
+            }
+    o.held_by = 0;
+}
+
+// The body slot is pure physics: no rule knows what a pelt is for. Wear on
+// with something in the mouth moves it onto the body; wear on with an empty
+// mouth takes up the nearest loose thing at the feet; wear off lets it fall
+// behind. Whatever is worn rides along (held_by stays the wearer, so
+// nothing else treats it as loose), weighs by its mass and warms by its
+// insulation (body_upkeep).
+void World::act_body(Creature& c, const Vec2& fwd) {
+    const bool on = cfg_.objects && cfg_.wearing && c.act[out::kWear] > 0.5f;
+    if (c.worn != 0) {
+        Object* o = find_object(c.worn);
+        if (!o || !o->alive || o->held_by != c.id) { c.worn = 0; return; }
+        const size_t oi = static_cast<size_t>(o - objects_.data());
+        o->vel = {};
+        if (on) {
+            o->pos = clamp_to_world(c.pos, kObjectRadius[o->kind], nullptr);
+        } else {
+            o->held_by = 0;
+            o->thrown_by = 0;
+            o->pos = clamp_to_world(c.pos - fwd * (c.radius + kObjectRadius[o->kind]), kObjectRadius[o->kind], nullptr);
+            c.worn = 0;
+        }
+        objg_moved(oi);
+        return;
+    }
+    if (!on) return;
+    if (c.held != 0) {
+        Object* o = find_object(c.held);
+        if (!o) return;
+        c.worn = c.held;
+        c.held = 0;
+        o->pos = clamp_to_world(c.pos, kObjectRadius[o->kind], nullptr);
+        o->vel = {};
+        objg_moved(static_cast<size_t>(o - objects_.data()));
+        return;
+    }
+    Object* best = nullptr;
+    float best_d2 = 1e9f;
+    objects_near(c.pos, c.radius + kMaxObjectRadius, true, [&](size_t i) {
+        Object& o = objects_[i];
+        if (!o.alive || o.held_by != 0 || o.thrown_by != 0) return;
+        const float r = c.radius + kObjectRadius[o.kind];
+        const float d2 = (o.pos - c.pos).len2();
+        if (d2 < r * r && d2 < best_d2) { best_d2 = d2; best = &o; }
+    });
+    if (!best) return;
+    best->held_by = c.id;
+    best->vel = {};
+    best->pos = clamp_to_world(c.pos, kObjectRadius[best->kind], nullptr);
+    objg_moved(static_cast<size_t>(best - objects_.data()));
+    c.worn = best->id;
+}
+
+void World::drop_pelt(Vec2 at) {
+    if (!cfg_.objects) return;
+    add_object(obj::kPelt, at + Vec2{rng_.normal(), rng_.normal()} * 0.3f);
+    ++win_pelts_dropped_;
+}
+
+float World::coat_band_now() const {
+    const float ease = cfg_.coat_band_days > 0.0f ? std::clamp((day() - cfg_.coat_band_from_day) / cfg_.coat_band_days, 0.0f, 1.0f) : 1.0f;
+    return 1.0f + (cfg_.coat_band - 1.0f) * ease;
+}
+
+float World::worn_insulation(const Creature& c) const {
+    if (c.worn == 0) return 0.0f;
+    const Object* o = find_object(c.worn);
+    return o ? object_props(*o).insulation * std::clamp(0.5f + 0.5f * o->condition, 0.0f, 1.0f) : 0.0f;
+}
+
+// A raw pelt rots fast unless used: worn or carried it dries and cures, and
+// a cured one only wears out slowly, in use or lying about (faster on damp
+// ground), so it can be put down for the summer and outlast its maker.
+void World::age_soft_object(Object& o, float dt) {
+    const float day = cfg_.seconds_per_day;
+    const bool used = o.held_by != 0;
+    float per_day;
+    if (o.kind == obj::kPelt) {
+        if (used && cfg_.pelt_cure_days > 0.0f) o.cure = std::min(1.0f, o.cure + dt / (cfg_.pelt_cure_days * day));
+        const float raw = 1.0f / std::max(0.01f, cfg_.pelt_rot_days) * (used ? 0.5f : 1.0f);
+        const float cured = used ? 1.0f / std::max(0.01f, cfg_.pelt_wear_days)
+                                 : (0.6f + 0.8f * moisture(o.pos)) / std::max(0.01f, cfg_.pelt_cured_days);
+        per_day = (1.0f - o.cure) * raw + o.cure * cured;
+    } else {
+        per_day = 1.0f / (std::max(0.01f, cfg_.fiber_rot_days) * (used ? 2.0f : 1.0f));
+    }
+    o.condition -= per_day * dt / day;
+    if (o.condition <= 0.0f) {
+        o.alive = false;
+        enrich(o.pos, 0.01f);
+        release_object(o);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Body upkeep: thirst, temperature, fat, stamina
 // ---------------------------------------------------------------------------
 
@@ -791,11 +966,14 @@ void World::body_upkeep(Creature& c, float dt) {
             c.fire_heat = fire_heat_at(c.pos);
             c.felt_temp += cfg_.fire_warmth * c.fire_heat;
         }
-        const float target = c.felt_temp + (g.coat - 0.3f) + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
-                             cfg_.huddle_warmth * huddle - cfg_.juvenile_cold * young;
+        // The coat gene gives only a narrow band of warmth since v20 (eased
+        // in); what is worn adds its insulation and holds the body's heat in.
+        const float worn = worn_insulation(c);
+        const float target = c.felt_temp + (g.coat - 0.3f) * coat_band_now() + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
+                             cfg_.huddle_warmth * huddle - cfg_.juvenile_cold * young + cfg_.wear_warmth * worn;
         float rate = cfg_.body_heat_rate * (1.0f + cfg_.juvenile_heat_loss * young);
-        // Enclosed, a body loses its heat more slowly.
-        if (target < c.body_temp) rate *= 1.0f - cfg_.heat_trap * sh.enclosure;
+        // Enclosed, a body loses its heat more slowly; so does a wrapped one.
+        if (target < c.body_temp) rate *= (1.0f - cfg_.heat_trap * sh.enclosure) * (1.0f - cfg_.wear_heat_hold * worn);
         // How far outside comfort the body is: below -0.3 it pays extra to
         // keep warm, above 0.5 it thirsts faster.
         auto stress = [](float bt) { return std::max(0.0f, -0.3f - bt) + std::max(0.0f, bt - 0.5f); };
@@ -844,6 +1022,8 @@ void World::body_upkeep(Creature& c, float dt) {
 
     // Carrying is work.
     if (c.held != 0) extra_cost += cfg_.carry_cost / std::max(0.1f, cfg_.base_metabolism);
+    if (c.worn != 0)
+        if (const Object* o = find_object(c.worn)) extra_cost += cfg_.wear_cost * object_props(*o).mass / std::max(0.1f, cfg_.base_metabolism);
     // Returned as a share of base metabolism.
     c.energy -= extra_cost * cfg_.base_metabolism * std::pow(body_size(c), 1.5f) * dt;
 }

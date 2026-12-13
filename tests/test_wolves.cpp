@@ -13,6 +13,7 @@ namespace {
 
 Config arena() {
     Config cfg;
+    cfg.world_size = 160.0f;  // positions below were laid out for the old map
     cfg.initial_creatures = 0;
     cfg.initial_food = 0;
     cfg.min_creatures = 0;

@@ -21,7 +21,7 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
            "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\","
-           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\",\"pitch100\",\"tone100\"]";
+           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\",\"pitch100\",\"tone100\",\"worn_kind\"]";
 }
 
 inline const char* wolf_fields() {
@@ -41,9 +41,11 @@ inline std::string frame(const World& w) {
         first = false;
         int held_kind = -1;
         bool torch = false;
-        if (c.held != 0)
-            for (const auto& o : w.objects())
-                if (o.id == c.held) { held_kind = o.kind; torch = o.fuel_s > 0.0f && o.heat >= 0.6f; break; }
+        int worn_kind = -1;
+        for (const auto& o : w.objects()) {
+            if (c.held != 0 && o.id == c.held) { held_kind = o.kind; torch = o.fuel_s > 0.0f && o.heat >= 0.6f; }
+            if (c.worn != 0 && o.id == c.worn) worn_kind = o.kind;
+        }
         const int flags = (c.ate ? 1 : 0) | (c.act[out::kBite] > 0.5f ? 2 : 0) | (c.act[out::kRest] > 0.5f ? 4 : 0) |
                           (c.act[out::kReproduce] > 0.5f ? 8 : 0) | (c.act[out::kSignal] > 0.5f ? 16 : 0) |
                           (c.drank ? 32 : 0) | (c.in_water ? 64 : 0) | (torch ? 128 : 0) | (c.in_fire ? 256 : 0);
@@ -66,7 +68,7 @@ inline std::string frame(const World& w) {
         }
         const int nh = std::max(1, c.genome.hidden);
         s << ',' << q(c.genome.fov, 100) << ',' << q(w.sight_range(c.genome), 10) << ',' << q(mem / static_cast<float>(nh), 100)
-          << ',' << q(static_cast<float>(slow) / static_cast<float>(nh), 100) << ',' << q(c.act[out::kPitch], 100) << ',' << q(c.act[out::kTone], 100);
+          << ',' << q(static_cast<float>(slow) / static_cast<float>(nh), 100) << ',' << q(c.act[out::kPitch], 100) << ',' << q(c.act[out::kTone], 100) << ',' << worn_kind;
     }
     s << "],\"f\":[";
     first = true;
@@ -254,6 +256,19 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("call_tone_near_wolf", [&](const StatsSample& x) { return maybe(x.near_wolf_call_tone, 1000); });
     series("muffled_sheltered", [&](const StatsSample& x) { return maybe(x.sheltered_call_muffling, 1000); });
     series("muffled_exposed", [&](const StatsSample& x) { return maybe(x.exposed_call_muffling, 1000); });
+    // v20: renewable materials and wearing. Wearing is split by season
+    // (null in the other half of the year) so winter and summer can be
+    // compared on one chart: the key sign of wearing for warmth.
+    series("branches", [](const StatsSample& x) { return x.branches; });
+    series("pelts", [](const StatsSample& x) { return x.pelts; });
+    series("fibers", [](const StatsSample& x) { return x.fibers; });
+    series("stones_in_piles", [](const StatsSample& x) { return x.stones_in_piles; });
+    series("pelts_dropped", [](const StatsSample& x) { return x.pelts_dropped; });
+    series("wearing", [](const StatsSample& x) { return std::round(x.wearing_share * 1000) / 10; });
+    series("wearing_cold", [&](const StatsSample& x) { return x.warmth < 0.0f ? maybe(x.wearing_share, 1000) : std::string("null"); });
+    series("wearing_warm", [&](const StatsSample& x) { return x.warmth >= 0.0f ? maybe(x.wearing_share, 1000) : std::string("null"); });
+    series("worn_insulation", [&](const StatsSample& x) { return maybe(x.mean_worn_insulation, 1000); });
+    series("coat_band", [](const StatsSample& x) { return std::round(x.coat_band * 1000) / 10; });
     series("food_rate", [](const StatsSample& x) { return std::round(x.food_rate * 10) / 10; });
     series("warmth", [](const StatsSample& x) { return std::round(x.warmth * 100) / 100; });
     series("year_event", [](const StatsSample& x) { return x.year_event; });

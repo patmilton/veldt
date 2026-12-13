@@ -43,6 +43,9 @@ constexpr uint8_t kStone = 0;
 constexpr uint8_t kBranch = 1;
 constexpr uint8_t kFruit = 2;
 constexpr uint8_t kNut = 3;    // a seed in a hard shell
+constexpr uint8_t kPelt = 4;   // a hide from a kill (v20): soft, warm, rots unless cured
+constexpr uint8_t kFiber = 5;  // plant fibre and dry bark (v20): light, warm-ish, tinder
+constexpr int kKinds = 6;
 }  // namespace obj
 
 // Seed genes, carried by trees and their nuts (save format v10). Today they
@@ -90,6 +93,9 @@ struct Object {
     float heat = 0.0f;         // 0 cold .. 1 burning hot
     float fuel_s = 0.0f;       // seconds it can still burn (branches), 0 if it cannot burn
     uint8_t cooked = 0;        // fruit: cooked in a fire
+    // Save format v20.
+    float cure = 0.0f;         // pelts: 0 raw .. 1 cured (by being worn or carried)
+    float condition = 1.0f;    // pelts and fibre: 1 whole .. 0 rotted or worn out (then gone)
 };
 
 // What an object is like to the touch and in the hand. Tools work through
@@ -100,6 +106,7 @@ struct PhysicalProps {
     float length = 0.0f;    // 0 compact .. 1 long (reach)
     float mass = 0.0f;      // 0 light .. 1 heavy
     float edible = 0.0f;    // 0 inedible .. 1 calorie-rich
+    float insulation = 0.0f;  // 0 none .. 1 keeps the body warm (v20)
 };
 PhysicalProps object_props(const Object& o);
 
@@ -112,7 +119,8 @@ constexpr float kThrowForce = 1.35f;           // a full-speed thrown stone stri
 // Solid things (see body.cpp). No rule builds a wall or a hearth; these are
 // just how bodies, stones, branches and trunks push on each other.
 constexpr float kTrunkRadius = 0.5f;     // the solid part of a tree
-constexpr float kObjectRadius[4] = {0.45f, 0.55f, 0.4f, 0.3f};  // stone, branch, fruit, nut
+constexpr float kFiberBurnS = 20.0f;     // a tuft of fibre burns this long (tinder)
+constexpr float kObjectRadius[obj::kKinds] = {0.45f, 0.55f, 0.4f, 0.3f, 0.5f, 0.3f};  // stone, branch, fruit, nut, pelt, fibre
 constexpr float kMaxObjectRadius = 0.55f;  // the largest of kObjectRadius (object index queries)
 constexpr float kTouching = 0.1f;        // gap that still counts as touching
 constexpr float kWedgedResist = 400.0f;  // a wedged stone or branch is this much harder to shove (friction in the pile)
@@ -191,6 +199,8 @@ struct Creature {
     float gut_s = 0.0f;                     // seconds until that seed passes, 0 if none
     float fire_heat = 0.0f;                 // radiant heat of fire felt here, 0..1
     bool in_fire = false;                   // standing in flames this tick
+    // Save format v20.
+    uint64_t worn = 0;                      // id of the object on the body, 0 if none (its held_by is this creature too)
 };
 
 struct HallOfFameEntry {
@@ -317,6 +327,15 @@ struct StatsSample {
     // rest. -1 if no such caller.
     float sheltered_call_muffling = -1.0f;
     float exposed_call_muffling = -1.0f;
+    // Save format v20: renewable materials and wearing.
+    int branches = 0;               // loose branches on the ground
+    int pelts = 0;                  // pelts anywhere (loose, carried or worn)
+    int fibers = 0;
+    int stones_in_piles = 0;        // stones wedged against others or a trunk
+    int pelts_dropped = 0;          // in the window (kills)
+    float wearing_share = 0.0f;     // share of creatures wearing something
+    float mean_worn_insulation = 0.0f;  // over creatures wearing something, -1 if none
+    float coat_band = 1.0f;         // coat warmth genes give now (1 = the old full band)
 };
 
 struct BrainSnapshot {
@@ -432,6 +451,10 @@ public:
     const std::vector<Species>& species() const { return species_; }
     // 0 for a newborn .. 1 once grown (creatures without parents are born grown).
     float growth_of(const Creature& c) const { return growth(c); }
+    // How much of the old coat warmth the coat gene gives now (1 = all, v20).
+    float coat_band_now() const;
+    // Insulation of what a creature wears, 0..1 (0 if nothing; v20).
+    float worn_insulation(const Creature& c) const;
     // Metabolism discount a creature of this species gets now (young species).
     float species_margin_of(uint32_t species) const { return species_margin(species); }
 
@@ -475,6 +498,8 @@ public:
     void set_reseed(bool on) { cfg_.reseed = on; }
     // Switch lifetime learning on or off for this world.
     void set_learning(bool on) { cfg_.learning = on; }
+    // Switch wearing (the body slot) on or off; off lets everything worn fall (v20).
+    void set_wearing(bool on) { cfg_.wearing = on; }
     // Threads for the think phase (runtime only, not saved in Config). With
     // n > 1 and at least 16 creatures, sensing and deciding run on a small
     // persistent thread pool; the result is bit-for-bit the same world as
@@ -566,6 +591,14 @@ private:
     void smash_nut(Object& nut);
     void update_objects(float dt);
     void act_hands(Creature& c, const Vec2& fwd);
+    // Wearing (v20): the body slot, after the hands.
+    void act_body(Creature& c, const Vec2& fwd);
+    // A hide from a kill (v20).
+    void drop_pelt(Vec2 at);
+    // Pelts cure in use and rot or wear out; fibre crumbles (v20).
+    void age_soft_object(Object& o, float dt);
+    // Lets go of an object from whoever holds or wears it.
+    void release_object(Object& o);
     void body_upkeep(Creature& c, float dt);
     // Childhood (v15): 0 at birth .. 1 grown; creatures without parents are born grown.
     float growth(const Creature& c) const;
@@ -689,6 +722,7 @@ private:
     int win_cold_deaths_ = 0;
     // Childhood (v15).
     int win_juvenile_deaths_ = 0;
+    int win_pelts_dropped_ = 0;  // v20
     float win_nursed_ = 0.0f;
     // Fire (v14). fire_src_ is derived: every flame and hot thing, rebuilt
     // at each fire update and on load.

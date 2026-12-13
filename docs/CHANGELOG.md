@@ -1,8 +1,25 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.5 (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.6 Pass 1 (newest first).
 
 ---
+
+## Milestone 2.6 Pass 1: bigger zoned land, renewable materials and wearing (save format v20)
+
+Step 0 (diagnosis, run on v19 before any change; 4 fresh `reseed=0` worlds to day 45): three of four died out (days 9, 33, 33). About 75–80% of deaths were starvation (a quarter of them children) while 600–3,000 pellets lay about; each winter halved the population or worse, and a summer wildfire or a few wolf kills finished off the 15–25 left. No deaths were from frost itself (cold shows up as faster starvation). Patrick picked "food keeps in the cold" (below); a small, physical version of "fewer fire and wolf deaths in tiny populations" is still open.
+
+- **Object spatial index (committed first, hash-identical to v19).** A 4-unit grid of object indices kept exact while objects move (`object_index.cpp/.hpp`, `World::objects_near`). Grab, shove, separation, wolves against piles, `wedged()`, `shelter_at`, the object senses and the nut/spark loops query it; candidates come back in index order where order matters, and the movers fall back to the plain scan if a body is pushed more than 1 unit mid-loop, so results are bit for bit the same. `find_object` is a binary search by id. `World::set_object_index(false)` runs the old scans (`tests/test_object_index.cpp`). Checked against the v19 build on Patrick's day-200 world (4 days), a day-131 world (2 days) and fresh seed 77 (6 days): same hashes, ~20% faster on mature worlds.
+- **220 × 220 fresh worlds.** `Config::world_size` 220 (saved worlds keep 160). Area-tied counts scaled ×1.9: patches 13, ponds 13, food rates 76 → 36 a second, initial/max food 2,800/5,700, stones 170, branches 75, fruit and nut trees 19/15 (max 75, fruit 45), wolves 7–22, grazers 15–22, soil grid 44, fire grid 88. Founders 220 and the cap 700 (raised less, to keep ticks cheap).
+- **Food keeps in the cold** (`food_cold_keep` 0.6): pellets age ×(1 − 0.6 × chill), so in midwinter they last about 2.5× longer.
+- **Stone outcrops** (`stone_outcrops`, `outcrops` 9, `outcrop_share` 0.7): most stones lie in clusters on the highest of several candidate spots, 30+ units apart.
+- **Renewable wood** (`renewable_wood`): grown trees shed branches (`windfall_rate` 0.25 a day × (0.5 + wind)), only while fewer than `windfall_cap` 3 lie within 6 units and fewer than `max_branches` 150 lie about; a tree that dies of age or drought leaves 2–4 branches. Fire still burns them.
+- **Insulation** (`PhysicalProps::insulation`), **pelts** (`obj::kPelt`, 0.85) and **fibre** (`obj::kFiber`, 0.45). Pelts drop only from kills: a wolf killed by creatures, a grazer killed by creatures or by wolves (not from starving or old age). A raw pelt rots in `pelt_rot_days` 1.5 lying about (half as fast in use); worn or carried it cures over `pelt_cure_days` 1; a cured pelt wears out over `pelt_wear_days` 25 in use or `pelt_cured_days` 18 on the ground (×0.6–1.4 with soil moisture). Fibre is shed near trees (`fiber_rate` 0.5 a tree a day × lushness, max 40), burns like tinder (20 s) and crumbles in 3 days (6 in use). `Object::cure` and `Object::condition` are saved.
+- **Narrow coat** (`coat_band` 0.25, `coat_band_days` 30): the coat gene's warmth is scaled from the old full band down to a quarter over the first 30 days (the 3-year winter ramp); a world from before v20 starts easing in the day it is loaded (`coat_band_from_day`).
+- **Wearing** (`wearing`, `out::kWear`, 10th output). Wear on with something in the mouth moves it onto the body; with an empty mouth it takes up the nearest loose thing at the feet; off drops it behind. Worn things follow the body (`held_by` stays the wearer, `Creature::worn` holds the id), cost `wear_cost` 0.15 × mass energy a second, add `wear_warmth` 0.45 × insulation to the body's target temperature and slow heat loss by up to `wear_heat_hold` 0.5. The same warmth makes summer hotter and thirstier. Live page: *Wearing* checkbox.
+- **Senses (85 of 96 used):** 81–82 soft (insulating) loose things in sight by side, 83 own worn insulation, 84 the nearest seen creature's worn insulation.
+- **Stats and charts:** `branches`, `pelts`, `fibers`, `stones_in_piles`, `pelts_dropped`, `wearing_share`, `mean_worn_insulation`, `coat_band`. New chart *Wearing and materials* (Tools & land) with wearing split into winter and summer; `veldt_bench` prints a `wear:` block and takes the new knobs as overrides.
+- **Viewer:** pelts (brown hides), fibre (pale tufts), and a coloured cloak ring around a creature wearing something; the brain inspector shows the new senses and the Wear output.
+- **Save format v20.** `snapshot_v19.hpp` freezes v19; `convert_v19.hpp` widens genomes and brains to 10 outputs with a wear bias of −2 (converted creatures wear nothing until mutation or learning finds it) and zero weights on the new sense columns. v14–v19 worlds and v15–v19 families still load. Fixtures `tests/data/world_v19.veldt`, `family_v19.vfam`. Tests: `tests/test_wearing.cpp`, `tests/test_object_index.cpp` (165 in all).
 
 ## Viewer, charts and speed polish (Milestone 2.5, still save format v19)
 

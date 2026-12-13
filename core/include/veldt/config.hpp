@@ -14,25 +14,31 @@ struct Config {
     float seconds_per_day = 120.0f;   // one simulated "day"
 
     // --- World ------------------------------------------------------------
-    float world_size = 160.0f;        // square arena with walls
+    // Since v20 fresh worlds are 220 x 220 (1.9x the area of the old 160
+    // map). Every count and rate tied to area below was scaled with it
+    // (patches, ponds, food, stones, branches, trees, wolves, grazers, soil
+    // and fire grids) so encounter rates stay as they were; founders and the
+    // population cap were raised a little less, to keep the cost per tick
+    // down. Saved worlds keep the values they were made with.
+    float world_size = 220.0f;        // square arena with walls (160 before v20; saved worlds keep theirs)
 
     // --- Food -------------------------------------------------------------
     // Food grows in fertile patches that drift around and wax and wane, so a
     // fixed route never stays good. A small share falls anywhere.
-    int   patch_count = 7;
+    int   patch_count = 13;
     float patch_radius = 12.0f;
     float patch_drift = 0.25f;        // max drift speed of a patch centre
     float season_days = 4.0f;         // period of each patch's richness cycle
     float background_food_share = 0.15f;
     // Curriculum: plenty of food at first so random brains survive long
     // enough for selection to start, then scarcer.
-    float food_rate_start = 40.0f;    // pellets per second at day 0
-    float food_rate_end = 19.0f;      // pellets per second after the curriculum (22 before v14)
+    float food_rate_start = 76.0f;    // pellets per second at day 0
+    float food_rate_end = 36.0f;      // pellets per second after the curriculum (22 before v14; 19 on the 160 map before v20)
     float curriculum_days = 8.0f;
     float food_energy = 12.0f;
     float food_lifetime_days = 1.5f;
-    int   initial_food = 1500;
-    int   max_food = 3000;
+    int   initial_food = 2800;
+    int   max_food = 5700;
 
     // --- Seasons ------------------------------------------------------------
     // A year of spring, summer, autumn and winter. Food grows fastest in
@@ -52,7 +58,7 @@ struct Config {
     // the day they arrived, so an old world's creatures can adapt.
     float feature_fade_days = 8.0f;
     bool  water = true;
-    int   pond_count = 7;
+    int   pond_count = 13;
     float pond_radius_min = 5.0f;
     float pond_radius_max = 9.0f;
     float thirst_days = 1.0f;         // full to empty hydration, before food moisture
@@ -96,10 +102,10 @@ struct Config {
 
     // --- Loose objects --------------------------------------------------------
     bool  objects = true;
-    int   stone_count = 60;
-    int   branch_count = 40;
+    int   stone_count = 170;
+    int   branch_count = 75;
     float fruit_rate = 0.15f;         // fruit falling per second, near water
-    int   max_fruit = 40;
+    int   max_fruit = 75;
     float fruit_energy = 30.0f;       // plant energy in one fruit
     float carry_cost = 0.15f;         // energy per second while holding something
     float throw_speed = 6.0f;         // added to the thrower's own speed
@@ -113,13 +119,13 @@ struct Config {
     int   census_every_ticks = 900;   // every 30 simulated seconds
 
     // --- Population -------------------------------------------------------
-    int  initial_creatures = 150;
-    int  min_creatures = 30;          // below this, reseed from the hall of fame
+    int  initial_creatures = 220;
+    int  min_creatures = 45;          // below this, reseed from the hall of fame
     bool reseed = true;               // false: no refilling, so the creatures can die out
     // Founding families of a world started from saved families (up to 4),
     // shown by name. Empty names: a normal world.
     char family_names[4][32] = {};
-    int  max_creatures = 400;         // reproduction fails above this
+    int  max_creatures = 700;         // reproduction fails above this
     bool heredity = true;             // false = control run: offspring get random brains
     int  hall_of_fame_size = 48;
 
@@ -160,8 +166,8 @@ struct Config {
     // min_wolves around so neither side wipes the other out for good.
     bool  wolves_enabled = true;
     float wolves_from_day = 3.0f;
-    int   min_wolves = 4;
-    int   max_wolves = 12;
+    int   min_wolves = 7;
+    int   max_wolves = 22;
     float wolf_reseed_interval_s = 5.0f;
     float wolf_radius = 1.1f;
     float wolf_max_speed = 5.5f;      // creatures top out near 5, so a chase is close
@@ -193,8 +199,8 @@ struct Config {
     // meat. The world keeps between min and max of them.
     bool  grazers_enabled = true;
     float grazers_from_day = 2.0f;
-    int   min_grazers = 8;
-    int   max_grazers = 12;
+    int   min_grazers = 15;
+    int   max_grazers = 22;
     float grazer_radius = 0.6f;
     float grazer_max_speed = 3.6f;
     float grazer_turn_rate = 3.0f;
@@ -266,8 +272,8 @@ struct Config {
     // not crack them. Biting with a stone in the mouth does, and so does a
     // thrown stone. (Replaces fruit simply falling near water.)
     bool  trees = true;
-    int   fruit_trees = 10;
-    int   nut_trees = 8;
+    int   fruit_trees = 19;
+    int   nut_trees = 15;
     float fruit_grow_rate = 0.04f;    // fruit ripening per tree per second
     int   max_hanging = 6;
     float fruit_drop_rate = 0.0025f;  // chance per hanging fruit per second of falling by itself
@@ -289,7 +295,7 @@ struct Config {
     // slightly changed: plants evolve too. Wind blows scent downwind and
     // chills exposed ground (hilltops most).
     bool  soil = true;
-    int   soil_cells = 32;            // per side
+    int   soil_cells = 44;            // per side
     float soil_update_s = 1.0f;
     float moisture_rate = 0.02f;      // how fast moisture follows the weather, per second
     float pond_wetting = 12.0f;       // how far from a pond the ground stays wet
@@ -300,7 +306,7 @@ struct Config {
     float rot_fertility = 0.006f;     // fertility a rotting pellet returns
     int   soil_tries = 3;             // places a plant tries before it gives up
     float sprout_chance = 0.5f;       // for an uneaten nut on ideal ground
-    int   max_trees = 40;
+    int   max_trees = 75;
     float plant_mutation = 0.05f;
     bool  wind = true;
     float wind_chill = 0.25f;         // body cooling at full wind on a hilltop
@@ -359,7 +365,7 @@ struct Config {
     // it, cooks food lying in it (cooked food gives more energy), roasts
     // nuts open, and leaves ash that feeds the soil.
     bool  fire = true;
-    int   fire_cells = 64;            // per side (2.5 units each in a 160 world)
+    int   fire_cells = 88;            // per side (2.5 units each)
     float fire_update_s = 0.25f;
     float fuel_regrow = 0.002f;       // per second toward full, on lush ground (about a year to grow back)
     float fuel_burn_rate = 0.07f;     // fuel burnt per second at full fire (a full cell burns about 14 s)
@@ -391,7 +397,7 @@ struct Config {
     float gut_min_s = 40.0f;
     float gut_max_s = 200.0f;
     float seed_sprout_chance = 0.3f;  // for a seed in dung on ideal ground
-    int   max_fruit_trees = 24;
+    int   max_fruit_trees = 45;
     float rich_fruit_cost = 0.5f;     // ripening slows by (calories/30)^this
 
     // --- Childhood (save format v15) ---------------------------------------------
@@ -513,6 +519,53 @@ struct Config {
     // day 30 at 10-day years, when the winter ramp reaches full strength),
     // so a founding world is not hit by one while its founding food fades.
     int   hard_year_from_year = 3;
+
+    // --- Early hominid, Pass 1 (save format v20) -------------------------
+    // Food keeps in the cold: pellets age this much slower in midwinter
+    // (x chill), so an autumn surplus lasts into winter.
+    float food_cold_keep = 0.6f;
+    // Renewable wood: living trees shed dry branches now and then (more in
+    // wind), and a tree that dies leaves its wood behind. Fire still burns
+    // them to ash. Off: the old fixed stock of branches.
+    bool  renewable_wood = true;
+    float windfall_rate = 0.25f;      // branches a tree sheds per day at average wind
+    int   windfall_cap = 3;           // loose branches within 6 units of a tree that stop it shedding
+    int   max_branches = 150;         // no windfall above this many loose branches
+    int   deadwood_min = 2;           // branches a dying tree leaves
+    int   deadwood_max = 4;
+    // Stone outcrops: most stones lie in clusters on high, rocky ground.
+    // Off: stones scattered evenly, as before v20.
+    bool  stone_outcrops = true;
+    int   outcrops = 9;
+    float outcrop_share = 0.7f;       // share of stones placed in outcrops
+    // Wearing (out::kWear): a second carry slot on the body. What is worn
+    // insulates by its insulation and weighs by its mass. Off: the output
+    // does nothing.
+    bool  wearing = true;
+    float wear_warmth = 0.45f;        // body warmth added by full insulation
+    float wear_heat_hold = 0.5f;      // share of heat loss slowed by full insulation
+    float wear_cost = 0.15f;          // energy/s per unit of mass worn
+    // Pelts drop only from kills (a wolf or grazer killed by creatures, a
+    // grazer killed by wolves). A raw pelt rots in pelt_rot_days on the
+    // ground; worn or carried it cures over pelt_cure_days, and a cured
+    // pelt wears out over pelt_wear_days in use or pelt_cured_days lying
+    // about (faster on damp ground).
+    float pelt_rot_days = 1.5f;
+    float pelt_cure_days = 1.0f;
+    float pelt_wear_days = 25.0f;
+    float pelt_cured_days = 18.0f;
+    // Plant fibre and dry bark: shed near trees on lush ground, light,
+    // moderately warm, quick to catch fire; crumbles in fiber_rot_days
+    // (twice that in use).
+    float fiber_rate = 0.5f;          // tufts per tree per day on ideal ground
+    int   max_fibers = 40;
+    float fiber_rot_days = 3.0f;
+    // Narrow, human-like coat: genes give only coat_band of the old coat
+    // warmth once eased in over coat_band_days from coat_band_from_day
+    // (worlds from before v20 start easing in the day they load).
+    float coat_band = 0.25f;
+    float coat_band_from_day = 0.0f;
+    float coat_band_days = 30.0f;
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
