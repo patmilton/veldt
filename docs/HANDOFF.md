@@ -244,6 +244,11 @@ Patrick skipped the slow Milestone 2.4 sweep (enough v19 data plus his own day 2
 - **Live page:** *Multi-core* checkbox (`cmd=multicore&on=1`, up to 4 cores, kept across new/loaded worlds, off at startup). *Worlds & backups*: **Save backup** (`cmd=save_backup&name=`; unique file next to `world.veldt`, never overwrites), **Delete** (`cmd=delete_backup&file=`; `is_safe_filename`, `.veldt`/`.veldt.bak` only, never the active world file), and *Start new world* / *Load* skip the `world-before-day-N` copy when the current world has 0 alive (dialog and notice say so).
 - **Docs:** ROADMAP gains Milestone 2.5 (viewer, charts and speed UX polish) before Milestone 3; 2.4 is deferred.
 
+## Review fixes & Early Hominid plan (Dec 13, Gemini)
+
+- **Review fixes (`947e8a5`, still v19, 151 tests):** `save_backup` now uses atomic `save_world()` (creates parent dir + `.tmp` rename) and strips trailing `.veldt`; `is_safe_filename()` rejects embedded NUL bytes; `POST /api/control` checks `Origin` when present; `World::set_threads()` capped to 1..64 and `Pool::run()` clamps helpers + uses an RAII waiter; `think_creatures()` reuses `par_cursor_`; added multi-hop resting wave-chain and thread-clamp tests in `tests/test_threads.cpp`.
+- **Early Hominid emergence plan (`docs/hominid-emergence-plan.md`, Milestone 2.6 in `ROADMAP.md`):** Patrick wants Veldtlings to evolve toward early-hominid behaviors (proto-behaviors around day 50–150, maturing over 200–400+ days) while staying strictly zero-scripted. Four phases: (A) `220 × 220` zoned landscape, renewable forest branches (fixing post-wildfire stick extinction), denser rocky hill stone outcrops, `insulation` property + pelts/fibers, loose-object spatial index; (B) narrow human-like body hair + second body/drape carry slot (`out::kWear`); (C) 3–4 personal path-integrated place-memory spots (no global map or A*); (D) longer lives/childhood, juvenile-weighted observational trace nudges, and multi-timescale eligibility traces.
+
 ## Open ideas (not started)
 
 - Learning reward for using a tool (other than food) is small (`tool_reward`); try exploration off on grab only.

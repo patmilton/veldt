@@ -21,7 +21,7 @@ Repository: https://github.com/patmilton/veldt
 | :--- | :--- |
 | Main creatures | 100 to 300 alive at once |
 | Wildlife | up to 1,000 animals on small cheap brains |
-| World | 160 × 160 units, continuous 2D + heightmap |
+| World | 220 × 220 units (160 × 160 in v1–v19), continuous 2D + heightmap |
 | Sim rate | 30 ticks per simulated second, fixed dt |
 | Watching budget | 1 to 2 cores at 1× to 5× |
 | Fast-forward | at least 100× real time, headless |
@@ -75,6 +75,17 @@ Viewer-only polish before the 3D milestone (no simulation changes):
 - **Charts:** declutter and simplify the live charts: fewer lines per chart, clearer default tabs, consistent smoothing and units, and hide series that have no data yet.
 - **Speed controls:** smoother, more intuitive speed choices with a target speed and live feedback on the speed actually reached, instead of jumpy *Max* swings; make clear when *Multi-core* would help.
 - **General viewer polish:** tidier controls and cards, clearer notices, and small quality-of-life fixes found while watching long runs.
+
+---
+
+## Milestone 2.6 — Early Hominid Hardware & Living Resources *(planned — see [docs/hominid-emergence-plan.md](docs/hominid-emergence-plan.md))*
+
+Strictly biological cognitive & physical upgrades to unlock camp-anchoring, clothing, toolmaking, and cultural continuity over 50–300+ days — still zero scripted rules, menus, or pathfinders:
+
+- [ ] **2.6a — Zoned `220 × 220` landscape & renewable materials:** Natural rocky outcrops (denser stones on hills), forests renewing dry branches via windfall & tree death (fixing post-wildfire stick depletion), physical `insulation` property with pelts (from carcasses) and plant fibers, plus a loose-object spatial index.
+- [ ] **2.6b — Human-like temperature & Hand + Body carry:** Narrow genetic body hair (winter requires behavioral solutions) + a second body/drape carry slot (`out::kWear`) where any insulating object warms in winter and overheats in summer while leaving the hand free.
+- [ ] **2.6c — Biological place memory (hippocampus):** 3–4 personal path-integrated spots (comfort/camp, resource, danger, family/birth) sensed via egocentric bearing & closeness with realistic drift and decay — never inherited, no global map.
+- [ ] **2.6d — Cultural continuity & deeper learning:** Longer lives and childhood, mirror-neuron-style observational trace nudges (strongest in juveniles), and multi-timescale eligibility traces matched to slow working-memory neurons.
 
 ---
 
