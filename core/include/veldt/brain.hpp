@@ -14,6 +14,9 @@ namespace veldt {
 
 struct Config;
 
+// Per-tick keep of the learning trace on hidden neuron j's links (v21).
+float trace_keep(const Genome& g, int j, const Config& cfg);
+
 struct Brain {
     std::array<float, kMaxHidden> h{};    // hidden state, carried between ticks
     std::array<float, kOutputs> raw{};    // pre-activation outputs from the last step
@@ -44,6 +47,9 @@ struct Brain {
     float value(const Genome& g) const;  // V of the current hidden state and senses
     // Lays down traces for the random variations just tried on each action.
     void trace(const Genome& g, const std::array<float, kOutputs>& wobble, const Config& cfg);
+    // Social learning (v21): strengthens the links into output o in the
+    // context of the last step, by about `amount` on the output (x plasticity).
+    void imitate(const Genome& g, int o, float amount, const Config& cfg);
     void feel(float amount) { pleasure += amount; }
     float learned_amount() const;  // mean size of the learned changes
     void reset() { h.fill(0.0f); raw.fill(0.0f); }

@@ -116,15 +116,49 @@ void Brain::learn(const Genome& g, float health, const Config& cfg) {
     }
 }
 
+float trace_keep(const Genome& g, int j, const Config& cfg) {
+    // Multi-timescale traces (v21): a link from a slow neuron keeps its
+    // trace about as long as the neuron holds its state, so it can take
+    // credit for a reward that comes seconds later. Ticks of memory: the
+    // trace's 1 / (1 - learn_trace), the neuron's 1 / leak.
+    const float base = 1.0f / std::max(1e-4f, 1.0f - cfg.learn_trace);
+    if (cfg.trace_leak_match <= 0.0f) return cfg.learn_trace;
+    const float neuron = cfg.trace_leak_match / std::max(1e-4f, g.leak[static_cast<size_t>(j)]);
+    const float ticks = std::clamp(neuron, base, std::max(base, cfg.trace_slowest_s * cfg.ticks_per_second));
+    return 1.0f - 1.0f / ticks;
+}
+
 void Brain::trace(const Genome& g, const std::array<float, kOutputs>& wobble, const Config& cfg) {
     const float lam = cfg.learn_trace, nlam = 1.0f - lam;
     const int nh = g.hidden;
+    std::array<float, kMaxHidden> keep{};
+    for (int j = 0; j < nh; ++j) keep[static_cast<size_t>(j)] = trace_keep(g, j, cfg);
     for (int o = 0; o < kOutputs; ++o) {
         const float post = wobble[static_cast<size_t>(o)];
         const size_t ro = static_cast<size_t>(o * kMaxHidden), rd = static_cast<size_t>(o * kInputs);
-        for (int j = 0; j < nh; ++j) e_out[ro + j] = lam * e_out[ro + j] + nlam * post * h[static_cast<size_t>(j)];
+        for (int j = 0; j < nh; ++j) {
+            const float k = keep[static_cast<size_t>(j)];
+            e_out[ro + j] = k * e_out[ro + j] + (1.0f - k) * post * h[static_cast<size_t>(j)];
+        }
         for (int i = 0; i < kUsedInputs; ++i) e_direct[rd + i] = lam * e_direct[rd + i] + nlam * post * x[static_cast<size_t>(i)];
     }
+}
+
+void Brain::imitate(const Genome& g, int o, float amount, const Config& cfg) {
+    // Watching a relative's action pay off (v21): the links into that action
+    // are pushed toward doing it in the present context, as a Hebbian
+    // "this context goes with this action". Normalized by the context's size
+    // so the push on the output is about `amount` whatever is active.
+    const int nh = g.hidden;
+    float norm = 1.0f;
+    for (int j = 0; j < nh; ++j) norm += h[static_cast<size_t>(j)] * h[static_cast<size_t>(j)];
+    for (int i = 0; i < kUsedInputs; ++i)
+        if (value_feature(i)) norm += x[static_cast<size_t>(i)] * x[static_cast<size_t>(i)];
+    const float step = amount * g.plasticity / norm, lim = cfg.learn_max;
+    const size_t ro = static_cast<size_t>(o * kMaxHidden), rd = static_cast<size_t>(o * kInputs);
+    for (int j = 0; j < nh; ++j) dw_out[ro + j] = std::clamp(dw_out[ro + j] + step * h[static_cast<size_t>(j)], -lim, lim);
+    for (int i = 0; i < kUsedInputs; ++i)
+        if (value_feature(i)) dw_direct[rd + i] = std::clamp(dw_direct[rd + i] + step * x[static_cast<size_t>(i)], -lim, lim);
 }
 
 float Brain::learned_amount() const {

@@ -1,4 +1,4 @@
-# Veldt handoff (Dec 13, 2026, v20, Milestone 2.6 Pass 1 done)
+# Veldt handoff (Dec 13, 2026, v21, Milestone 2.6 Pass 2 done)
 
 Read this first if you are a new Claude picking up Veldt. Then read README.md
 (what the sim does, by feature) and ROADMAP.md (phases, done vs next).
@@ -26,7 +26,7 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 165 tests today
+cmake --build build && ./build/veldt_tests                 # 175 tests today (about 2.5 min)
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
@@ -52,6 +52,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `terrain.cpp`: hills.
   - `parallel.cpp/.hpp`: the process-wide thread pool behind `World::set_threads` (`parallel_for`).
   - `object_index.cpp/.hpp`: exact 4-unit loose-object spatial grid (v20).
+  - `place.cpp`: place memory (v21): `update_place`, `imprint`, `remember_place`.
   - `acoustics.cpp`: sound through obstacles (v18): the per-tick obstacle grid, `sound_transmission()`, `heard_loudness_at()`.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
@@ -70,7 +71,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `test_*.cpp` (a tiny `TEST`/`CHECK` framework in `test.hpp`).
 - `out/`: Patrick's live world and named backups. Never delete or overwrite anything here. Older files load and are saved as v20 the next time the app autosaves.
 
-## Save format and versioning (current: v20)
+## Save format and versioning (current: v21)
 
 - Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
 - **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
@@ -81,7 +82,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   5. In `World::load`, read old versions into `vN::` vectors, then convert them.
   6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
   7. Add a fixture: build the previous commit in the scratchpad (`git archive HEAD | tar -x -C dir`, cmake, link a small program that runs seed 77 to day 0.6 and saves). Copy the file to `tests/data/world_vN.veldt`, then add a load-and-determinism test.
-- **Senses:** kInputs is 96 and 85 are used (`kUsedInputs`), since v20 (81 since v18). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
+- **Senses:** kInputs is 96 and 94 are used (`kUsedInputs`), since v21 (85 since v20). Only two spare columns are left: the next sense batch needs a kInputs widening (convert genomes and brains like `convert_v16.hpp`). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
 - **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v19-size (9 outputs, via `convert_v19.hpp`), v17-size (8 outputs), v16-size (7 outputs, 80 senses) and v14/v15-size (24 neurons) genomes on load. Fixtures `tests/data/family_v15.vfam`, `family_v16.vfam`, `family_v17.vfam`, `family_v19.vfam`.
 
 ### Sense map (indices)
@@ -118,7 +119,10 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 | 81–82 | soft (insulating) loose things in sight L/R (v20) |
 | 83 | own worn insulation (v20) |
 | 84 | nearest seen creature's worn insulation (v20) |
-| 85–95 | spare (zero, skipped) |
+| 85–87 | remembered home: left, right, near (v21) |
+| 88–90 | remembered meal spot: left, right, near (v21) |
+| 91–93 | remembered danger: left, right, near (v21) |
+| 94–95 | spare (zero, skipped) |
 
 Wolves have 20 inputs, 19 used: 15–16 are heat L/R (their instinct turns away from heat), 17–18 are creature calls heard L/R (v17; their instinct turns toward calls a little). Grazers reuse the wolf brain layout but leave 15–18 at zero.
 
@@ -267,6 +271,17 @@ Viewer and `apps/live/main.cpp` only; worlds and hashes unchanged.
 - **Wearing:** `Creature::worn` (object id; the object's `held_by` is the wearer too, so grab code must skip worn things), `act_body()`, `worn_insulation()`, `body_upkeep` uses it. `coat_band_now()` narrows the coat gene's warmth range over `coat_band_days` from `coat_band_from_day` (set to the load day for converted worlds).
 - **Format v20:** `snapshot_v19.hpp`, `convert_v19.hpp` (adds the wear row with bias −2, zeroes sense columns 81–84). Chain: v14 → … → v19 → v20.
 - **Quick survival check on the 220 map (v20, `reseed=0`, 40 days):** seeds 101/202/303/404 died out on days 28, 8, alive at 40 (63–77 creatures), 15. Same 1-in-4 as v19. Deaths are mostly starvation with food near its cap, then wolves (~10–15%), fire small. Up to ~20 creatures wear something by chance in the first days; pelts 5–15 lie about. This is the same Step 0 problem, not something Pass 1 introduced or fixed.
+
+## Milestone 2.6 Pass 2: place memory, learning by watching, longer lives (v21)
+
+Details in docs/CHANGELOG.md. Pointers for the next Claude:
+
+- **Place memory** lives in `core/src/place.cpp`, called from `metabolize` (single-threaded). Spots are world coordinates (exact path integration) plus a hash-driven drift, so the world RNG stream is not touched. Senses in `World::sense` (read-only). `World::remember_place` is a test/god helper.
+- **Learning by watching** is `World::imitate`, called from `decide` with the index of the nearest seen creature. It may read only fields that `decide` does not write (held, worn, ate, body_temp, genome, pos, age) — reading the neighbour's `act` would break the 1-vs-4-thread rule (see the wave note under Engine speed). `Brain::imitate` writes only the watcher's own `dw_*`.
+- **Traces:** `trace_keep(g, j, cfg)` in `brain.cpp`. **Grip:** `explore_while_holding` in `decide`.
+- **Longer lives:** defaults 10 / 1 days; v20 and older worlds on 5 / 0.5 move on load (as does `tool_reward` 0.12). Old tests whose scripted creatures wait for maturity without food pin `maturity_days = 0.5`.
+- **Not measured yet** (Patrick asked for short tests only): whether creatures return to their home (`near_home_share` above chance), avoid bite sites, or spread grab/wear habits faster with `social_learning` on. An 8-day `reseed=0` smoke run is in the commit notes. Hidden-weight plasticity (`w_in`/`w_rec`) was left out (memory and speed).
+- Patrick's "maybe" (fewer fire/wolf deaths in tiny populations) is still not built: no clean physical version found.
 
 ## Open ideas (not started)
 

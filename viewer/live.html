@@ -59,6 +59,8 @@
         <label class="check" title="When on, creatures learn during their lives from what felt good or bad. What they learn is not passed on; only the learning gene is."><input type="checkbox" id="learning"> Lifetime learning</label>
         <label class="check" title="When on, dry ground can burn: lightning in summer storms and sparks from stone struck on stone light it, and it spreads with the wind."><input type="checkbox" id="fire"> Fire</label>
         <label class="check" title="When on, creatures can wear a pelt, fibre or anything else on the body (a second carry slot). What is worn keeps them warm by its insulation, and weighs by its mass. Off: everything worn falls."><input type="checkbox" id="wearing"> Wearing</label>
+        <label class="check" title="When on, each creature remembers three places from its own life: home (where it rested warm and sheltered, or was born), a good meal, and where it got hurt. It senses which way each lies and how near. Never inherited, and it fades unless refreshed. Off: nothing is remembered."><input type="checkbox" id="place_memory"> Place memory</label>
+        <label class="check" title="When on, a young creature that watches a close relative eat while holding something, or stay warm in something worn, is nudged toward doing the same in its own situation. Children learn most. Off: everyone learns only from their own experience."><input type="checkbox" id="social_learning"> Learning by watching</label>
         <label class="check" title="Think on several processor cores at once. Same world bit for bit, but the computer works harder and runs warmer. Only worth it when the speed you ask for is more than one core reaches."><input type="checkbox" id="multicore"> Multi-core</label>
         <button id="lightning" title="Strike lightning at a random spot. It only catches if the ground there is dry, or it hits a tree.">Strike lightning</button>
         <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
@@ -239,6 +241,12 @@
         <canvas class="chart" id="c-learning"></canvas>
         <div class="legend"></div>
       </div>
+      <div class="chart-block" data-tab="social">
+        <h2>Places and learning by watching</h2>
+        <p class="explain">Each creature remembers a home (where it rested warm and sheltered, at first where it was born), a good meal spot and where it got hurt; memories fade over a few days unless refreshed. "Near their home now" rising above chance means creatures come back to their camp. "Seconds of watching kin" counts how often the young saw a relative's habit pay off (eating with a tool, keeping warm in a pelt).</p>
+        <canvas class="chart" id="c-places"></canvas>
+        <div class="legend"></div>
+      </div>
       <div class="chart-block" data-tab="tools">
         <h2>Wearing and materials</h2>
         <p class="explain">Pelts (from kills) and plant fibre can be worn on the body to keep warm, but a pelt also makes summer hotter and thirstier. Wearing more in winter than in summer is the sign that creatures wear things for warmth. Their own coat gives less and less warmth over the first three years (the "coat warmth" line), so winters come to depend on wearing, shelter, fire and huddling.</p>
@@ -307,7 +315,7 @@ async function start() {
   const s = await getJSON('/api/stats?from=0');
   stats = s.stats;
   const ids = {};
-  for (const k of ["families", "pop", "births", "gen", "forage", "deaths", "wolves", "shelter", "young", "calls", "sounds", "kin", "genes", "body", "learning", "wearing", "objects", "land", "fire", "fireuse", "seeds"]) ids[k] = 'c-' + k;
+  for (const k of ["families", "pop", "births", "gen", "forage", "deaths", "wolves", "shelter", "young", "calls", "sounds", "kin", "genes", "body", "learning", "wearing", "places", "objects", "land", "fire", "fireuse", "seeds"]) ids[k] = 'c-' + k;
   charts = VV.charts(ids, () => stats, { families: meta.families });
   setupFamilies();
   refreshWorlds();
@@ -379,6 +387,8 @@ function showStatus() {
   if (s.learning != null) { $('learning').checked = s.learning; meta.learning = s.learning; }
   if (s.fire != null) { $('fire').checked = s.fire; meta.fire = s.fire; }
   if (s.wearing != null) $('wearing').checked = s.wearing;
+  if (s.place_memory != null) $('place_memory').checked = s.place_memory;
+  if (s.social_learning != null) $('social_learning').checked = s.social_learning;
   if (s.multicore != null) {
     $('multicore').checked = s.multicore;
     $('multicore').parentElement.title = `Think on up to ${s.cores} processor cores at once. Same world bit for bit, but the computer works harder and runs warmer. Only worth it when the speed you ask for is more than one core reaches.`;
@@ -613,6 +623,8 @@ $('extinction').onchange = e => control('extinction', `&on=${e.target.checked ? 
 $('learning').onchange = e => control('learning', `&on=${e.target.checked ? 1 : 0}`);
 $('fire').onchange = e => control('fire', `&on=${e.target.checked ? 1 : 0}`);
 $('wearing').onchange = e => control('wearing', `&on=${e.target.checked ? 1 : 0}`);
+$('place_memory').onchange = e => control('place_memory', `&on=${e.target.checked ? 1 : 0}`);
+$('social_learning').onchange = e => control('social_learning', `&on=${e.target.checked ? 1 : 0}`);
 $('lightning').onclick = () => control('lightning', '');
 $('multicore').onchange = e => control('multicore', `&on=${e.target.checked ? 1 : 0}`);
 $('save-backup').onclick = () => {

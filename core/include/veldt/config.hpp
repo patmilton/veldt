@@ -140,8 +140,11 @@ struct Config {
     float move_cost = 0.8f;           // energy/s at full thrust, size 1, speed 1
     float bite_cost = 0.30f;          // energy/s while biting (0.1, then 0.55 until v16); biting also slows you
     float rest_factor = 0.5f;         // metabolism multiplier while resting
-    float lifespan_days = 5.0f;
-    float maturity_days = 0.5f;
+    // A full year (10 days) since v21 (5 before) and a longer childhood (1 day,
+    // 0.5 before): a creature lives through a winter, and there is time to
+    // learn from elders. Worlds on the old values move to these on load.
+    float lifespan_days = 10.0f;
+    float maturity_days = 1.0f;
     float fov = 2.4f;                 // radians, split into kSectors vision sectors
     float scent_range = 20.0f;
 
@@ -326,7 +329,7 @@ struct Config {
     float fruit_sprout_chance = 0.05f;
     // A small immediate reward when a tool works (fruit knocked down, nut
     // smashed by a throw), so learning can link the tool to the meal.
-    float tool_reward = 0.12f;
+    float tool_reward = 0.2f;   // 0.12 before v21 (worlds on 0.12 move on load)
 
     // --- Shelter (save format v13) --------------------------------------------
     // Nothing here builds shelter: stones, branches, trees and hills simply
@@ -566,6 +569,41 @@ struct Config {
     float coat_band = 0.25f;
     float coat_band_from_day = 0.0f;
     float coat_band_days = 30.0f;
+
+    // --- Early hominid, Pass 2 (save format v21) -------------------------
+    // Place memory (in::kPlace0): three spots each creature remembers from its
+    // own life, never inherited. Home: where it rested warm and sheltered
+    // (enclosed, or by a fire while cold), or, at first, where it was born.
+    // Meal: where it last ate or drank while thirsty. Danger: where it was
+    // bitten, burnt or frostbitten. The spot moves with the body (path
+    // integration), drifts place_drift units per unit walked, and fades over
+    // place_fade_days unless refreshed. Nothing tells a creature what to do
+    // with them. Off: senses read zero and nothing is remembered.
+    bool  place_memory = true;
+    float place_fade_days = 3.0f;      // time constant of forgetting
+    float place_drift = 0.03f;         // drift per unit walked
+    float place_near = 10.0f;          // distance at which the closeness sense halves
+    float place_birth_salience = 0.6f; // how strongly a newborn remembers where it was born
+    // Social learning: a learner that watches a close relative (nearest in
+    // sight, within social_range) eat while holding something, or stay warm
+    // in something worn while it is itself colder, has the links into that
+    // action (grab, wear) gently strengthened in its own present context, as
+    // if it had tried it. Strongest in children (full until maturity, fading
+    // to social_adult by twice that age), x kinship x plasticity. Off: none.
+    bool  social_learning = true;
+    float social_rate = 0.2f;          // output push per second watched (normalized by the context's size)
+    float social_range = 8.0f;
+    float social_adult = 0.25f;
+    // Multi-timescale learning traces: the trace on a hidden neuron's link
+    // lasts as long as the neuron's own memory (x trace_leak_match), at least
+    // as long as learn_trace and at most trace_slowest_s. Slow neurons can so
+    // take credit for rewards that come later. 0: one trace length for all.
+    float trace_leak_match = 1.0f;
+    float trace_slowest_s = 20.0f;
+    // Exploration on grab and wear is kept at this share while something is
+    // already held or worn, so a learner does not drop a working tool by a
+    // random try (1 = the pre-v21 behaviour). Empty-handed it tries fully.
+    float explore_while_holding = 0.0f;
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

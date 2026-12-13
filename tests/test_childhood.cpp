@@ -68,6 +68,7 @@ const Creature* by_id(const World& w, uint64_t id) {
 
 TEST(a_newborn_is_small_and_grows_to_its_adult_body) {
     Config cfg = nursery();
+    cfg.maturity_days = 0.5f;  // the pre-v21 childhood (nobody eats here)
     World w(cfg);
     const Genome g = doing(0.0f, false, true);
     const uint64_t mum = w.add_creature(g, {40, 40}, 0.0f, 0.9f);

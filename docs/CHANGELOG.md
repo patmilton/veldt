@@ -1,8 +1,22 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.6 Pass 1 (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.6 Pass 2 (newest first).
 
 ---
+
+## Milestone 2.6 Pass 2: place memory, learning by watching, longer lives (save format v21)
+
+Patrick's choices: only two new switches (`place_memory`, `social_learning`); lifespan and `tool_reward` are plain settings; 3 memory slots, not inherited, fading; short tests only.
+
+- **Place memory** (`place_memory`, `core/src/place.cpp`). `Creature::place` holds three spots (x, y, salience): **home** (slot 0: resting with enclosure ≥ 0.4, or by a fire while cold; a newborn starts with its birthplace at `place_birth_salience` 0.6), **meal** (slot 1: eating, or drinking while thirsty), **danger** (slot 2: burnt, freshly bitten, or below frost temperature). An experience pulls the spot toward here by strength / (salience + strength) and lifts salience to at least its strength. Spots are kept in world coordinates, so they move with the body exactly (path integration); they drift `place_drift` 0.03 units per unit walked in a direction that wanders every 4 s (a hash, not the world RNG), and fade with time constant `place_fade_days` 3 (forgotten below 0.02). Never inherited.
+- **Senses 85–93 (94 of 96 used):** per slot left, right (salience × side lean, behind counts fully on its side, like water) and near (salience / (1 + distance / `place_near` 10)). The brain decides what to do with them.
+- **Learning by watching** (`social_learning`, `World::imitate`, `Brain::imitate`). A learner whose nearest seen creature is within `social_range` 8 and related: if that one eats while holding something and the watcher holds nothing, the watcher's links into *grab* are pushed toward "on" in its own present context (Hebbian, normalized by the context's size, `social_rate` 0.2 per second watched; a meal counts as half a second); if it wears something and is warmer than the (cold) watcher by 0.15, or eats, the same for *wear*. × kinship × plasticity × age weight (1 until maturity, fading to `social_adult` 0.25 at twice that). It reads only state that deciding does not write, so 1 vs 4 threads stay identical. `Creature::imitated` counts seconds watched.
+- **Multi-timescale traces** (`trace_leak_match` 1, `trace_slowest_s` 20): a hidden neuron's learning trace lasts as long as its own memory (1 / leak ticks), at least `learn_trace` and at most 20 s (`trace_keep()` in `brain.cpp`). Direct sense links keep `learn_trace`. Gentle plasticity on `w_in`/`w_rec` was left out: it would add ~22 KB of learned weights per creature and a second learning pass per tick.
+- **Steady grip** (`explore_while_holding` 0): no random exploration on *grab* while holding something, nor on *wear* while wearing something, so learners stop dropping working tools by chance. Empty-handed they explore as before.
+- **Longer lives:** `lifespan_days` 5 → 10 (a full year), `maturity_days` 0.5 → 1, `tool_reward` 0.12 → 0.2. Loaded worlds still on the old values move to the new ones.
+- **Stats and charts:** `places_known`, `home_known_share`, `near_home_share` (of creatures with a home, share within 10 units of it: the camp-return signal), `danger_known_share`, `imitation_rate`, `mean_lifespan_days` (new window counter `win_death_age_s_`). New chart *Places and learning by watching* (Social tab); the brain inspector shows the remembered places. Live page: *Place memory* and *Learning by watching* checkboxes. `veldt_bench` takes `place_memory`, `social_learning` and the new knobs as overrides.
+- **Not built:** Patrick's "maybe" (fewer fire and wolf deaths in tiny populations). Fire spread already depends on fuel, dryness and wind; any version that looks at population size would be balancing, not physics, so it stays open.
+- **Save format v21.** `snapshot_v20.hpp` freezes v20; Config, StatsSample and Creature gained fields at the end (prefix copy), Genome and Brain are unchanged (mutation keeps spare sense columns at zero). Fixture `tests/data/world_v20.veldt`. Tests: `tests/test_places.cpp`; three older tests pin `maturity_days` 0.5 because their scripted creatures cannot wait a full day without food.
 
 ## Milestone 2.6 Pass 1: bigger zoned land, renewable materials and wearing (save format v20)
 

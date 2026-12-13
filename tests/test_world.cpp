@@ -106,6 +106,7 @@ TEST(world_not_biting_eats_nothing) {
 TEST(world_reproduction_makes_mutated_child) {
     Config cfg = empty_config();
     cfg.repro_energy_fraction = 0.3f;  // still fed enough after waiting to mature
+    cfg.maturity_days = 0.5f;          // the pre-v21 childhood: a scripted forager-less adult cannot wait a full day
     World w(cfg);
     w.add_creature(scripted(0.0f, 0, 1, 1), {80, 80}, 0.0f, 1.0f);
     // Too young to breed at first.
@@ -183,6 +184,7 @@ TEST(world_records_stats) {
 TEST(two_willing_creatures_that_touch_have_a_child_together) {
     Config cfg = empty_config();
     cfg.repro_energy_fraction = 0.3f;
+    cfg.maturity_days = 0.5f;  // the pre-v21 childhood (no food here to wait a full day on)
     World w(cfg);
     const Genome g = scripted(0.0f, 0, 1, 1);
     w.add_creature(g, {80, 80}, 0.0f, 1.0f);

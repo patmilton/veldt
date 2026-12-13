@@ -643,6 +643,10 @@ const VV = (() => {
     push(bilateral(81, 82, 'Soft, warm thing', '#8a5a3c'));
     if (v(83) > 0.05) push({ label: 'Wearing something warm', val: v(83), color: '#8a5a3c' });
     if (v(84) > 0.05) push({ label: 'Neighbour wears something warm', val: v(84), color: '#a07a5a' });
+    // Remembered places (v21): left/right bearing, then closeness, per slot.
+    push(bilateral(85, 86, 'Remembered home', '#4f9a7d'));
+    push(bilateral(88, 89, 'Remembered meal spot', '#5f8f3a'));
+    push(bilateral(91, 92, 'Remembered danger', '#c0492f'));
     if (v(15) > 0.5) push({ label: 'Bumped', val: 1, color: '#c07a3c' });
     if (v(16) > 0.5) push({ label: 'Just ate', val: 1, color: '#5f8f3a' });
     if (Math.abs(v(56)) > 0.2) push({ label: v(56) > 0 ? 'Uphill ahead' : 'Downhill ahead', val: Math.min(1, Math.abs(v(56))), color: '#6b625a' });
@@ -903,6 +907,14 @@ const VV = (() => {
       line('stones in piles', s.stones_in_piles, '#8a8fa8', '', { extra: true }),
       line('pelts from kills a day', perDay(s.pelts_dropped), '#c0492f', '', { extra: true }),
       line('coat warmth genes give', s.coat_band, '#8a5fa8', '%', { extra: true }),
+    ] : []);
+    def(ids.places, s => has(s, 'home_known') ? [
+      line('remember a home', avg(s.home_known), '#4f9a7d', '%'),
+      line('near their home now', avg(s.near_home), '#3d6b8f', '%'),
+      line('remember where they got hurt', avg(s.danger_known), '#c0492f', '%', { extra: true }),
+      line('places remembered (of 3)', avg(s.places_known), '#6b625a', '', { extra: true, fmt: v => v.toFixed(2) }),
+      line('seconds of watching kin, per day of life', avg(s.imitation), '#8a5fa8', '', { extra: true }),
+      line('age at death (days)', avg(s.lifespan), '#8a8fa8', '', { extra: true }),
     ] : []);
     def(ids.objects, s => has(s, 'holding') ? [
       line('carrying something', s.holding, '#6b625a'),

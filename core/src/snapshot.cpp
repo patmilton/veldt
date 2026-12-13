@@ -1,4 +1,4 @@
-// World save and load (format v20; v19, v18, v17, v16, v15 and v14 files are converted on load).
+// World save and load (format v21; v20, v19, v18, v17, v16, v15 and v14 files are converted on load).
 //
 // Straight binary dump of trivially copyable structs with a header, version,
 // and layout fingerprint. Legacy v1-v13 converters were removed once all active
@@ -17,6 +17,7 @@
 #include "snapshot_v17.hpp"
 #include "snapshot_v18.hpp"
 #include "snapshot_v19.hpp"
+#include "snapshot_v20.hpp"
 #include "convert_v15.hpp"
 #include "convert_v16.hpp"
 #include "convert_v17.hpp"
@@ -27,7 +28,7 @@ namespace veldt {
 namespace {
 
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
-constexpr uint32_t kVersion = 20;
+constexpr uint32_t kVersion = 21;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
@@ -111,6 +112,11 @@ uint32_t layout_v19() {
                                  sizeof(v19::Species) * 13u + sizeof(v19::Food) * 17u + sizeof(v19::Tree) * 19u);
 }
 uint32_t layout_v20() {
+    return static_cast<uint32_t>(sizeof(v20::Config) * 31u + sizeof(v20::Creature) * 7u + sizeof(v20::Wolf) * 3u +
+                                 sizeof(v20::StatsSample) + sizeof(v20::Grazer) * 5u + sizeof(v20::Object) * 11u +
+                                 sizeof(v20::Species) * 13u + sizeof(v20::Food) * 17u + sizeof(v20::Tree) * 19u);
+}
+uint32_t layout_v21() {
     return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample) +
                                  sizeof(Grazer) * 5u + sizeof(Object) * 11u + sizeof(Species) * 13u + sizeof(Food) * 17u +
                                  sizeof(Tree) * 19u);
@@ -377,6 +383,35 @@ static_assert(sizeof(v19::Wolf) == sizeof(Wolf) && sizeof(v19::Grazer) == sizeof
               sizeof(v19::WolfHallOfFameEntry) == sizeof(WolfHallOfFameEntry) && sizeof(v19::Pond) == sizeof(Pond) &&
               sizeof(v19::FoodPatch) == sizeof(FoodPatch));
 
+// ---- v20 -> v21: place memory, social learning, multi-timescale traces,
+// steadier grip, longer lives. Config, StatsSample and Creature gained
+// fields at the end; Genome and Brain are unchanged (the place senses use
+// spare columns 85-93, which mutation keeps at zero).
+Config convert(const v20::Config& o) {
+    Config c;
+    prefix_copy(c, o, offsetof(Config, place_memory));
+    return c;
+}
+StatsSample convert(const v20::StatsSample& o) {
+    StatsSample s;
+    prefix_copy(s, o, offsetof(StatsSample, places_known));
+    return s;
+}
+Creature convert(const v20::Creature& o) {
+    Creature c;
+    prefix_copy(c, o, offsetof(Creature, place));
+    return c;
+}
+static_assert(sizeof(v20::Genome) == sizeof(Genome) && sizeof(v20::Brain) == sizeof(Brain) &&
+              offsetof(v20::Creature, worn) == offsetof(Creature, worn) &&
+              sizeof(v20::HallOfFameEntry) == sizeof(HallOfFameEntry) && sizeof(v20::Species) == sizeof(Species) &&
+              sizeof(v20::Object) == sizeof(Object) && sizeof(v20::Wolf) == sizeof(Wolf) &&
+              sizeof(v20::Grazer) == sizeof(Grazer) && sizeof(v20::Food) == sizeof(Food) &&
+              sizeof(v20::Tree) == sizeof(Tree) && sizeof(v20::WolfHallOfFameEntry) == sizeof(WolfHallOfFameEntry) &&
+              sizeof(v20::Pond) == sizeof(Pond) && sizeof(v20::FoodPatch) == sizeof(FoodPatch) &&
+              offsetof(v20::Config, coat_band_days) == offsetof(Config, coat_band_days) &&
+              offsetof(v20::StatsSample, coat_band) == offsetof(StatsSample, coat_band));
+
 template <class Old, class New, class F>
 bool read_converted(Reader& r, std::vector<New>& out, F&& conv) {
     std::vector<Old> old;
@@ -401,7 +436,7 @@ bool World::save(const std::string& path, std::string* error) const {
     Writer w(f);
     f.write(kMagic, sizeof kMagic);
     w.value(kVersion);
-    w.value(layout_v20());
+    w.value(layout_v21());
     w.value(cfg_);
     w.value(rng_.state());
     w.value(rng_.increment());
@@ -476,6 +511,7 @@ bool World::save(const std::string& path, std::string* error) const {
     w.value(win_juvenile_deaths_);
     w.value(win_nursed_);
     w.value(win_pelts_dropped_);  // v20
+    w.value(win_death_age_s_);    // v21
     if (!f) { set_error(error, "write failed for " + path); return false; }
     return true;
 }
@@ -490,7 +526,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     uint32_t version = 0, layout = 0;
     if (!r.value(version) || version < 14 || version > kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
     const uint32_t expect = version == 14 ? layout_v14() : version == 15 ? layout_v15() : version == 16 ? layout_v16()
-                          : version == 17 ? layout_v17() : version == 18 ? layout_v18() : version == 19 ? layout_v19() : layout_v20();
+                          : version == 17 ? layout_v17() : version == 18 ? layout_v18() : version == 19 ? layout_v19() : version == 20 ? layout_v20() : layout_v21();
     if (!r.value(layout) || layout != expect) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
@@ -547,9 +583,20 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
         f.seekg(at);
     }
     cfg.coat_band_from_day = loaded_day;
+    } else if (version == 20) {
+        v20::Config old20;
+        if (!r.value(old20)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+        cfg = convert(old20);
     } else if (!r.value(cfg)) {
         set_error(error, "truncated snapshot");
         return std::nullopt;
+    }
+    // Longer lives and childhood, and a larger tool reward (v21): a world
+    // still on the old defaults moves to the new ones.
+    if (version <= 20) {
+        if (cfg.lifespan_days == 5.0f) cfg.lifespan_days = 10.0f;
+        if (cfg.maturity_days == 0.5f) cfg.maturity_days = 1.0f;
+        if (cfg.tool_reward == 0.12f) cfg.tool_reward = 0.2f;
     }
     // Old genomes keep the world's fixed sight cone as their fov gene.
     const float old_fov = cfg.fov;
@@ -588,6 +635,9 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
         ok = read_converted<v19::Creature>(r, w.creatures_, [](const v19::Creature& o) { return convert(o); }) &&
              r.vec(w.food_) && r.vec(w.patches_) &&
              read_converted<v19::HallOfFameEntry>(r, w.hall_of_fame_, [](const v19::HallOfFameEntry& o) { return convert(o); });
+    } else if (ok && version == 20) {
+        ok = read_converted<v20::Creature>(r, w.creatures_, [](const v20::Creature& o) { return convert(o); }) &&
+             r.vec(w.food_) && r.vec(w.patches_) && r.vec(w.hall_of_fame_);
     } else if (ok) {
         ok = r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) && r.vec(w.hall_of_fame_);
     }
@@ -601,6 +651,8 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
         ok = read_converted<v17::StatsSample>(r, w.stats_, [](const v17::StatsSample& o) { return convert(convert(o)); });
     } else if (ok && version <= 19) {
         ok = read_converted<v19::StatsSample>(r, w.stats_, [](const v19::StatsSample& o) { return convert(o); });
+    } else if (ok && version == 20) {
+        ok = read_converted<v20::StatsSample>(r, w.stats_, [](const v20::StatsSample& o) { return convert(o); });
     } else if (ok) {
         ok = r.vec(w.stats_);
     }
@@ -627,6 +679,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
               r.value(w.win_seeds_carried_) && r.value(w.win_nuts_roasted_);
     if (ok && version >= 15) ok = r.value(w.win_juvenile_deaths_) && r.value(w.win_nursed_);
     if (ok && version >= 20) ok = r.value(w.win_pelts_dropped_);
+    if (ok && version >= 21) ok = r.value(w.win_death_age_s_);
     const size_t soil_cells = static_cast<size_t>(std::max(0, w.soil_n_) * std::max(0, w.soil_n_));
     const size_t fire_cells = static_cast<size_t>(std::max(0, w.fire_n_) * std::max(0, w.fire_n_));
     if (ok && (w.moisture_.size() != soil_cells || w.fertility_.size() != soil_cells ||

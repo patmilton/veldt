@@ -269,6 +269,13 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("wearing_warm", [&](const StatsSample& x) { return x.warmth >= 0.0f ? maybe(x.wearing_share, 1000) : std::string("null"); });
     series("worn_insulation", [&](const StatsSample& x) { return maybe(x.mean_worn_insulation, 1000); });
     series("coat_band", [](const StatsSample& x) { return std::round(x.coat_band * 1000) / 10; });
+    // v21: place memory and social learning.
+    series("places_known", [](const StatsSample& x) { return std::round(x.places_known * 100) / 100; });
+    series("home_known", [](const StatsSample& x) { return std::round(x.home_known_share * 1000) / 10; });
+    series("near_home", [&](const StatsSample& x) { return maybe(x.near_home_share, 1000); });
+    series("danger_known", [](const StatsSample& x) { return std::round(x.danger_known_share * 1000) / 10; });
+    series("imitation", [](const StatsSample& x) { return std::round(x.imitation_rate * 100) / 100; });
+    series("lifespan", [&](const StatsSample& x) { return maybe(x.mean_lifespan_days, 100); });
     series("food_rate", [](const StatsSample& x) { return std::round(x.food_rate * 10) / 10; });
     series("warmth", [](const StatsSample& x) { return std::round(x.warmth * 100) / 100; });
     series("year_event", [](const StatsSample& x) { return x.year_event; });

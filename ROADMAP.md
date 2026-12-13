@@ -78,13 +78,13 @@ Viewer-only polish before the 3D milestone (no simulation changes):
 
 ---
 
-## Milestone 2.6 — Early Hominid Hardware & Living Resources *(in progress — Pass 1 done in v20; see [docs/hominid-emergence-plan.md](docs/hominid-emergence-plan.md))*
+## Milestone 2.6 — Early Hominid Hardware & Living Resources *(Pass 1 done in v20, Pass 2 in v21; see [docs/hominid-emergence-plan.md](docs/hominid-emergence-plan.md))*
 
 Strictly biological cognitive & physical upgrades to unlock camp-anchoring, clothing, toolmaking, and cultural continuity over 50–300+ days — still zero scripted rules, menus, or pathfinders. Each major part gets an on/off toggle and clear emergence metrics:
 
 - [x] **Step 0 — Fresh-world survival diagnosis:** *(done: starvation amid food, winter halving, then fire/wolves finish tiny populations; food now keeps longer in the cold; option 3 still open)* Diagnose and fix the `reseed=0` day ~20 die-off before making winter harder with less genetic hair.
 - [x] **Pass 1 (`2.6a + 2.6b`, save `v20`) — Object speed-up, zoned `220 × 220` landscape & wearable insulation:** Build the loose-object spatial index first (bit-for-bit verified); expand fresh worlds to `220 × 220` (with proportionally scaled ponds/patches/trees/food) with rocky outcrops, renewable forest branches (fixing post-wildfire stick depletion), physical `insulation` + pelts (from kills only; raw pelts rot in ~1.5 days, cured ones last seasons) & plant fibers, narrow human-like body hair, a second body/drape carry slot (`out::kWear`), and clear 2D viewer visuals + winter-vs-summer wearing chart. Playtest before Pass 2.
-- [ ] **Pass 2 (`2.6c + 2.6d`, save `v21`) — Place memory & cultural continuity:** 3 personal path-integrated spots (home/comfort initialized at birth, resource, danger — fits inside 96 inputs without widening the brain), grab/wear exploration stability + `tool_reward` tuning, juvenile-weighted social imitation nudges, multi-timescale eligibility traces, and longer lifespan tested on its own.
+- [x] **Pass 2 (`2.6c + 2.6d`, save `v21`) — Place memory & cultural continuity:** 3 personal path-integrated spots (home/comfort initialized at birth, resource, danger — fits inside 96 inputs without widening the brain), grab/wear exploration stability + `tool_reward` tuning, juvenile-weighted social imitation nudges, multi-timescale eligibility traces, and longer lifespan tested on its own.
 
 ---
 

@@ -18,9 +18,10 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // Widened from 64 to 80 in save format v12, leaving room for shelter, fire
 // and social senses, and to 96 in v17 (call pitch filled the last of the 80).
 // v18 used slot 80 for the heard call tone; v20 slots 81-84 for soft
-// (insulating) things in sight and what is worn.
+// (insulating) things in sight and what is worn; v21 slots 85-93 for the
+// three remembered places.
 constexpr int kInputs = 96;
-constexpr int kUsedInputs = 85;
+constexpr int kUsedInputs = 94;
 // 8 since save format v17 (call pitch), 9 since v18 (call tone), 10 since
 // v20 (wear).
 constexpr int kOutputs = 10;
@@ -112,7 +113,30 @@ constexpr int kSoftLeft = 81;
 constexpr int kSoftRight = 82;
 constexpr int kWornInsulation = 83;
 constexpr int kNeighborWorn = 84;
+// Place memory (v21): three spots a creature remembers from its own life
+// (World::update_place). Each gives its bearing by side (salience x lean,
+// like water) and how close it is (salience / (1 + distance / place_near)).
+// Slot 0 home (warm, sheltered rest; the spot it was born), 1 a good meal or
+// drink, 2 where it got hurt. Zero while nothing is remembered.
+constexpr int kPlace0 = 85;                   // 85..93: [slot][left, right, near]
+constexpr int kHomeLeft = 85;
+constexpr int kHomeRight = 86;
+constexpr int kHomeNear = 87;
+constexpr int kMealPlaceLeft = 88;
+constexpr int kMealPlaceRight = 89;
+constexpr int kMealPlaceNear = 90;
+constexpr int kDangerLeft = 91;
+constexpr int kDangerRight = 92;
+constexpr int kDangerNear = 93;
 }  // namespace in
+
+// The remembered places (v21), in Creature::place.
+namespace place {
+constexpr int kHome = 0;
+constexpr int kMeal = 1;
+constexpr int kDanger = 2;
+constexpr int kSlots = 3;
+}  // namespace place
 
 // The physical actuators: the blueprint's 7, plus call pitch (v17) and call
 // tone (v18).

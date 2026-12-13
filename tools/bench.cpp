@@ -28,8 +28,9 @@ namespace {
     X(occl_object) X(occl_wedged) X(occl_trunk) X(occl_canopy) X(occl_body) X(occl_hill) X(occl_ear_height) X(occl_deep) X(occl_shrill) \
     X(shade_cooling) X(thermal_comfort_reward) X(enclosure_warmth) X(heat_trap) \
     X(world_size) X(food_cold_keep) X(windfall_rate) X(fiber_rate) X(wear_warmth) X(wear_heat_hold) X(wear_cost) X(coat_band) X(coat_band_days) \
-    X(pelt_rot_days) X(pelt_cure_days) X(pelt_wear_days) X(pelt_cured_days) X(lifespan_days)
-#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion) X(wearing) X(renewable_wood) X(stone_outcrops)
+    X(pelt_rot_days) X(pelt_cure_days) X(pelt_wear_days) X(pelt_cured_days) X(lifespan_days) \
+    X(place_fade_days) X(place_drift) X(social_rate) X(social_adult) X(trace_leak_match) X(explore_while_holding)
+#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion) X(wearing) X(renewable_wood) X(stone_outcrops) X(place_memory) X(social_learning)
 
 bool apply_override(Config& c, const std::string& kv) {
     const auto eq = kv.find('=');
@@ -157,6 +158,24 @@ int main(int argc, char** argv) {
         const double k = std::max<size_t>(1, b - a);
         std::printf("          %d     %6.2f   %6.2f   %5.1f %5.1f %8.1f %5.1f  %9.1f  %11.0f\n", t + 1, nc ? 100 * wc / nc : 0.0, nw ? 100 * ww / nw : 0.0,
                     pe / k, fi / k, br / k, pi / k, pd / (days / 3.0), cd);
+    }
+    // Place memory and learning by watching (v21), per third: share
+    // remembering a home, of those the share near it (camp return), share
+    // remembering a danger spot, seconds of watching kin per creature-day,
+    // mean age at death.
+    std::printf("  places: third  home%%  nearHome%%  danger%%  watch_s/day  deathAge\n");
+    for (int t = 0; t < 3; ++t) {
+        const size_t a = n * t / 3, b = n * (t + 1) / 3;
+        double ho = 0, nh = 0, da = 0, im = 0, la = 0; int nn = 0, nl = 0;
+        for (size_t i = a; i < b; ++i) {
+            const auto& s = st[i];
+            ho += s.home_known_share; da += s.danger_known_share; im += s.imitation_rate;
+            if (s.near_home_share >= 0) { nh += s.near_home_share; ++nn; }
+            if (s.mean_lifespan_days >= 0) { la += s.mean_lifespan_days; ++nl; }
+        }
+        const double k = std::max<size_t>(1, b - a);
+        std::printf("          %d     %5.1f    %6.1f    %5.1f     %7.2f     %5.2f\n", t + 1, 100 * ho / k, nn ? 100 * nh / nn : -1.0,
+                    100 * da / k, im / k, nl ? la / nl : -1.0);
     }
     // Longer-horizon brains (v16): genes at the last sample with creatures.
     for (size_t i = st.size(); i-- > 0;)

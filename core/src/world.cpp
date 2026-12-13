@@ -185,6 +185,7 @@ void World::step() {
         if (!c.alive) {
             consider_hall_of_fame(c);
             ++win_deaths_;
+            win_death_age_s_ += c.age_s;
             if (growth(c) < 1.0f) ++win_juvenile_deaths_;
             if (c.in_fire && !c.killed_by_wolf) ++win_burn_deaths_;
             else if (c.hydration <= 0.0f && !c.killed_by_wolf) ++win_thirst_deaths_;
@@ -564,6 +565,25 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     }
     x[in::kThirst] = 1.0f - c.hydration;
     x[in::kWornInsulation] = worn_insulation(c);  // v20
+    // Remembered places (v21): bearing by side and closeness, scaled by how
+    // strongly each is remembered. Behind counts fully on its side, like water.
+    if (cfg_.place_memory) {
+        for (int s = 0; s < place::kSlots; ++s) {
+            const float sal = c.place[static_cast<size_t>(3 * s + 2)];
+            if (sal <= 0.0f) continue;
+            const Vec2 d = Vec2{c.place[static_cast<size_t>(3 * s)], c.place[static_cast<size_t>(3 * s + 1)]} - c.pos;
+            const float dist = std::sqrt(d.len2());
+            float lean = 0.0f;
+            if (dist > 0.5f) {
+                const float side = d.dot(left) / dist, ahead = d.dot(fwd) / dist;
+                lean = ahead > 0.0f ? side : (side >= 0.0f ? 1.0f : -1.0f);
+            }
+            const size_t k = static_cast<size_t>(in::kPlace0 + 3 * s);
+            x[k] = sal * 0.5f * (1.0f + lean);
+            x[k + 1] = sal * 0.5f * (1.0f - lean);
+            x[k + 2] = sal / (1.0f + dist / std::max(0.1f, cfg_.place_near));
+        }
+    }
     x[in::kAltitude] = altitude(c.pos);
     x[in::kSlopeAhead] = std::clamp(altitude_gradient(c.pos).dot(fwd) * cfg_.hill_height, -1.0f, 1.0f);
     x[in::kInWater] = c.in_water ? 1.0f : 0.0f;
@@ -646,14 +666,15 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
 
 void World::think(Creature& c) {
     const bool learn = learns(c);
-    const auto x = sense(c, rng_.range(-1.0f, 1.0f));
+    int seen = -1;
+    const auto x = sense(c, rng_.range(-1.0f, 1.0f), true, &seen);
     std::array<float, kOutputs> normals{};
     if (learn)
         for (auto& v : normals) v = rng_.normal();
-    decide(c, x, normals, learn);
+    decide(c, x, normals, learn, seen);
 }
 
-void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learn) {
+void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learn, int seen) {
     auto raw = c.brain.step(c.genome, x);
     // Learning (v16) runs after the step, so the surprise is judged against
     // the value of the state just entered. This tick's outputs already used
@@ -675,9 +696,15 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
         for (int o = 0; o < kOutputs; ++o) {
             float& e = c.explore[static_cast<size_t>(o)];
             e = a * e + b * normals[static_cast<size_t>(o)];
-            wobble[static_cast<size_t>(o)] = e;
-            raw[static_cast<size_t>(o)] += amp * e;
+            // A steady grip (v21): with something already held (or worn),
+            // random tries on letting go are damped, so a working tool is
+            // not dropped by chance. The trace follows what was tried.
+            float k = 1.0f;
+            if ((o == out::kGrab && c.held != 0) || (o == out::kWear && c.worn != 0)) k = cfg_.explore_while_holding;
+            wobble[static_cast<size_t>(o)] = k * e;
+            raw[static_cast<size_t>(o)] += amp * k * e;
         }
+        if (cfg_.social_learning && seen >= 0) imitate(c, creatures_[static_cast<size_t>(seen)]);
     }
     c.act[out::kThrust] = std::clamp(std::tanh(raw[out::kThrust]), -0.3f, 1.0f);
     c.act[out::kTurn] = std::tanh(raw[out::kTurn]);
@@ -693,6 +720,34 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
         // A silent creature's call qualities did nothing: no credit for them (v18).
         if (c.act[out::kSignal] <= 0.5f) wobble[out::kPitch] = wobble[out::kTone] = 0.0f;
         c.brain.trace(c.genome, wobble, cfg_);
+    }
+}
+
+// Social learning (v21). The nearest creature in sight, if it is close and
+// kin, is watched: eating with something in its mouth makes holding look
+// good, and staying warmer than oneself in something worn makes wearing look
+// good, so the watcher's links into grab or wear are strengthened in its
+// own present context (Brain::imitate). Children learn most. Reads only
+// what creatures do not write while deciding (held, worn, ate, body
+// temperature, genome, position), so threads see the same world.
+void World::imitate(Creature& c, const Creature& o) {
+    const Vec2 d = o.pos - c.pos;
+    if (d.len2() > cfg_.social_range * cfg_.social_range) return;
+    const float kin = c.genome.kinship(o.genome);
+    if (kin <= 0.05f) return;
+    const float mat = std::max(1.0f, cfg_.maturity_days * cfg_.seconds_per_day);
+    const float young = std::clamp(1.0f - c.age_s / (2.0f * mat), 0.0f, 1.0f);
+    const float w = kin * (cfg_.social_adult + (1.0f - cfg_.social_adult) * young);
+    // A meal is a moment (half a second's worth); staying warm is watched
+    // for as long as it lasts.
+    if (o.ate && o.held != 0 && c.held == 0) {
+        c.brain.imitate(c.genome, out::kGrab, cfg_.social_rate * 0.5f * w, cfg_);
+        c.imitated += 0.5f;
+    }
+    if (cfg_.wearing && o.worn != 0 && c.worn == 0 && (o.ate || o.body_temp > c.body_temp + 0.15f) && c.body_temp < 0.0f) {
+        const float t = o.ate ? 0.5f : cfg_.dt();
+        c.brain.imitate(c.genome, out::kWear, cfg_.social_rate * t * w, cfg_);
+        c.imitated += t;
     }
 }
 
@@ -752,7 +807,7 @@ void World::think_creatures() {
         const int s = par_seen_[i];
         if (s >= 0 && static_cast<size_t>(s) < i)
             par_x_[i][in::kNeighborResting] = creatures_[static_cast<size_t>(s)].act[out::kRest] > 0.5f ? 1.0f : 0.0f;
-        decide(c, par_x_[i], par_normals_[i], par_learns_[i] != 0);
+        decide(c, par_x_[i], par_normals_[i], par_learns_[i] != 0, s);
     };
     for (int l = 0; l <= top; ++l) {
         const uint32_t a = par_level_start_[static_cast<size_t>(l)], b = par_level_start_[static_cast<size_t>(l) + 1];
@@ -1457,6 +1512,13 @@ void World::try_reproduce(Creature& c) {
     child.family = c.family;
     child.hydration = std::max(0.5f, c.hydration);
     child.body_temp = c.body_temp;
+    // A newborn remembers where it was born as home (v21): not the parent's
+    // memories, just the spot.
+    if (cfg_.place_memory) {
+        child.place[3 * place::kHome] = child.pos.x;
+        child.place[3 * place::kHome + 1] = child.pos.y;
+        child.place[3 * place::kHome + 2] = cfg_.place_birth_salience;
+    }
     child.genome = std::move(child_genome);
     births_.push_back(std::move(child));
     ++win_births_;
@@ -1548,6 +1610,7 @@ void World::metabolize(Creature& c, float dt) {
     if (const float m = species_margin(c.species); m > 0.0f) cost *= 1.0f - m;
     c.energy -= cost * dt;
     body_upkeep(c, dt);
+    if (cfg_.place_memory) update_place(c, dt);
     c.age_s += dt;
     if (c.parent_id != 0 && c.age_s <= cfg_.maturity_days * cfg_.seconds_per_day + dt) grow(c);
     c.repro_cooldown_s = std::max(0.0f, c.repro_cooldown_s - dt);
@@ -1901,6 +1964,31 @@ void World::record_stats() {
         s.mean_worn_insulation = wearing ? static_cast<float>(ins / wearing) : -1.0f;
     }
     s.coat_band = coat_band_now();
+    // Place memory and social learning (v21).
+    {
+        int known = 0, home = 0, near = 0, danger = 0;
+        double imit = 0.0, age_days = 0.0;
+        const float near2 = cfg_.place_near * cfg_.place_near;
+        for (const auto& c : creatures_) {
+            for (int k = 0; k < place::kSlots; ++k) known += c.place[static_cast<size_t>(3 * k + 2)] > 0.1f;
+            if (c.place[3 * place::kHome + 2] > 0.1f) {
+                ++home;
+                const Vec2 d = Vec2{c.place[3 * place::kHome], c.place[3 * place::kHome + 1]} - c.pos;
+                near += d.len2() <= near2;
+            }
+            danger += c.place[3 * place::kDanger + 2] > 0.1f;
+            imit += c.imitated;
+            age_days += c.age_s / cfg_.seconds_per_day;
+        }
+        const float n = creatures_.empty() ? 1.0f : static_cast<float>(creatures_.size());
+        s.places_known = static_cast<float>(known) / n;
+        s.home_known_share = static_cast<float>(home) / n;
+        s.near_home_share = home ? static_cast<float>(near) / static_cast<float>(home) : -1.0f;
+        s.danger_known_share = static_cast<float>(danger) / n;
+        s.imitation_rate = age_days > 0.0 ? static_cast<float>(imit / age_days) : 0.0f;
+        s.mean_lifespan_days = win_deaths_ ? static_cast<float>(win_death_age_s_ / win_deaths_ / cfg_.seconds_per_day) : -1.0f;
+        win_death_age_s_ = 0.0;
+    }
     stats_.push_back(s);
     win_eaten_ = 0;
     win_creature_ticks_ = 0;

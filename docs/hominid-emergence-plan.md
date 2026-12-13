@@ -13,7 +13,7 @@
 - **Two-pass rollout with clean save-format bumps:**
   - **Step 0 (done):** Diagnosed the `reseed=0` early die-off (starvation amid food, winter halving, then fire/wolves finishing tiny populations); added `food_cold_keep` so food keeps longer in the cold.
   - **Pass 1 (`2.6a + 2.6b`, save format `v20` — done in `a7e7b11` + `36eb60b`):** Exact loose-object spatial grid, `220 × 220` zoned landscape with area-scaled counts, rocky outcrops, renewable forest wood, `insulation` + kill-dropped curing pelts & plant fibre, narrow human-like body hair (`coat_band_days`), hand+body carry (`out::kWear`), 2D viewer visuals & wearing/materials chart → **playtest and steer**.
-  - **Pass 2 (`2.6c + 2.6d`, save format `v21` — next):** Biological place memory (3 slots, `94 ≤ 96` inputs), grab/wear exploration stability + `tool_reward` tuning, social imitation, multi-timescale learning traces, and isolated lifespan tests.
+  - **Pass 2 (`2.6c + 2.6d`, save format `v21` — done):** Biological place memory (3 slots, `94 ≤ 96` inputs), grab/wear exploration stability + `tool_reward` tuning, social imitation, multi-timescale learning traces, and isolated lifespan tests.
 
 ---
 
@@ -130,5 +130,5 @@ Before narrowing genetic hair in 2.6b, understand why fresh random-brain worlds 
 
 1. **Milestone 2.5 (Viewer, Charts & Speed UX Polish)** — *Done (`3e092d3`).*
 2. **Step 0 & Pass 1 (`2.6a + 2.6b`, `v20`)** — *Done (`a7e7b11`, `36eb60b`).* Playtest & steer before Pass 2.
-3. **Pass 2 (`2.6c + 2.6d`, `v21`)** — *Next:* Place memory (3 slots), grab-explore & `tool_reward` tuning, social imitation, multi-timescale traces, and isolated lifespan test.
+3. **Pass 2 (`2.6c + 2.6d`, `v21`)** — *Done (see docs/CHANGELOG.md; hidden-weight plasticity left out).* Place memory (3 slots), grab-explore & `tool_reward` tuning, social imitation, multi-timescale traces, and isolated lifespan test.
 4. **Milestone 3 (3D Diorama World)** — showcases the zoned `220 × 220` landscape, rocky outcrops, pelt-wearing Veldtlings, shelters, and campfires in 3D (can also begin right after Pass 1 if desired).

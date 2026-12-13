@@ -201,6 +201,12 @@ struct Creature {
     bool in_fire = false;                   // standing in flames this tick
     // Save format v20.
     uint64_t worn = 0;                      // id of the object on the body, 0 if none (its held_by is this creature too)
+    // Save format v21. Remembered places (place::kHome, kMeal, kDanger): the
+    // spot (x, y) and how strongly it is remembered (0 = nothing), never
+    // inherited. The spot moves with the body (path integration) and drifts
+    // a little with every step taken.
+    std::array<float, 3 * place::kSlots> place{};
+    float imitated = 0.0f;                  // lifetime seconds of watching kin's habits pay off (social learning)
 };
 
 struct HallOfFameEntry {
@@ -336,6 +342,13 @@ struct StatsSample {
     float wearing_share = 0.0f;     // share of creatures wearing something
     float mean_worn_insulation = 0.0f;  // over creatures wearing something, -1 if none
     float coat_band = 1.0f;         // coat warmth genes give now (1 = the old full band)
+    // Save format v21: place memory and social learning.
+    float places_known = 0.0f;      // mean remembered places per creature (0..3)
+    float home_known_share = 0.0f;  // share of creatures remembering a home
+    float near_home_share = -1.0f;  // of those, the share within place_near of it now; -1 if none
+    float danger_known_share = 0.0f;  // share remembering where they got hurt
+    float imitation_rate = 0.0f;    // seconds of watching kin's habits pay off, per creature per day of life
+    float mean_lifespan_days = -1.0f;  // mean age at death in the window, -1 if nobody died
 };
 
 struct BrainSnapshot {
@@ -446,6 +459,8 @@ public:
     bool ignite(Vec2 p);
     // Switch fire on or off for this world (off puts out every flame).
     void set_fire(bool on);
+    // For tests and tools: give a creature a memory of a place (v21).
+    void remember_place(uint64_t id, int slot, Vec2 spot, float salience);
     // For tests and tools: plant a tree (it starts full of fruit or nuts).
     void add_tree(Vec2 pos, uint8_t kind);
     const std::vector<Species>& species() const { return species_; }
@@ -500,6 +515,8 @@ public:
     void set_learning(bool on) { cfg_.learning = on; }
     // Switch wearing (the body slot) on or off; off lets everything worn fall (v20).
     void set_wearing(bool on) { cfg_.wearing = on; }
+    void set_place_memory(bool on) { cfg_.place_memory = on; }   // v21
+    void set_social_learning(bool on) { cfg_.social_learning = on; }  // v21
     // Threads for the think phase (runtime only, not saved in Config). With
     // n > 1 and at least 16 creatures, sensing and deciding run on a small
     // persistent thread pool; the result is bit-for-bit the same world as
@@ -536,7 +553,14 @@ private:
     void think_creatures();
     // The rest of think() after sensing: brain step, learning, outputs.
     // normals are the exploration draws (used only when learns).
-    void decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learns);
+    // seen is the index of the nearest creature in sight (-1 if none), for social learning.
+    void decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learns, int seen);
+    // Social learning (v21): watching the nearest creature in sight. Reads
+    // only state that is not written while creatures decide.
+    void imitate(Creature& c, const Creature& o);
+    // Place memory (v21): fade, drift and refresh the three remembered spots.
+    void update_place(Creature& c, float dt);
+    void imprint(Creature& c, int slot, float strength);
     bool learns(const Creature& c) const { return cfg_.learning && cfg_.heredity && c.genome.plasticity > 0.0f; }
     // seen_idx, if given, receives the index of the nearest creature in
     // sight (whose resting flag fills in::kNeighborResting), or -1.
@@ -723,6 +747,7 @@ private:
     // Childhood (v15).
     int win_juvenile_deaths_ = 0;
     int win_pelts_dropped_ = 0;  // v20
+    double win_death_age_s_ = 0.0;  // v21: summed age of the window's dead
     float win_nursed_ = 0.0f;
     // Fire (v14). fire_src_ is derived: every flame and hot thing, rebuilt
     // at each fire update and on load.
