@@ -80,12 +80,11 @@ Viewer-only polish before the 3D milestone (no simulation changes):
 
 ## Milestone 2.6 — Early Hominid Hardware & Living Resources *(planned — see [docs/hominid-emergence-plan.md](docs/hominid-emergence-plan.md))*
 
-Strictly biological cognitive & physical upgrades to unlock camp-anchoring, clothing, toolmaking, and cultural continuity over 50–300+ days — still zero scripted rules, menus, or pathfinders:
+Strictly biological cognitive & physical upgrades to unlock camp-anchoring, clothing, toolmaking, and cultural continuity over 50–300+ days — still zero scripted rules, menus, or pathfinders. Each major part gets an on/off toggle and clear emergence metrics:
 
-- [ ] **2.6a — Zoned `220 × 220` landscape & renewable materials:** Natural rocky outcrops (denser stones on hills), forests renewing dry branches via windfall & tree death (fixing post-wildfire stick depletion), physical `insulation` property with pelts (from carcasses) and plant fibers, plus a loose-object spatial index.
-- [ ] **2.6b — Human-like temperature & Hand + Body carry:** Narrow genetic body hair (winter requires behavioral solutions) + a second body/drape carry slot (`out::kWear`) where any insulating object warms in winter and overheats in summer while leaving the hand free.
-- [ ] **2.6c — Biological place memory (hippocampus):** 3–4 personal path-integrated spots (comfort/camp, resource, danger, family/birth) sensed via egocentric bearing & closeness with realistic drift and decay — never inherited, no global map.
-- [ ] **2.6d — Cultural continuity & deeper learning:** Longer lives and childhood, mirror-neuron-style observational trace nudges (strongest in juveniles), and multi-timescale eligibility traces matched to slow working-memory neurons.
+- [ ] **Step 0 — Fresh-world survival diagnosis:** Diagnose and fix the `reseed=0` day ~20 die-off before making winter harder with less genetic hair.
+- [ ] **Pass 1 (`2.6a + 2.6b`, save `v20`) — Object speed-up, zoned `220 × 220` landscape & wearable insulation:** Build the loose-object spatial index first (bit-for-bit verified); expand fresh worlds to `220 × 220` with rocky outcrops, renewable forest branches (fixing post-wildfire stick depletion), physical `insulation` + pelts/fibers, narrow human-like body hair, and a second body/drape carry slot (`out::kWear`). Playtest before Pass 2.
+- [ ] **Pass 2 (`2.6c + 2.6d`, save `v21`) — Place memory & cultural continuity:** 3–4 personal path-integrated spots (comfort/camp, resource, danger, family/birth; never inherited, no global map), grab/wear exploration stability (don't randomly drop working tools while holding), longer lives & childhood, juvenile-weighted social imitation nudges, and multi-timescale eligibility traces.
 
 ---
 
