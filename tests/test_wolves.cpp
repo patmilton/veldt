@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <fstream>
 
-#include "snapshot_v1.hpp"
 #include "test.hpp"
 #include "veldt/world.hpp"
 
@@ -151,87 +150,6 @@ TEST(world_with_wolves_is_deterministic_and_resumable) {
         c->run_ticks(2000);
         CHECK(c->hash() == a.hash());
         CHECK(c->total_wolf_kills() == a.total_wolf_kills());
-    }
-    std::remove(path.c_str());
-}
-
-TEST(v1_snapshot_converts_without_changing_behaviour) {
-    // Write a minimal v1 file by hand, exactly as Phase 0 builds did.
-    v1::Config ocfg;
-    ocfg.seed = 9;
-    v1::Creature oc;
-    oc.id = 5;
-    oc.generation = 42;
-    oc.pos = {50, 60};
-    oc.energy = 70;
-    oc.radius = 0.8f;
-    oc.capacity = 100;
-    Rng rng(3);
-    for (auto& v : oc.genome.w_in) v = rng.normal();
-    for (auto& v : oc.genome.w_direct) v = rng.normal();
-    for (auto& v : oc.genome.b_out) v = rng.normal();
-    oc.genome.hidden = 7;
-    oc.genome.size = 1.1f;
-    oc.genome.vision = 13.0f;
-    oc.brain.h[2] = 0.25f;
-    const std::string path = (std::filesystem::temp_directory_path() / "veldt_v1.bin").string();
-    {
-        std::ofstream f(path, std::ios::binary);
-        auto put = [&](const auto& v) { f.write(reinterpret_cast<const char*>(&v), sizeof v); };
-        f.write("VELDTSNP", 8);
-        put(uint32_t{1});
-        put(static_cast<uint32_t>(sizeof(v1::Creature)));
-        put(ocfg);
-        put(uint64_t{123});  // rng state
-        put(uint64_t{7});    // rng increment
-        put(uint64_t{1000}); // tick
-        put(uint64_t{6});    // next id
-        put(0.0f);           // food accumulator
-        put(uint64_t{0});
-        put(uint64_t{0});
-        put(0); put(0); put(0);
-        put(uint64_t{17});   // total births
-        put(uint64_t{0});
-        put(uint64_t{1}); put(oc);                     // creatures
-        put(uint64_t{0});                               // food
-        put(uint64_t{0});                               // patches
-        put(uint64_t{0});                               // hall of fame
-        put(uint64_t{1}); put(v1::StatsSample{});       // stats
-    }
-    std::string err;
-    auto w = World::load(path, &err);
-    CHECK(w.has_value());
-    if (w) {
-        CHECK(w->config().seed == 9);
-        CHECK(w->tick() == 1000);
-        CHECK(w->total_births() == 17);
-        CHECK(w->creatures().size() == 1);
-        CHECK(w->stats().size() == 1);
-        const Creature& c = w->creatures()[0];
-        CHECK(c.id == 5 && c.generation == 42 && c.genome.hidden == 7);
-        CHECK(c.health == c.max_health && c.max_health > 0.0f);
-        CHECK(c.brain.h[2] == 0.25f);
-        bool same = true, zero = true;
-        for (int j = 0; j < kMaxHidden; ++j)
-            for (int i = 0; i < kInputs; ++i) {
-                const float v = c.genome.w_in[j * kInputs + i];
-                if (i < v1::kInputs) same &= v == oc.genome.w_in[j * v1::kInputs + i];
-                else zero &= v == 0.0f;
-            }
-        for (int o = 0; o < kOutputs; ++o)
-            for (int i = 0; i < kInputs; ++i) {
-                const float v = c.genome.w_direct[o * kInputs + i];
-                if (i < v1::kInputs) same &= v == oc.genome.w_direct[o * v1::kInputs + i];
-                else zero &= v == 0.0f;
-            }
-        CHECK(same);
-        CHECK(zero);
-        // A converted world keeps running and saves in the new format.
-        w->run_ticks(10);
-        CHECK(w->save(path));
-        CHECK(World::load(path).has_value());
-    } else {
-        std::fprintf(stderr, "  load error: %s\n", err.c_str());
     }
     std::remove(path.c_str());
 }

@@ -6,7 +6,6 @@
 #include <cstring>
 #include <fstream>
 
-#include "genome_convert.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -50,10 +49,7 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
         set_error(error, path + " is not a Veldt family file");
         return std::nullopt;
     }
-    // Families saved by older builds hold older genomes: v8 (before lifetime
-    // learning) and v9..v11 (64 senses). They are converted on load.
-    static_assert(sizeof(v8::Genome) != sizeof(v11::Genome) && sizeof(v11::Genome) != sizeof(Genome));
-    if (!get(gsize) || (gsize != sizeof(Genome) && gsize != sizeof(v8::Genome) && gsize != sizeof(v11::Genome))) {
+    if (!get(gsize) || gsize != sizeof(Genome)) {
         set_error(error, "family was saved by a different build of Veldt");
         return std::nullopt;
     }
@@ -66,17 +62,7 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
         return std::nullopt;
     }
     f.genomes.resize(count);
-    auto read_old = [&](auto tag, auto convert) {
-        std::vector<decltype(tag)> old(count);
-        if (!in.read(reinterpret_cast<char*>(old.data()), static_cast<std::streamsize>(sizeof(decltype(tag)) * count))) return false;
-        for (size_t i = 0; i < count; ++i) f.genomes[i] = convert(old[i]);
-        return true;
-    };
-    if (gsize == sizeof(v8::Genome)) {
-        if (!read_old(v8::Genome{}, genome_from_v8)) { set_error(error, "truncated family file"); return std::nullopt; }
-    } else if (gsize == sizeof(v11::Genome)) {
-        if (!read_old(v11::Genome{}, genome_from_v11)) { set_error(error, "truncated family file"); return std::nullopt; }
-    } else if (!in.read(reinterpret_cast<char*>(f.genomes.data()), static_cast<std::streamsize>(sizeof(Genome) * count))) {
+    if (!in.read(reinterpret_cast<char*>(f.genomes.data()), static_cast<std::streamsize>(sizeof(Genome) * count))) {
         set_error(error, "truncated family file");
         return std::nullopt;
     }

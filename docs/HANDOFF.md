@@ -51,8 +51,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `terrain.cpp`: hills.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load plus all converters.
-  - `snapshot_vN.hpp`: frozen old layouts. `genome_convert.hpp` converts v8/v11 genomes, for worlds and families.
+  - `snapshot.cpp`: save/load (format v14 only; older v1–v13 converters were removed once all saves moved to v14 and remain in git history).
 - `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker.
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
@@ -65,12 +64,9 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `mac/`: the app wrapper.
 - `tests/`:
   - `test_*.cpp` (a tiny `TEST`/`CHECK` framework in `test.hpp`).
-  - `tests/data/world_v11.veldt`, `world_v12.veldt`, `world_v13.veldt`: small fixtures saved by the old builds.
 - `out/`: Patrick's data. Never delete or overwrite anything here.
-  - `world.veldt`: his live world, day ~178, still in v11 format until the app next saves it as v13.
-  - `world-before-v12.veldt`: a backup copy.
-  - `world-before-day-*.veldt`: backups the app made.
-  - `families/*.vfam`: 7 saved families.
+  - `world.veldt`: his live v14 world (seed 1111).
+  - `world-before-day-258.veldt`: v14 backup (seed 1234).
 
 ## Save format and versioning (current: v14)
 
@@ -83,8 +79,8 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   5. In `World::load`, read old versions into `vN::` vectors, then convert them.
   6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
   7. Add a fixture: build the previous commit in the scratchpad (`git archive HEAD | tar -x -C dir`, cmake, link a small program that runs seed 77 to day 0.6 and saves). Copy the file to `tests/data/world_vN.veldt`, then add a load-and-determinism test.
-- **Senses:** kInputs is 80 and 79 are used (`kUsedInputs`). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load (see `genome_convert.hpp`, which does this for v11 slots 54 and 57–62).
-- **Families:** `family.cpp` accepts genomes of v8 size, v11 size (64 senses) or the current size.
+- **Senses:** kInputs is 80 and 79 are used (`kUsedInputs`). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
+- **Families:** `family.cpp` accepts genomes of the current `Genome` size (v14+).
 
 ### Sense map (indices)
 

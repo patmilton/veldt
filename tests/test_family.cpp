@@ -2,9 +2,6 @@
 
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-
-#include "snapshot_v11.hpp"
 
 #include "test.hpp"
 #include "veldt/family.hpp"
@@ -75,39 +72,4 @@ TEST(without_refilling_a_world_can_die_out) {
     World w(cfg);
     for (int i = 0; i < 30 * 600 && !w.creatures().empty(); ++i) w.step();
     CHECK(w.creatures().empty());
-}
-
-// Families saved by v9..v11 builds hold 64-sense genomes.
-TEST(v11_family_file_loads_with_kept_senses) {
-    v11::Genome old;
-    Rng rng(3);
-    for (auto& v : old.w_in) v = rng.normal();
-    for (auto& v : old.w_direct) v = rng.normal();
-    old.hidden = 6;
-    old.plasticity = 1.7f;
-    const std::string path = (std::filesystem::temp_directory_path() / "veldt_v11.vfam").string();
-    {
-        std::ofstream f(path, std::ios::binary);
-        auto put = [&](const auto& v) { f.write(reinterpret_cast<const char*>(&v), sizeof v); };
-        f.write("VELDTFAM", 8);
-        put(uint32_t{1});
-        put(static_cast<uint32_t>(sizeof(v11::Genome)));
-        const std::string name = "old";
-        put(static_cast<uint32_t>(name.size()));
-        f.write(name.data(), static_cast<std::streamsize>(name.size()));
-        put(12.0f); put(uint32_t{9}); put(0.4f);
-        put(uint32_t{2}); put(old); put(old);
-    }
-    std::string err;
-    auto fam = load_family(path, &err);
-    CHECK(fam.has_value());
-    if (fam) {
-        CHECK(fam->genomes.size() == 2 && fam->name == "old" && fam->generation == 9);
-        const Genome& g = fam->genomes[1];
-        CHECK(g.hidden == 6 && g.plasticity == 1.7f);
-        CHECK(g.w_in[3 * kInputs + 10] == old.w_in[3 * v11::kInputs + 10]);
-        CHECK(g.w_direct[2 * kInputs + 56] == old.w_direct[2 * v11::kInputs + 56]);
-        CHECK(g.w_direct[2 * kInputs + 54] == 0.0f && g.w_in[3 * kInputs + 60] == 0.0f);
-    }
-    std::remove(path.c_str());
 }
