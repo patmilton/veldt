@@ -8,7 +8,8 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 - **Owner:** Patrick. He watches the world live in the Mac app and steers the big direction. He sometimes has Gemini make changes or write plans.
   - Never overwrite Gemini's work. Review it, commit it as its own commit, and build on top of it.
 - **Standing rules:**
-  - Commit locally on `main` as you go. There is no remote: don't push or create remotes without asking.
+  - Commit locally on `main` as you go. Remote `origin` is `https://github.com/patmilton/veldt` — don't push without asking.
+  - Keep `README.md` concise (high-level overview only); log detailed per-feature release notes in `docs/CHANGELOG.md` instead.
   - Ask before installing system-wide tools (Homebrew, Xcode components).
   - Keep the Mac cool. Use single-threaded runs, `nice`, one after another, and no long all-core jobs.
   - Stop only the programs you started. Patrick's Veldt.app may be running on port 8080. Use another port (e.g. 8099) and scratch copies of his world for testing.
