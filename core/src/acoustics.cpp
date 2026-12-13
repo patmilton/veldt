@@ -67,6 +67,7 @@ void World::build_occluders() const {
         occl_.push_back({t.pos, kTrunkRadius, cfg_.occl_trunk, 0});
         if (cfg_.occl_canopy > 0.0f) occl_.push_back({t.pos, t.radius, cfg_.occl_canopy, 0});
     }
+    for (const auto& b : boulders_) occl_.push_back({b.pos, b.radius, cfg_.occl_trunk * 1.4f, 0});
     if (cfg_.occl_body > 0.0f)
         for (const auto& c : creatures_)
             if (c.alive) occl_.push_back({c.pos, c.radius, cfg_.occl_body, c.id});

@@ -66,6 +66,7 @@ World::World(const Config& cfg)
     }
     update_patches(0.0f);
     place_ponds();
+    place_alcoves();
     scatter_objects();
     place_trees();
     init_soil();
@@ -402,7 +403,13 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     const Vec2 left{-fwd.y, fwd.x};
     const float fov = g.fov;  // evolvable sight cone (v16)
     const float half_fov = fov * 0.5f;
-    const float dark = 1.0f - light();
+    // Firelight & torches locally lift nighttime darkness (v22).
+    float held_fire = 0.0f;
+    if (c.held != 0)
+        if (const Object* h = find_object(c.held))
+            if (h->fuel_s > 0.0f && h->heat >= 0.6f) held_fire = 0.85f;
+    const float local_light = std::clamp(light() + cfg_.fire_light_boost * std::max(c.fire_heat, held_fire), 0.0f, 1.0f);
+    const float dark = 1.0f - local_light;
     const float vision = sight_range(g) * (1.0f - (1.0f - cfg_.night_vision) * dark * feature_fade());
     const float vision2 = vision * vision;
     const float scent2 = cfg_.scent_range * cfg_.scent_range;
@@ -489,7 +496,20 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     if (seen_idx) *seen_idx = seen ? static_cast<int>(seen - creatures_.data()) : -1;
     // Shelter: what this spot feels like (from the last body update).
     if (cfg_.temperature) x[in::kAmbientTemp] = std::clamp(c.felt_temp, -1.0f, 1.0f);
-    if (cfg_.wind) x[in::kLocalWind] = std::clamp(wind_strength_ * exposure(c.pos) * (1.0f - c.windbreak), 0.0f, 1.0f);
+    if (cfg_.wind) {
+        const float lw = std::clamp(wind_strength_ * exposure(c.pos) * (1.0f - c.windbreak), 0.0f, 1.0f);
+        x[in::kLocalWind] = lw;
+        // Direction the wind comes FROM on the body's skin (v22): positive
+        // left means wind hits the left flank, right means the right flank.
+        if (lw > 1e-4f) {
+            const Vec2 from = Vec2::from_angle(wind_angle_) * -1.0f;
+            const float side = from.dot(left);
+            const float ahead = from.dot(fwd);
+            const float lean = ahead > 0.0f ? side : (side >= 0.0f ? 1.0f : -1.0f);
+            x[in::kWindLeft] = lw * 0.5f * (1.0f + lean);
+            x[in::kWindRight] = lw * 0.5f * (1.0f - lean);
+        }
+    }
 
     // Wolves: sensed all the way round, like prey animals that hear and smell
     // danger behind them. Ahead, a wolf lands in the sight sector it is in;
@@ -602,6 +622,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
             x[in::kHeldHardness] = p.hardness;
             x[in::kHeldLength] = p.length;
             x[in::kHeldEdible] = p.edible;
+            x[in::kHeldInsulation] = p.insulation;
         }
     // Grazers: sight sectors.
     auto check_grazer = [&](const Grazer& z) {
@@ -1017,22 +1038,25 @@ void World::act(Creature& c, float dt) {
 
     if (!c.ate) nurse(c, fwd, dt);
 
-    // A bite also lands on any wolf at the mouth. Bites from several
-    // creatures add up, which is what makes mobbing a wolf possible.
-    if (c.act[out::kBite] > 0.5f && !wolves_.empty()) {
+    // Melee combat: held stones multiply bite damage, held branches add reach,
+    // and a burning branch transfers contact burn damage — consistently across
+    // both wolves and grazers (v22).
+    if (c.act[out::kBite] > 0.5f && (!wolves_.empty() || !grazers_.empty())) {
         const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
-        float mult = 1.0f, extra = 0.0f;
+        float mult = 1.0f, extra = 0.0f, torch_dps = 0.0f;
         if (c.held != 0)
             if (const Object* o = find_object(c.held)) {
                 const PhysicalProps p = object_props(*o);
                 mult = 1.0f + (cfg_.held_stone_bite - 1.0f) * p.hardness * p.mass;
                 extra = cfg_.branch_reach * p.length;
+                if (o->fuel_s > 0.0f && o->heat >= 0.6f) torch_dps = cfg_.torch_burn_dps;
             }
+        const float dmg = (cfg_.creature_bite_dps * body_size(c) * mult + torch_dps) * dt;
         for (auto& w : wolves_) {
             if (!w.alive) continue;
             const float reach = cfg_.wolf_radius + 0.5f * c.radius + extra;
             if ((w.pos - mouth).len2() > reach * reach) continue;
-            w.health -= cfg_.creature_bite_dps * body_size(c) * mult * dt;
+            w.health -= dmg;
             w.pain = 1.0f;
             if (w.health <= 0.0f) {
                 w.alive = false;
@@ -1041,18 +1065,13 @@ void World::act(Creature& c, float dt) {
             }
             break;
         }
-    }
-
-    // ...and on a grazer at the mouth. A grazer killed this way leaves meat.
-    if (c.act[out::kBite] > 0.5f && !grazers_.empty()) {
-        const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
-        const float reach = cfg_.grazer_radius + 0.5f * c.radius;
+        const float graze_reach = cfg_.grazer_radius + 0.5f * c.radius + extra;
         bool landed = false;
-        grazer_hash_.query(mouth, reach + 1.0f, [&](uint32_t idx) {
+        grazer_hash_.query(mouth, graze_reach + 1.0f, [&](uint32_t idx) {
             Grazer& z = grazers_[idx];
-            if (landed || !z.alive || (z.pos - mouth).len2() > reach * reach) return;
+            if (landed || !z.alive || (z.pos - mouth).len2() > graze_reach * graze_reach) return;
             landed = true;
-            z.health -= cfg_.creature_bite_dps * body_size(c) * dt;
+            z.health -= dmg;
             z.pain = 1.0f;
             if (z.health <= 0.0f) {
                 z.alive = false;
@@ -1992,6 +2011,17 @@ void World::record_stats() {
         s.mean_lifespan_days = win_deaths_ ? static_cast<float>(win_death_age_s_ / win_deaths_ / cfg_.seconds_per_day) : -1.0f;
         win_death_age_s_ = 0.0;
     }
+    if (!creatures_.empty() && !boulders_.empty()) {
+        int in_alcove = 0;
+        for (const auto& c : creatures_) {
+            for (const auto& b : boulders_) {
+                if (!b.overhang) continue;
+                const float r = b.radius + 2.8f;
+                if ((b.pos - c.pos).len2() < r * r) { ++in_alcove; break; }
+            }
+        }
+        s.alcove_share = static_cast<float>(in_alcove) / static_cast<float>(creatures_.size());
+    }
     stats_.push_back(s);
     win_eaten_ = 0;
     win_creature_ticks_ = 0;
@@ -2050,6 +2080,10 @@ uint64_t World::hash() const {
     for (const auto& o : objects_) {
         f.add(o.cure);
         f.add(o.condition);
+    }
+    for (const auto& b : boulders_) {
+        f.add(b.pos.x);
+        f.add(b.pos.y);
     }
     return f.h;
 }

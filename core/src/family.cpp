@@ -2,22 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstring>
 #include <fstream>
 
 #include "veldt/world.hpp"
-#include "convert_v15.hpp"
-#include "convert_v16.hpp"
-#include "convert_v17.hpp"
-#include "convert_v19.hpp"
 
 namespace veldt {
 
 namespace {
 
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'F', 'A', 'M'};
-constexpr uint32_t kFamilyVersion = 1;
+constexpr uint32_t kFamilyVersion = 2;  // clean v22 overhaul format
 constexpr float kPi = 3.14159265358979f;
 
 void set_error(std::string* e, const std::string& m) { if (e) *e = m; }
@@ -50,14 +45,10 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
     auto get = [&](auto& v) { return static_cast<bool>(in.read(reinterpret_cast<char*>(&v), sizeof v)); };
     uint32_t version = 0, gsize = 0, name_len = 0, count = 0;
     if (!in || std::memcmp(magic, kMagic, sizeof kMagic) != 0 || !get(version) || version != kFamilyVersion) {
-        set_error(error, path + " is not a Veldt family file");
+        set_error(error, path + " is not a Veldt v22 family file");
         return std::nullopt;
     }
-    // Families saved before v20 hold an older genome (v15: 24 neurons; v16:
-    // 7 outputs and 80 sense columns; v17: 8 outputs; v18/v19: 9 outputs):
-    // converted.
-    if (!get(gsize) || (gsize != sizeof(Genome) && gsize != sizeof(v19::Genome) && gsize != sizeof(v17::Genome) &&
-                        gsize != sizeof(v16::Genome) && gsize != sizeof(v15::Genome))) {
+    if (!get(gsize) || gsize != sizeof(Genome)) {
         set_error(error, "family was saved by a different build of Veldt");
         return std::nullopt;
     }
@@ -68,47 +59,6 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
     if (!get(f.from_day) || !get(f.generation) || !get(f.hue) || !get(count) || count > 100000) {
         set_error(error, "corrupt family file");
         return std::nullopt;
-    }
-    if (gsize == sizeof(v15::Genome) && gsize != sizeof(Genome)) {
-        std::vector<v15::Genome> old(count);
-        if (!in.read(reinterpret_cast<char*>(old.data()), static_cast<std::streamsize>(sizeof(v15::Genome) * count))) {
-            set_error(error, "truncated family file");
-            return std::nullopt;
-        }
-        const float fov = Config{}.fov;
-        f.genomes.reserve(count);
-        for (const auto& o : old) f.genomes.push_back(conv20::genome(conv18::genome(conv17::genome(conv16::genome(o, fov)))));
-        return f;
-    }
-    if (gsize == sizeof(v16::Genome) && gsize != sizeof(Genome)) {
-        std::vector<v16::Genome> old(count);
-        if (!in.read(reinterpret_cast<char*>(old.data()), static_cast<std::streamsize>(sizeof(v16::Genome) * count))) {
-            set_error(error, "truncated family file");
-            return std::nullopt;
-        }
-        f.genomes.reserve(count);
-        for (const auto& o : old) f.genomes.push_back(conv20::genome(conv18::genome(conv17::genome(o))));
-        return f;
-    }
-    if (gsize == sizeof(v17::Genome) && gsize != sizeof(Genome)) {
-        std::vector<v17::Genome> old(count);
-        if (!in.read(reinterpret_cast<char*>(old.data()), static_cast<std::streamsize>(sizeof(v17::Genome) * count))) {
-            set_error(error, "truncated family file");
-            return std::nullopt;
-        }
-        f.genomes.reserve(count);
-        for (const auto& o : old) f.genomes.push_back(conv20::genome(conv18::genome(o)));
-        return f;
-    }
-    if (gsize == sizeof(v19::Genome) && gsize != sizeof(Genome)) {
-        std::vector<v19::Genome> old(count);
-        if (!in.read(reinterpret_cast<char*>(old.data()), static_cast<std::streamsize>(sizeof(v19::Genome) * count))) {
-            set_error(error, "truncated family file");
-            return std::nullopt;
-        }
-        f.genomes.reserve(count);
-        for (const auto& o : old) f.genomes.push_back(conv20::genome(o));
-        return f;
     }
     f.genomes.resize(count);
     if (!in.read(reinterpret_cast<char*>(f.genomes.data()), static_cast<std::streamsize>(sizeof(Genome) * count))) {
@@ -144,8 +94,6 @@ World World::founded(Config cfg, const std::vector<std::vector<Genome>>& familie
     for (size_t k = 0; k < n; ++k) {
         const auto& group = families[k];
         if (group.empty()) continue;
-        // Each family settles around its own spot: the map centre for one
-        // family, evenly round a ring for several.
         const float a = 2.0f * kPi * static_cast<float>(k) / static_cast<float>(n) + 0.785f;
         const Vec2 home = n == 1 ? Vec2{s * 0.5f, s * 0.5f} : Vec2{s * 0.5f, s * 0.5f} + Vec2::from_angle(a) * (s * 0.3f);
         const int count = std::max(1, total / static_cast<int>(n));

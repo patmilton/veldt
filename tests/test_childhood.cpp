@@ -214,29 +214,3 @@ TEST(founding_food_fades_on_its_own_clock) {
     w.run_ticks(static_cast<uint64_t>(8.0f * cfg.ticks_per_day()));
     CHECK(std::fabs(w.food_rate() - 19.0f) < 1e-3f);
 }
-
-TEST(a_v14_world_loads_as_v16_and_runs_deterministically) {
-    const std::string path = std::string(VELDT_TEST_DATA) + "/world_v14.veldt";
-    std::string err;
-    auto a = World::load(path, &err);
-    CHECK(a.has_value());
-    if (!a) { std::printf("  %s\n", err.c_str()); return; }
-    CHECK(a->config().seed == 77 && a->config().initial_creatures == 24);
-    CHECK(a->config().food_fade_days == 0.0f);  // keeps the curriculum clock it began with
-    CHECK(a->config().juvenile_size == Config{}.juvenile_size && a->config().nurse_rate == Config{}.nurse_rate);
-    CHECK(!a->stats().empty() && a->stats().back().juvenile_huddle_share == -1.0f && a->stats().back().juveniles == 0);
-    CHECK(a->stats().back().population > 0 && a->stats().back().day > 0.0f);
-    CHECK(!a->creatures().empty());
-    auto b = World::load(path);
-    a->run_ticks(600);
-    b->run_ticks(300);
-    const std::string mid = (std::filesystem::temp_directory_path() / "veldt_v14_mid.veldt").string();
-    CHECK(b->save(mid));
-    auto c = World::load(mid);
-    CHECK(c.has_value());
-    if (c) {
-        c->run_ticks(300);
-        CHECK(c->hash() == a->hash());
-    }
-    std::remove(mid.c_str());
-}

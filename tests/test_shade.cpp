@@ -241,31 +241,3 @@ TEST(sound_transmission_sees_an_object_added_on_the_same_tick) {
     w3.add_creature(still(), {65, 80}, 0.0f, 0.8f);
     CHECK(w3.sound_transmission(a, b, 1.0f) < 0.99f);
 }
-
-TEST(a_v18_world_loads_as_v19_and_runs_deterministically) {
-    const std::string path = std::string(VELDT_TEST_DATA) + "/world_v18.veldt";
-    std::string err;
-    auto a = World::load(path, &err);
-    CHECK(a.has_value());
-    if (!a) { std::printf("  %s\n", err.c_str()); return; }
-    CHECK(a->config().seed == 77 && a->config().initial_creatures == 24);
-    CHECK(a->config().occlusion);  // v18 fields kept
-    CHECK(a->config().shade_cooling == Config{}.shade_cooling);  // v19 fields get their defaults
-    CHECK(a->config().thermal_comfort_reward == Config{}.thermal_comfort_reward);
-    CHECK(a->config().hard_year_from_year == 3);
-    CHECK(a->config().enclosure_warmth == 0.28f);  // moved off the old 0.2 default
-    CHECK(!a->creatures().empty() && !a->stats().empty());
-
-    auto b = World::load(path);
-    a->run_ticks(600);
-    b->run_ticks(300);
-    const std::string mid = (std::filesystem::temp_directory_path() / "veldt_v18_mid.veldt").string();
-    CHECK(b->save(mid));
-    auto c = World::load(mid);
-    CHECK(c.has_value());
-    if (c) {
-        c->run_ticks(300);
-        CHECK(c->hash() == a->hash());
-    }
-    std::remove(mid.c_str());
-}

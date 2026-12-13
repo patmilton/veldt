@@ -51,6 +51,7 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
     float block = 0.0f;
     float side[kEnclosureSides] = {};
     float open_sky = 1.0f;  // share of the sun getting through
+    float open_rain = 1.0f; // share of rain getting through (v22)
     objects_near(p, R, true, [&](size_t i) {
         const Object& o = objects_[i];
         if (o.held_by != 0) return;
@@ -80,7 +81,11 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
         if (edge >= R) continue;
         if (dist < t.radius) block += kCanopyBreak;
         else if (d.dot(up) > 0.5f * dist) block += kCanopyBreak * (1.0f - edge / R);
-        if (edge < kCanopyFringe) open_sky *= 1.0f - kCanopyShade * (1.0f - edge / kCanopyFringe);
+        if (edge < kCanopyFringe) {
+            const float f = 1.0f - edge / kCanopyFringe;
+            open_sky *= 1.0f - kCanopyShade * f;
+            open_rain *= 1.0f - 0.55f * f;
+        }
         // Only the trunk is solid: it closes the one or two sides it fills,
         // like a big stone would. The rest of an enclosure has to come
         // from other things lying close around.
@@ -91,6 +96,27 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
             open_sky *= 1.0f - kTrunkShade;
         }
     }
+    // Rocky alcove boulders (v22): solid rock walls with overhead cover.
+    for (const auto& b : boulders_) {
+        const Vec2 d = b.pos - p;
+        const float dist = std::max(1e-3f, d.len());
+        const float edge = std::max(0.0f, dist - b.radius);
+        if (edge < R && d.dot(up) > 0.5f * dist) block += 0.9f * (1.0f - edge / R);
+        if (edge < E) {
+            const float a = std::atan2(d.y, d.x);
+            const float half = std::min(2.0f * kPi / kEnclosureSides, std::asin(std::min(1.0f, b.radius / dist)));
+            const int s0 = side_of(Vec2::from_angle(a - half)), s1 = side_of(Vec2::from_angle(a + half));
+            side[s0] = 1.0f;
+            side[s1] = 1.0f;
+            side[side_of(Vec2::from_angle(a))] = 1.0f;
+            open_sky *= 0.8f;
+        }
+        if (b.overhang && edge < 2.8f) {
+            const float f = 1.0f - edge / 2.8f;
+            open_sky *= 1.0f - 0.75f * f;
+            open_rain *= 1.0f - 0.9f * f;
+        }
+    }
     // Higher ground upwind is a windbreak too.
     if (cfg_.terrain) block += std::clamp((altitude(p + up * 6.0f) - altitude(p)) * 4.0f, 0.0f, 0.6f);
     out.windbreak = std::min(1.0f, block);
@@ -98,7 +124,9 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
     for (int k = 0; k < kEnclosureSides; ++k) n += side[k];
     out.enclosure = std::min(1.0f, std::pow(n / kFullSides, kEnclosureCurve));
     open_sky *= 1.0f - kEnclosureShade * out.enclosure;
+    open_rain *= 1.0f - 0.45f * out.enclosure;
     out.shade = std::clamp(1.0f - open_sky, 0.0f, 1.0f);
+    out.rain_cover = std::clamp(1.0f - open_rain, 0.0f, 1.0f);
     return out;
 }
 

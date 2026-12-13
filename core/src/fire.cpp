@@ -27,8 +27,8 @@ constexpr float kStoneBlock = 0.6f;    // flames do not pass this close to a sto
 constexpr int kHearthRays = 16;        // directions a burning branch's flames can lick out along
 constexpr float kHearthReach = 2.5f;   // how far they reach
 
-// Is the way from p along direction a blocked by a loose stone?
-bool stone_on_ray(const std::vector<Object>& objects, Vec2 p, Vec2 dir) {
+// Is the way from p along direction a blocked by a loose stone or boulder?
+bool stone_on_ray(const std::vector<Object>& objects, const std::vector<Boulder>& boulders, Vec2 p, Vec2 dir) {
     for (const auto& o : objects) {
         if (o.kind != obj::kStone || o.held_by != 0 || !o.alive) continue;
         const Vec2 d = o.pos - p;
@@ -37,12 +37,19 @@ bool stone_on_ray(const std::vector<Object>& objects, Vec2 p, Vec2 dir) {
         const float off = d.x * dir.y - d.y * dir.x;
         if (std::fabs(off) < 0.45f + 0.1f) return true;  // stone radius plus a little
     }
+    for (const auto& b : boulders) {
+        const Vec2 d = b.pos - p;
+        const float along = d.dot(dir);
+        if (along <= 0.0f || along > kHearthReach + b.radius) continue;
+        const float off = d.x * dir.y - d.y * dir.x;
+        if (std::fabs(off) < b.radius + 0.1f) return true;
+    }
     return false;
 }
 }  // namespace
 
-// Grass cannot grow under stones: each stone lying loose in a fire cell
-// smothers part of its fuel, so a row of stones is a firebreak.
+// Grass cannot grow under stones or boulders: each stone lying loose in a fire
+// cell smothers part of its fuel, so a row of stones is a firebreak.
 std::vector<float> World::stone_cover() const {
     std::vector<float> cover(static_cast<size_t>(fire_n_ * fire_n_), 0.0f);
     for (const auto& o : objects_)
@@ -50,15 +57,19 @@ std::vector<float> World::stone_cover() const {
             float& c = cover[static_cast<size_t>(fire_cell_of(o.pos))];
             c = std::min(1.0f, c + kStoneCover);
         }
+    for (const auto& b : boulders_) {
+        float& c = cover[static_cast<size_t>(fire_cell_of(b.pos))];
+        c = std::min(1.0f, c + 0.6f);
+    }
     return cover;
 }
 
-// Share of the ground around a burning thing its flames can reach: stones
-// all round (a hearth) keep them off the grass.
+// Share of the ground around a burning thing its flames can reach: stones or
+// boulders all round (a hearth / alcove) keep them off the grass.
 float World::hearth_open(Vec2 p) const {
     int open = 0;
     for (int k = 0; k < kHearthRays; ++k)
-        open += !stone_on_ray(objects_, p, Vec2::from_angle(kTwoPi * (static_cast<float>(k) + 0.5f) / kHearthRays));
+        open += !stone_on_ray(objects_, boulders_, p, Vec2::from_angle(kTwoPi * (static_cast<float>(k) + 0.5f) / kHearthRays));
     return static_cast<float>(open) / kHearthRays;
 }
 
@@ -201,9 +212,14 @@ void World::update_fire(float dt) {
             first[k] = static_cast<int>(stones.size()) - 1;
         }
     auto stone_between = [&](int i, int j, Vec2 a, Vec2 b) {
-        if (stones.empty()) return false;
         const Vec2 ab = b - a;
         const float len2 = ab.len2();
+        for (const auto& br : boulders_) {
+            const float t = std::clamp((br.pos - a).dot(ab) / len2, 0.0f, 1.0f);
+            const float r = br.radius + 0.15f;
+            if ((a + ab * t - br.pos).len2() < r * r) return true;
+        }
+        if (stones.empty()) return false;
         for (int cj = std::max(0, j - 1); cj <= std::min(fire_n_ - 1, j + 1); ++cj)
             for (int ci = std::max(0, i - 1); ci <= std::min(fire_n_ - 1, i + 1); ++ci)
                 for (int s = first[static_cast<size_t>(cj * fire_n_ + ci)]; s >= 0; s = next_stone[static_cast<size_t>(s)]) {
@@ -310,10 +326,15 @@ void World::update_fire(float dt) {
     flame_.swap(next);
 
     // 4. Objects heat up in fire and cool after. Branches catch and burn
-    //    away; stones hold their heat; fruit cooks; nuts roast open.
+    //    away; stones hold their heat (and glowing hearth stones can rekindle
+    //    dry wood laid beside them); fruit cooks; nuts roast open.
     std::vector<Vec2> burning;
-    for (const auto& o : objects_)
+    std::vector<Vec2> hot_stones;
+    for (const auto& o : objects_) {
+        if (!o.alive) continue;
         if (o.fuel_s > 0.0f && o.heat >= kIgnite) burning.push_back(o.pos);
+        else if (o.kind == obj::kStone && o.held_by == 0 && o.heat >= cfg_.ember_rekindle_heat) hot_stones.push_back(o.pos);
+    }
     for (auto& t : trees_)
         if (t.burning_s > 0.0f) burning.push_back(t.pos);
     for (auto& o : objects_) {
@@ -323,12 +344,18 @@ void World::update_fire(float dt) {
             const float d2 = (b - o.pos).len2();
             if (d2 > 1e-6f && d2 < 1.3f * 1.3f) around = std::max(around, 0.8f);
         }
+        if (o.fuel_s > 0.0f) {
+            for (const Vec2& hs : hot_stones) {
+                if ((hs - o.pos).len2() < 1.25f * 1.25f) around = std::max(around, 0.72f);
+            }
+        }
         const bool wet = in_water(o.pos);
         if (wet) around = 0.0f;
-        if (o.fuel_s > 0.0f) {  // wood
+        if (o.fuel_s > 0.0f) {  // wood or fibre
             if (o.heat >= kIgnite && !wet) {
                 o.heat = 1.0f;
-                o.fuel_s -= dt * smoulder_rate();
+                const float hearth = (o.held_by == 0 && hearth_open(o.pos) < 0.75f) ? cfg_.hearth_smoulder_factor : 1.0f;
+                o.fuel_s -= dt * smoulder_rate() * hearth;
                 if (o.fuel_s <= 0.0f) {
                     o.alive = false;  // burnt to ash
                     enrich(o.pos, 0.05f);
@@ -465,7 +492,7 @@ void World::fire_senses(const Creature& c, std::array<float, kInputs>& x) const 
     const float R = cfg_.smoke_range;
     const float glow_range = 2.0f * sight_range(c.genome);
     const float half_fov = c.genome.fov * 0.5f;
-    float sl = 0.0f, sr = 0.0f, glow = 0.0f;
+    float sl = 0.0f, sr = 0.0f, gl = 0.0f, gr = 0.0f;
     for (const auto& s : smoke_src_) {
         const Vec2 d = s.pos + drift - c.pos;
         const float dist = std::sqrt(d.len2());
@@ -477,16 +504,21 @@ void World::fire_senses(const Creature& c, std::array<float, kInputs>& x) const 
             sl += strength * 0.5f * (1.0f + lean);
             sr += strength * 0.5f * (1.0f - lean);
         }
-        // Flames glow: seen ahead, from twice as far as ordinary sight, by
-        // night as well as by day.
+        // Flames glow: seen ahead by side (bilateral since v22), from twice as
+        // far as ordinary sight, by night as well as by day.
         const Vec2 g = s.pos - c.pos;
         const float gd = std::sqrt(g.len2());
-        if (gd < glow_range && std::fabs(std::atan2(g.dot(left), g.dot(fwd))) < half_fov)
-            glow = std::max(glow, std::min(1.0f, s.heat) * (1.0f - gd / glow_range));
+        if (gd < glow_range && std::fabs(std::atan2(g.dot(left), g.dot(fwd))) < half_fov) {
+            const float v = std::min(1.0f, s.heat) * (1.0f - gd / glow_range);
+            const float side = gd > 1e-4f ? std::clamp(g.dot(left) / gd, -1.0f, 1.0f) : 0.0f;
+            gl = std::max(gl, v * 0.5f * (1.0f + side));
+            gr = std::max(gr, v * 0.5f * (1.0f - side));
+        }
     }
     x[in::kSmokeLeft] = std::tanh(0.5f * sl);
     x[in::kSmokeRight] = std::tanh(0.5f * sr);
-    x[in::kFireGlow] = glow;
+    x[in::kFireGlowLeft] = gl;
+    x[in::kFireGlowRight] = gr;
 }
 
 float World::flames_at(Vec2 p, float r) const {

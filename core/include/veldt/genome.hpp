@@ -15,13 +15,11 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // Brains are laid out for kInputs senses, of which kUsedInputs exist today.
 // The spare columns stay zero and are skipped, so a future sense can be
 // added without changing the save format.
-// Widened from 64 to 80 in save format v12, leaving room for shelter, fire
-// and social senses, and to 96 in v17 (call pitch filled the last of the 80).
-// v18 used slot 80 for the heard call tone; v20 slots 81-84 for soft
-// (insulating) things in sight and what is worn; v21 slots 85-93 for the
-// three remembered places.
-constexpr int kInputs = 96;
-constexpr int kUsedInputs = 94;
+// Widened from 96 to 128 in save format v22 (overhaul), leaving ample room
+// for bilateral fire glow, wind direction, held insulation/sharpness, wetness,
+// torpor, and future experiments.
+constexpr int kInputs = 128;
+constexpr int kUsedInputs = 101;
 // 8 since save format v17 (call pitch), 9 since v18 (call tone), 10 since
 // v20 (wear).
 constexpr int kOutputs = 10;
@@ -98,7 +96,8 @@ constexpr int kNeighborResting = 73;
 constexpr int kSmokeLeft = 74;
 constexpr int kSmokeRight = 75;
 constexpr int kRadiantHeat = 76;
-constexpr int kFireGlow = 77;
+constexpr int kFireGlowLeft = 77;
+constexpr int kFireGlow = kFireGlowLeft;      // alias for legacy call sites
 constexpr int kHeldHeat = 78;
 // Acoustics (v17): the pitch of the loudest call heard, -1 the deepest,
 // +1 the shrillest, 0 when nothing is heard (or the call is mid-pitched).
@@ -128,6 +127,15 @@ constexpr int kMealPlaceNear = 90;
 constexpr int kDangerLeft = 91;
 constexpr int kDangerRight = 92;
 constexpr int kDangerNear = 93;
+// Overhaul (v22): bilateral fire glow (right paired with 77 left), wind
+// direction felt on the skin, held softness & sharpness, wetness, and torpor.
+constexpr int kFireGlowRight = 94;
+constexpr int kWindLeft = 95;
+constexpr int kWindRight = 96;
+constexpr int kHeldInsulation = 97;
+constexpr int kHeldSharpness = 98;
+constexpr int kWetness = 99;
+constexpr int kTorpor = 100;
 }  // namespace in
 
 // The remembered places (v21), in Creature::place.

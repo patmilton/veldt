@@ -72,9 +72,13 @@ TEST(multicore_think_gives_the_same_world_as_one_thread) {
 }
 
 TEST(multicore_think_matches_on_odd_thread_counts_and_a_saved_world) {
-    const std::string path = std::string(VELDT_TEST_DATA) + "/world_v18.veldt";
+    World seed_w = busy_world(1);
+    seed_w.run_ticks(120);
+    const std::string path = (std::filesystem::temp_directory_path() / "veldt_threads_odd.veldt").string();
+    CHECK(seed_w.save(path));
     auto a = World::load(path);
     auto b = World::load(path);
+    std::filesystem::remove(path);
     CHECK(a.has_value() && b.has_value());
     if (!a || !b) return;
     CHECK(a->creatures().size() >= 16);

@@ -240,39 +240,6 @@ TEST(slow_neurons_keep_their_learning_traces_longer) {
     CHECK(trace_keep(g, 1, cfg) == cfg.learn_trace);
 }
 
-TEST(a_v20_world_loads_as_v21_and_runs_deterministically) {
-    const std::string path = std::string(VELDT_TEST_DATA) + "/world_v20.veldt";
-    std::string err;
-    auto a = World::load(path, &err);
-    CHECK(a.has_value());
-    if (!a) { std::printf("  %s\n", err.c_str()); return; }
-    CHECK(a->config().seed == 77 && a->config().world_size == 160.0f);
-    CHECK(a->config().place_memory && a->config().social_learning);  // v21 fields get their defaults
-    CHECK(a->config().lifespan_days == 10.0f && a->config().maturity_days == 1.0f && a->config().tool_reward == 0.2f);
-    CHECK(!a->creatures().empty() && !a->stats().empty());
-    for (const auto& c : a->creatures()) {
-        for (float v : c.place) CHECK(v == 0.0f);
-        CHECK(c.imitated == 0.0f);
-        CHECK(c.genome.w_in[static_cast<size_t>(in::kHomeLeft)] == 0.0f);
-    }
-    auto b = World::load(path);
-    a->run_ticks(600);
-    b->run_ticks(300);
-    const std::string mid = (std::filesystem::temp_directory_path() / "veldt_v20_mid.veldt").string();
-    CHECK(b->save(mid));
-    auto c = World::load(mid);
-    CHECK(c.has_value());
-    if (c) {
-        c->run_ticks(300);
-        CHECK(c->hash() == a->hash());
-    }
-    std::remove(mid.c_str());
-    // Something is remembered after a short while (meals at least).
-    int known = 0;
-    for (const auto& cr : a->creatures()) known += sal(cr, place::kMeal) > 0.0f;
-    CHECK(known > 0);
-}
-
 TEST(a_world_with_memory_and_watching_is_the_same_on_one_thread_or_four) {
     Config cfg;
     cfg.seed = 4040;

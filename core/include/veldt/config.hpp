@@ -606,6 +606,20 @@ struct Config {
     // random try (1 = the pre-v21 behaviour). Empty-handed it tries fully.
     float explore_while_holding = 0.0f;
 
+    // --- Overhaul (save format v22) ---------------------------------------
+    // Natural rocky alcoves: U-shaped hillside boulder hollows giving natural
+    // windbreak, enclosure, overhead cover and wolf-narrowing as a stepping
+    // stone toward stone piling.
+    bool  rock_alcoves = true;
+    int   alcoves = 4;
+    // Firelight & hearth embers: nearby fire and held torches lift night
+    // darkness locally; wood in a stone/boulder hearth smoulders slower, and
+    // hot hearth stones can rekindle dry branches/fibre laid beside them.
+    float fire_light_boost = 0.85f;
+    float hearth_smoulder_factor = 0.5f;
+    float ember_rekindle_heat = 0.45f;
+    float torch_burn_dps = 18.0f;
+
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
 };

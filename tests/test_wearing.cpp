@@ -277,50 +277,6 @@ TEST(soft_things_and_what_is_worn_are_sensed) {
     CHECK(snap->inputs[in::kSoftLeft] > 0.0f);
 }
 
-TEST(a_v19_world_loads_as_v20_and_runs_deterministically) {
-    const std::string path = std::string(VELDT_TEST_DATA) + "/world_v19.veldt";
-    std::string err;
-    auto a = World::load(path, &err);
-    CHECK(a.has_value());
-    if (!a) { std::printf("  %s\n", err.c_str()); return; }
-    CHECK(a->config().seed == 77 && a->config().initial_creatures == 24);
-    CHECK(a->config().world_size == 160.0f);                     // the old map keeps its size
-    CHECK(a->config().food_rate_end == 19.0f);
-    CHECK(a->config().wearing && a->config().renewable_wood);    // v20 fields get their defaults
-    CHECK(a->config().coat_band_from_day > 0.5f);                // the narrow coat eases in from now
-    CHECK(!a->creatures().empty() && !a->stats().empty());
-    for (const auto& c : a->creatures()) {
-        CHECK(c.worn == 0);
-        CHECK(c.genome.b_out[out::kWear] < -1.0f);               // wears nothing until it evolves to
-        CHECK(c.genome.w_in[static_cast<size_t>(in::kSoftLeft)] == 0.0f);
-    }
-    for (const auto& o : a->objects()) CHECK(o.condition == 1.0f && o.cure == 0.0f);
-
-    auto b = World::load(path);
-    a->run_ticks(600);
-    b->run_ticks(300);
-    const std::string mid = (std::filesystem::temp_directory_path() / "veldt_v19_mid.veldt").string();
-    CHECK(b->save(mid));
-    auto c = World::load(mid);
-    CHECK(c.has_value());
-    if (c) {
-        c->run_ticks(300);
-        CHECK(c->hash() == a->hash());
-    }
-    std::remove(mid.c_str());
-
-    const auto f = load_family(std::string(VELDT_TEST_DATA) + "/family_v19.vfam", &err);
-    CHECK(f.has_value());
-    if (!f) { std::printf("  %s\n", err.c_str()); return; }
-    CHECK(f->name == "v19 fixture" && f->genomes.size() == 3);
-    for (const auto& g : f->genomes) CHECK(g.b_out[out::kWear] < -1.0f && g.hidden >= 1);
-    Config cfg;
-    cfg.initial_creatures = 6;
-    World fw = World::founded(cfg, {f->genomes}, {f->name});
-    fw.run_ticks(60);
-    CHECK(!fw.creatures().empty());
-}
-
 TEST(a_fresh_220_world_is_the_same_on_one_thread_or_four) {
     Config cfg;
     cfg.seed = 2026;

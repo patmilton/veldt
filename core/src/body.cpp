@@ -80,6 +80,45 @@ void World::place_ponds() {
     }
 }
 
+void World::place_alcoves() {
+    boulders_.clear();
+    if (!cfg_.rock_alcoves || !cfg_.terrain || cfg_.alcoves <= 0) return;
+    const float s = cfg_.world_size;
+    std::vector<Vec2> centres;
+    for (int k = 0; k < cfg_.alcoves; ++k) {
+        Vec2 best{};
+        float best_score = -1e9f;
+        for (int attempt = 0; attempt < 36; ++attempt) {
+            const Vec2 p{rng_.range(12.0f, s - 12.0f), rng_.range(12.0f, s - 12.0f)};
+            if (in_water(p)) continue;
+            bool clear = true;
+            for (const auto& pd : ponds_) clear &= (pd.center - p).len() > pd.radius + 6.0f;
+            for (const Vec2& q : centres) clear &= (q - p).len2() > 35.0f * 35.0f;
+            if (!clear) continue;
+            // Mid-to-upper hillsides (not flat valley floor, not bare peak edge).
+            const float h = altitude(p);
+            const float score = h - std::fabs(h - 0.65f);
+            if (score > best_score) { best_score = score; best = p; }
+        }
+        if (best_score <= -1e8f) continue;
+        centres.push_back(best);
+        // Face the opening roughly downhill (or random on flat ground).
+        const Vec2 grad = altitude_gradient(best);
+        const float open_ang = grad.len2() > 1e-6f ? std::atan2(-grad.y, -grad.x) : rng_.range(-kPi, kPi);
+        const float back_ang = open_ang + kPi;
+        // Five boulders in a U-arc of radius 2.25 around `best`, leaving a
+        // ~100-degree front opening that creatures slip into (and can plug).
+        constexpr float kArcRadius = 2.25f;
+        constexpr float kBoulderR = 0.95f;
+        constexpr float kAngles[5] = {-1.55f, -0.78f, 0.0f, 0.78f, 1.55f};
+        for (int b = 0; b < 5; ++b) {
+            const Vec2 bp = best + Vec2::from_angle(back_ang + kAngles[b]) * kArcRadius;
+            if (!in_water(bp)) boulders_.push_back({clamp_to_world(bp, kBoulderR, nullptr), kBoulderR, b >= 1 && b <= 3});
+        }
+    }
+    occl_built_for_ = ~0ull;
+}
+
 uint64_t World::add_object(uint8_t kind, Vec2 pos) {
     Object o;
     o.id = next_id_++;
@@ -573,6 +612,24 @@ void World::separate_objects() {
         }
         for (size_t j = next; j < n; ++j) pair(j);
     }
+    // Keep loose objects outside immovable boulders.
+    if (!boulders_.empty()) {
+        for (size_t i = 0; i < n; ++i) {
+            Object& o = objects_[i];
+            if (o.held_by != 0) continue;
+            for (const auto& b : boulders_) {
+                const float min_d = kObjectRadius[o.kind] + b.radius;
+                const Vec2 d = o.pos - b.pos;
+                const float d2 = d.len2();
+                if (d2 >= min_d * min_d) continue;
+                const float dist = std::sqrt(d2);
+                const Vec2 nrm = dist > 1e-6f ? d * (1.0f / dist) : Vec2{1.0f, 0.0f};
+                o.pos = clamp_to_world(b.pos + nrm * min_d, kObjectRadius[o.kind], nullptr);
+                o.vel = o.vel * 0.3f;
+                objg_moved(i);
+            }
+        }
+    }
 }
 
 bool World::wedged(const Object& o) const {
@@ -581,6 +638,10 @@ bool World::wedged(const Object& o) const {
     for (const auto& t : trees_) {
         const float d = r + kTrunkRadius + kTouching;
         if ((t.pos - o.pos).len2() < d * d) return true;
+    }
+    for (const auto& b : boulders_) {
+        const float d = r + b.radius + kTouching;
+        if ((b.pos - o.pos).len2() < d * d) return true;
     }
     int touching = 0;
     objects_near(o.pos, r + kMaxObjectRadius + kTouching, false, [&](size_t j) {
@@ -636,6 +697,10 @@ void World::refresh_wedged() const {
             const float d = kObjectRadius[o.kind] + kTrunkRadius + kTouching;
             stuck = (trees_[t].pos - o.pos).len2() < d * d;
         }
+        for (size_t b = 0; !stuck && b < boulders_.size(); ++b) {
+            const float d = kObjectRadius[o.kind] + boulders_[b].radius + kTouching;
+            stuck = (boulders_[b].pos - o.pos).len2() < d * d;
+        }
         wedged_[i] = stuck ? 1 : 0;
     }
 }
@@ -666,6 +731,16 @@ void World::bodies_meet_solids() {
             const float dist = std::sqrt(d2);
             const Vec2 n = dist > 1e-6f ? d * (1.0f / dist) : Vec2{1.0f, 0.0f};
             pos = clamp_to_world(t.pos + n * min_d, r, nullptr);
+            hit = true;
+        }
+        for (const auto& b : boulders_) {
+            const float min_d = r + b.radius;
+            const Vec2 d = pos - b.pos;
+            const float d2 = d.len2();
+            if (d2 >= min_d * min_d) continue;
+            const float dist = std::sqrt(d2);
+            const Vec2 n = dist > 1e-6f ? d * (1.0f / dist) : Vec2{1.0f, 0.0f};
+            pos = clamp_to_world(b.pos + n * min_d, r, nullptr);
             hit = true;
         }
         return hit;
@@ -739,8 +814,9 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
         }
         o->held_by = 0;
         c.held = 0;
-        // Letting go while still and barely pushing sets it down gently.
-        if (c.act[out::kThrust] < cfg_.drop_thrust_threshold && c.speed < cfg_.drop_speed_threshold) {
+        // Letting go while resting, or while still and barely pushing, sets it down gently.
+        if (c.act[out::kRest] > 0.5f ||
+            (c.act[out::kThrust] < cfg_.drop_thrust_threshold && c.speed < cfg_.drop_speed_threshold)) {
             o->pos = clamp_to_world(mouth, kObjectRadius[o->kind], nullptr);
             objg_moved(oi);
             o->vel = {};

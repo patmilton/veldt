@@ -33,6 +33,14 @@ struct Pond {
     float radius = 6.0f;
 };
 
+// Immovable rock formations (v22): hillsides carry natural U-shaped boulder
+// alcoves that block wind, rain, sound and wolves, and wedge loose objects.
+struct Boulder {
+    Vec2 pos;
+    float radius = 1.0f;
+    bool overhang = false;  // casts overhead shade and rain cover nearby
+};
+
 namespace food {
 constexpr uint8_t kMeat = 1;
 constexpr uint8_t kCooked = 2;
@@ -357,6 +365,8 @@ struct StatsSample {
     float danger_known_share = 0.0f;  // share remembering where they got hurt
     float imitation_rate = 0.0f;    // seconds of watching kin's habits pay off, per creature per day of life
     float mean_lifespan_days = -1.0f;  // mean age at death in the window, -1 if nobody died
+    // Save format v22: overhaul metrics.
+    float alcove_share = 0.0f;         // share of creatures currently sheltered by rocky alcoves
 };
 
 struct BrainSnapshot {
@@ -433,7 +443,7 @@ public:
     // windbreak: wind blocked, 0..1. enclosure: how closely surrounded, 0..1,
     // rising smoothly from the first closed side (v19). shade: sun kept off,
     // 0..1 (v19).
-    struct ShelterHere { float windbreak = 0.0f, enclosure = 0.0f, shade = 0.0f; };
+    struct ShelterHere { float windbreak = 0.0f, enclosure = 0.0f, shade = 0.0f, rain_cover = 0.0f; };
     ShelterHere shelter_at(Vec2 p) const;
     // Open-ground temperature with the blocked wind chill given back and the
     // enclosure's trapped warmth added.
@@ -447,6 +457,7 @@ public:
     // The height grid the viewer draws: n x n samples across the map.
     std::vector<float> altitude_grid(int n) const;
     const std::vector<Pond>& ponds() const { return ponds_; }
+    const std::vector<Boulder>& boulders() const { return boulders_; }
     const std::vector<Object>& objects() const { return objects_; }
     const std::vector<Tree>& trees() const { return trees_; }
     // Soil: 0..1, bilinear between grid points. Without soil both are 0.5.
@@ -546,6 +557,11 @@ public:
     bool light_object(uint64_t id);
     void add_pond(Vec2 center, float radius) { ponds_.push_back({center, radius}); }
     void clear_ponds() { ponds_.clear(); }
+    void add_boulder(Vec2 pos, float radius = 1.0f, bool overhang = true) {
+        boulders_.push_back({clamp_to_world(pos, radius, nullptr), radius, overhang});
+        occl_built_for_ = ~0ull;
+    }
+    void clear_boulders() { boulders_.clear(); occl_built_for_ = ~0ull; }
     uint64_t add_wolf(const WolfGenome& g, Vec2 pos, float heading, uint32_t generation = 0, uint64_t parent_id = 0);
     uint64_t add_grazer(const WolfGenome& g, Vec2 pos, float heading, uint32_t generation = 0, uint64_t parent_id = 0);
 
@@ -597,6 +613,7 @@ private:
     void drop_meat(Vec2 at, int pellets);
     void reseed_if_needed();
     void place_ponds();
+    void place_alcoves();
     void build_terrain();
     void scatter_objects();
     void place_trees();
@@ -740,6 +757,7 @@ private:
     int year_event_for_ = -1;  // the year year_event_ was rolled for
 
     std::vector<Pond> ponds_;
+    std::vector<Boulder> boulders_;
     std::vector<float> height_;  // derived from the seed, not saved
     int height_n_ = 0;
     std::vector<Object> objects_;
