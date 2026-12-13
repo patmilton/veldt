@@ -17,7 +17,7 @@ namespace {
 #define VELDT_BENCH_FIELDS(X)                                                                                \
     X(learn_explore) X(learn_rate) X(learn_gain) X(learn_trace) X(learn_forget) X(learn_max)              \
     X(learn_explore_tau) X(learn_explore_old) X(spark_ignite) X(fire_dry_moisture) X(food_rate_end) X(food_rate_start) X(fruit_energy) X(nut_energy)                 \
-    X(lightning_rate) X(strike_spark_chance) X(fire_spread) X(cooked_bonus) X(seed_gut_chance)             \
+    X(lightning_rate) X(strike_spark_chance) X(fire_spread) X(cooked_bonus) X(seed_gut_chance) X(seed_sprout_chance)             \
     X(tool_reward)
 #define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying)
 
@@ -61,10 +61,11 @@ int main(int argc, char** argv) {
     std::printf("seed %s learning %s shelter %d%s | pop_end %zu births %llu reseeds %llu\n", argv[2], argv[3], c.shelter ? 1 : 0,
                 extra.c_str(), w.creatures().size(), (unsigned long long)w.total_births(), (unsigned long long)w.total_reseeds());
     std::printf("  third   pop  cdays  cracked smashed knocked throws drops /100cd | hold%% | cold_d thirst_d burn_d felt  shelter base ratio(n) "
-                "| trees died sprout nutHard learned plast | fires burnt cooked nearfire seeds food/cm\n");
+                "| trees died sprout nutHard learned plast | fires burnt cooked nearfire gutTree food/cm | lfire sfire sparks torch cold/all-nearfire fruitcal ftrees\n");
     for (int t = 0; t < 3; ++t) {
         const size_t a = n * t / 3, b = n * (t + 1) / 3;
         double pop = 0, cd = 0, nc = 0, ns = 0, fk = 0, th = 0, dr = 0, cold = 0, thirst = 0, felt = 0, sh = 0, base = 0, le = 0, pl = 0;
+        double lf = 0, sf = 0, spk = 0, torch = 0, coldfire = 0, nfall = 0; int cfn = 0;
         double hold = 0, burn = 0, fires = 0, burnt = 0, cooked = 0, nearfire = 0, seeds = 0, fpm = 0;
         int shn = 0;
         for (size_t i = a; i < b; ++i) {
@@ -74,16 +75,19 @@ int main(int argc, char** argv) {
             hold += s.population ? static_cast<double>(s.holding) / s.population : 0.0;
             burn += s.burn_deaths; fires += s.burning_cells; burnt += s.cells_ignited; cooked += s.cooked_eaten;
             nearfire += s.near_fire_share; seeds += s.seeds_carried; fpm += s.food_per_creature_min;
+            lf += s.lightning_fires; sf += s.spark_fires; spk += s.sparks; torch += s.torches;
+            if (s.near_fire_cold_share >= 0 && s.burning_cells > 0) { coldfire += s.near_fire_cold_share; nfall += s.near_fire_share; ++cfn; }
             if (s.cold_creatures >= 3) { sh += s.shelter; base += s.shelter_baseline; ++shn; }
         }
         const double k = static_cast<double>(b - a);
         cd = pop / k * (days / 3.0);  // creature-days
         long died = 0, sp = 0; for (size_t i = a; i < b; ++i) { died += st[i].trees_died; sp += st[i].sprouted; }
         std::printf("  %d     %5.1f %6.0f  %6.0f %6.0f %6.0f %6.0f %6.0f %5.2f/%4.2f/%4.2f | %4.1f | %5.0f %6.0f %6.0f %6.2f  %5.3f %5.3f %5.2f(%d) "
-                    "| %3d %4ld %4ld %5.2f %5.2f %5.2f | %5.1f %6.0f %6.0f %5.3f %5.0f %5.2f\n",
+                    "| %3d %4ld %4ld %5.2f %5.2f %5.2f | %5.1f %6.0f %6.0f %5.3f %5.0f %5.2f | %4.0f %4.0f %5.0f %5.2f %5.3f/%5.3f %5.1f %3d\n",
                     t + 1, pop / k, cd, nc, ns, fk, th, dr, 100 * (nc + ns) / cd, 100 * fk / cd, 100 * dr / cd, 100 * hold / k,
                     cold, thirst, burn, felt / k,
                     shn ? sh / shn : 0, shn ? base / shn : 0, shn && base > 0 ? sh / base : 0, shn, st[b - 1].trees, died, sp,
-                    st[b - 1].mean_nut_hardness, le / k, pl / k, fires / k, burnt, cooked, nearfire / k, seeds, fpm / k);
+                    st[b - 1].mean_nut_hardness, le / k, pl / k, fires / k, burnt, cooked, nearfire / k, seeds, fpm / k,
+                    lf, sf, spk, torch / k, cfn ? coldfire / cfn : 0.0, cfn ? nfall / cfn : 0.0, st[b - 1].mean_fruit_calories, (int)st[b - 1].fruit_trees);
     }
 }

@@ -416,7 +416,9 @@ void World::sprout_gut_seed(Creature& c) {
         if ((t.pos - c.pos).len2() < 36.0f) return;
         fruit_trees += t.kind == tree::kFruitTree;
     }
-    if (fruit_trees >= cfg_.max_fruit_trees || static_cast<int>(trees_.size()) >= cfg_.max_trees) return;
+    // Fruit trees compete for room with each other, not with the nut trees
+    // of the open ground (which can fill max_trees by themselves).
+    if (fruit_trees >= cfg_.max_fruit_trees) return;
     if (!rng_.chance(cfg_.seed_sprout_chance * lushness(c.pos))) return;
     trees_.push_back(seedling(c.pos, tree::kFruitTree, seed));
     ++win_sprouted_;

@@ -27,7 +27,7 @@ struct Config {
     // Curriculum: plenty of food at first so random brains survive long
     // enough for selection to start, then scarcer.
     float food_rate_start = 40.0f;    // pellets per second at day 0
-    float food_rate_end = 22.0f;      // pellets per second after the curriculum
+    float food_rate_end = 19.0f;      // pellets per second after the curriculum (22 before v14)
     float curriculum_days = 8.0f;
     float food_energy = 12.0f;
     float food_lifetime_days = 1.5f;
@@ -388,7 +388,7 @@ struct Config {
     float seed_gut_chance = 0.8f;     // share of eaten fruit seeds that survive the gut
     float gut_min_s = 40.0f;
     float gut_max_s = 200.0f;
-    float seed_sprout_chance = 0.12f; // for a seed in dung on ideal ground
+    float seed_sprout_chance = 0.3f;  // for a seed in dung on ideal ground
     int   max_fruit_trees = 24;
     float rich_fruit_cost = 0.5f;     // ripening slows by (calories/30)^this
 

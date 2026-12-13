@@ -15,7 +15,7 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 - **Patrick's preferences:**
   - Strictly emergent: no scripted behaviours, local senses only, a deterministic core.
   - No forced balancing: extinction must be possible.
-  - Raw meat stays raw (no cooking yet).
+  - Cooking: he first said "raw meat stays raw"; the agreed fire plan (Dec 13 night) added cooking as a physical effect of fire, behind `cooking` (default on). Turn it off if he objects.
   - Childhood was skipped for now.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
@@ -25,11 +25,11 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 90 tests today
+cmake --build build && ./build/veldt_tests                 # 103 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
-./build/veldt_bench 60 SEED on|off [shelter 1|0]           # controlled benchmark, summarised in thirds
+./build/veldt_bench 60 SEED on|off [shelter 1|0] [key=value ...]  # benchmark in thirds; overrides e.g. fire=0 food_rate_end=16
 tools/mac/build_app.sh                                     # rebuilds ~/Applications/Veldt.app (swiftc, no Xcode)
 ```
 
@@ -49,6 +49,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `soil.cpp`: soil grid and wind.
   - `shelter.cpp`: windbreak, enclosure, felt temperature.
   - `terrain.cpp`: hills.
+  - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
   - `snapshot.cpp`: save/load plus all converters.
   - `snapshot_vN.hpp`: frozen old layouts. `genome_convert.hpp` converts v8/v11 genomes, for worlds and families.
@@ -64,14 +65,14 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `mac/`: the app wrapper.
 - `tests/`:
   - `test_*.cpp` (a tiny `TEST`/`CHECK` framework in `test.hpp`).
-  - `tests/data/world_v11.veldt` and `world_v12.veldt`: small fixtures saved by the old builds.
+  - `tests/data/world_v11.veldt`, `world_v12.veldt`, `world_v13.veldt`: small fixtures saved by the old builds.
 - `out/`: Patrick's data. Never delete or overwrite anything here.
   - `world.veldt`: his live world, day ~178, still in v11 format until the app next saves it as v13.
   - `world-before-v12.veldt`: a backup copy.
   - `world-before-day-*.veldt`: backups the app made.
   - `families/*.vfam`: 7 saved families.
 
-## Save format and versioning (current: v13)
+## Save format and versioning (current: v14)
 
 - Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
 - **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
@@ -82,7 +83,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   5. In `World::load`, read old versions into `vN::` vectors, then convert them.
   6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
   7. Add a fixture: build the previous commit in the scratchpad (`git archive HEAD | tar -x -C dir`, cmake, link a small program that runs seed 77 to day 0.6 and saves). Copy the file to `tests/data/world_vN.veldt`, then add a load-and-determinism test.
-- **Senses:** kInputs is 80 and 74 are used (`kUsedInputs`). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load (see `genome_convert.hpp`, which does this for v11 slots 54 and 57–62).
+- **Senses:** kInputs is 80 and 79 are used (`kUsedInputs`). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load (see `genome_convert.hpp`, which does this for v11 slots 54 and 57–62).
 - **Families:** `family.cpp` accepts genomes of v8 size, v11 size (64 senses) or the current size.
 
 ### Sense map (indices)
@@ -110,6 +111,14 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 | 59–66 | hard / long / edible objects and high fruit, each L/R |
 | 67–68 | felt temperature, felt wind |
 | 69–73 | nearest visible neighbour: held hardness, length, edibility; ate; resting |
+| 74–75 | smoke scent L/R (drifts downwind) |
+| 76 | radiant heat on the body |
+| 77 | fire glow in the field of view |
+| 78 | held object's heat (burning branch, hot stone) |
+
+Wolves have 20 inputs, 17 used: 15–16 are heat L/R, and their instinct turns away from heat.
+
+Fire is a 64×64 grid (`fire_cells`) over the world: `fuel_` regrows slowly, `flame_` burns it down; `heat_`, `fire_src_` and `smoke_src_` are derived and rebuilt every tick and on load (they must not be saved state, or resume breaks determinism). Food kind bits: `food::kMeat`, `food::kCooked`.
 
 There are 7 outputs: thrust, turn, bite, grab, signal, rest, reproduce. Releasing grab while still and slow sets the object down; otherwise it is thrown.
 
@@ -123,22 +132,22 @@ There are 7 outputs: thrust, turn, bite, grab, signal, rest, reproduce. Releasin
 - The live page's `smooth()` and `lineChart` treat `null` and negative values as missing. The stats encoder emits `null` for "no sample" (near-wolf calls, shelter).
 - macOS `sed -i ''` and BSD tools differ from GNU. Multi-line edits are safer done with a small Python script that asserts each anchor occurs exactly once.
 
-## Where things stand (benchmark, docs/benchmark-2026-12-13.md)
+## Where things stand (benchmark, docs/benchmark-2026-12-13b.md)
 
-The benchmark was 3 seeds × 60 days, comparing learning on and off.
+4 seeds × 60 days each: learning on/off × fire on/off × scarce food, then the new defaults.
 
-- **Population:** no clear winner (an average of 64 with learning vs 62 without).
-- **Cracking nuts with a held tool:** this spreads by evolution. It rose in all 6 runs, and worlds without learning cracked 2–5× more by the end.
-- **Accidental behaviours:** knocking fruit down and setting objects down are still accidental, and no piles have formed.
-- **Shelter:** cold creatures are only slightly more sheltered than chance, and that is probably trees near food.
-- **Cold:** a major killer, often worse than thirst.
-- **Nut shell hardness:** it drifts and isn't selected, because a held stone cracks any shell.
+- **Learning does not hurt.** The earlier "learning-off cracks 2–5× more" was seed noise. With 4 seeds learning-on worlds have slightly larger populations and crack as much or more. Lasting (smoothly drifting) exploration noise did hurt, so `learn_explore_tau` stays 0.
+- **Fire** starts mostly from summer lightning, a few times from creature sparks; ~110 burn deaths and ~1,100 accidental cooked meals per 60 days. No purposeful fire use yet (torches ≈ 0, cold creatures not drawn to fires).
+- **Trees:** nut trees used to fill the shared `max_trees` cap and starve fruit trees out. Gut-carried seeds now only compete with fruit trees; with `seed_sprout_chance` 0.3 fruit trees hold at ~18.
+- **Food:** new worlds use `food_rate_end` 19 (was 22). 16 was too harsh (refills swamp evolution). Saved worlds keep their own value.
+- Fruit calories haven't moved in 60 days; plant evolution needs runs of hundreds of days.
+- Earlier (v13) findings still hold: cold is a major killer, shelter only slightly above chance, fruit knocking and set-downs accidental.
 
 ## Open ideas (not started)
 
-- Tune learning: lower `learn_explore`, or no exploration noise on grab. Then rerun the benchmark.
+- Learning reward for using a tool (other than food) is small (`tool_reward`); try exploration off on grab only.
 - Steeper shell selection, e.g. a cracking probability from force minus hardness.
 - A benchmark control with `shelter 0`, to see whether shelter-seeking is emerging.
-- Food scarcity plus creatures carrying seeds, then fruit/plant genomes evolving under use (Patrick's selective-breeding idea).
-- Fire and heat (ROADMAP Phase 2): ignition, spread, warmth, cooking.
+- Long runs (300+ days) to see fruit genomes evolve under use (Patrick's selective-breeding idea): done as mechanics, not yet measured.
+- Fire use emerging: watch cold-near-fire share and torches in long runs. Colder winters would make fire more valuable.
 - A 3D or more immersive view (Patrick liked his dad's ACS Three.js view).

@@ -60,12 +60,26 @@ Each creature's brain now changes during its life. A learner adds small random v
 - The *Tools* chart counts nuts cracked with a stone, nuts hit by a thrown stone and fruit knocked down. So far these happen by accident a few times a day; they will show up more if creatures evolve or learn them.
 - Save format is now v10. Older worlds load and get trees.
 
+## Fire, cooking and seeds that travel (save format v14)
+
+- **Fire comes from physics, not rules.** The ground carries fuel (grass and litter) that regrows slowly. Fire starts two ways: lightning in dry, warm weather (summer droughts most), and sparks when a creature strikes a hard object against another stone (a thrown stone landing on a stone, or a bite with a held stone at a stone). Sparks only catch on dry fuel.
+- **Spread and burn-out.** Fire spreads to neighbouring dry fuel, fastest downwind, slower on damp ground near ponds, and goes out when the fuel is spent or the ground is wet. Winter fires barely start. Burnt ground is dark ash and is a little more fertile when plants regrow.
+- **What burns.** Branches burn for a while (a creature can carry a burning branch: a torch), trees catch from fire below and can die (hardy trees survive more often), stones in a fire stay hot for minutes, food in or near flames cooks and then burns away.
+- **Heat and harm.** Radiant heat warms bodies nearby, which matters on winter nights. Standing in flames burns: creatures, wolves and grazers can die in a fire, and grazers killed by it leave meat that the fire cooks.
+- **Cooking (`cooking`, on by default).** Cooked food gives 50% more energy (meat a little less for plant-eaters), and a nut lying in a fire roasts open by itself. Turn `cooking` off in `config.hpp` to keep meat raw.
+- **New senses (79 of 80 in use):** smoke scent left and right (it drifts downwind), radiant heat on the body, fire glow in view, and the heat of what the creature holds. Wolves sense heat left and right and are born with a pull away from it.
+- **Seeds travel in guts.** A creature that eats fruit may swallow its seed and drop it 40 to 200 seconds later wherever it has wandered; on good ground it can grow into a new fruit tree with slightly mutated genes (food value, growth, hardiness). Rich fruit costs its tree longer ripening. So trees whose fruit creatures like get carried further, which is the start of plants evolving under use.
+- **Scarcer food and room for fruit trees.** New worlds get about 15% less food (`food_rate_end` 19, was 22; saved worlds keep theirs). Fruit trees no longer lose their room to nut trees, and a carried seed sprouts more readily, so fruit trees hold their numbers instead of dying out.
+- **On the live page:** flames, ash and torches on the map; a *Fire* checkbox and a *Strike lightning* button under the map; a *Fire & plants* chart tab (fires by lightning and by sparks, burnt and cooked counts, creatures near a fire, cold creatures near a fire, seeds carried, fruit food value); highlights for fires, sparks, burns, first cooked meals and roasted nuts, torches and fireside gatherings.
+- **Benchmark:** `./build/veldt_bench DAYS SEED on|off [key=value ...]` now takes overrides such as `fire=0`, `cooking=0` or `food_rate_end=16`. Results: [docs/benchmark-2026-12-13b.md](docs/benchmark-2026-12-13b.md).
+- Save format v14. v13 and older worlds and saved families load; an old world gets fresh fuel on its first load.
+
 ## Shelter and watching others (save format v13)
 
 - **Windbreaks.** Stones, branches, trees and higher ground block the wind on their downwind side. Nothing builds shelter on purpose; it is just where things lie.
 - **Trapped heat.** Things close around a body on several sides (stones, branches, a tree's canopy) keep it warmer and slow its cooling.
 - **Harsher winters.** Winter nights are colder and winter wind bites harder. A body that gets too cold loses health and can freeze to death.
-- **New senses** (74 of 80 in use): the temperature and the wind felt at this spot, after shelter. And from the nearest creature in sight: what it holds (hard, long, edible), whether it just ate, and whether it is resting. So a lucky find or a sheltered nook can catch on nearby.
+- **New senses** (74 of 80 in use then): the temperature and the wind felt at this spot, after shelter. And from the nearest creature in sight: what it holds (hard, long, edible), whether it just ate, and whether it is resting. So a lucky find or a sheltered nook can catch on nearby.
 - **Charts and highlights:** a *Shelter from the cold* chart (shelter of creatures feeling cold, against what chance alone gives at scattered spots; felt temperature; how many froze), a *set down / d* line, and highlights for gentle set-downs, shelter and freezing.
 - **Benchmark tool:** `./build/veldt_bench DAYS SEED on|off` runs a fresh world with learning on or off and summarises it in thirds. Results from 3 seeds x 60 days: [docs/benchmark-2026-12-13.md](docs/benchmark-2026-12-13.md).
 - Save format v13. v12, v11 and older worlds and saved families load.
