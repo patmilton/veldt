@@ -26,7 +26,8 @@ public:
 
     void run(int threads, size_t n, const std::function<void(size_t, size_t)>& range) {
         std::lock_guard<std::mutex> serial(run_mu_);  // one job at a time
-        const int helpers = std::max(0, threads - 1);
+        const int max_helpers = std::max(7, hardware_threads() - 1);
+        const int helpers = std::clamp(threads - 1, 0, max_helpers);
         grow(helpers);
         const size_t parts = static_cast<size_t>(helpers) + 1;
         const size_t chunk = std::max<size_t>(1, n / (parts * 4));
@@ -40,18 +41,25 @@ public:
             done_.store(0, std::memory_order_relaxed);
             gen_.fetch_add(1, std::memory_order_release);
         }
+        // Always wait for helpers to finish before returning (even if range throws),
+        // so they never read a destroyed range reference.
+        struct WaitHelpers {
+            Pool& pool;
+            int helpers;
+            ~WaitHelpers() {
+                const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(200);
+                while (pool.done_.load(std::memory_order_acquire) < helpers) {
+                    if (std::chrono::steady_clock::now() > until) {
+                        std::unique_lock<std::mutex> lk(pool.mu_);
+                        pool.finished_.wait(lk, [&] { return pool.done_.load(std::memory_order_acquire) >= helpers; });
+                        break;
+                    }
+                    std::this_thread::yield();
+                }
+            }
+        } wait{*this, helpers};
         wake_.notify_all();
         work(range, n, chunk);
-        // Wait for the helpers: spin a little, then sleep.
-        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(200);
-        while (done_.load(std::memory_order_acquire) < helpers) {
-            if (std::chrono::steady_clock::now() > until) {
-                std::unique_lock<std::mutex> lk(mu_);
-                finished_.wait(lk, [&] { return done_.load(std::memory_order_acquire) >= helpers; });
-                break;
-            }
-            std::this_thread::yield();
-        }
     }
 
 private:

@@ -33,7 +33,7 @@ Nothing in Veldt is scripted for the main creatures. There are no `forage()`, `f
 Requires CMake 3.20+, Ninja, and a C++20 compiler (macOS Command Line Tools is enough).
 
 ```bash
-# Build and run unit tests (149 tests)
+# Build and run unit tests (151 tests)
 cmake -S . -B build -G Ninja
 cmake --build build
 ./build/veldt_tests

@@ -452,6 +452,7 @@ $('fire').onchange = e => control('fire', `&on=${e.target.checked ? 1 : 0}`);
 $('lightning').onclick = () => control('lightning', '');
 $('multicore').onchange = e => control('multicore', `&on=${e.target.checked ? 1 : 0}`);
 $('save-backup').onclick = () => {
+  if (!meta) return;
   const day = status ? Math.floor(status.day) : 0;
   const name = prompt('Name for this backup (letters, digits, - and _):', `seed-${meta.seed}-day-${day}`);
   if (name === null) return;

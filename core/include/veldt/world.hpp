@@ -478,7 +478,7 @@ public:
     // n > 1 and at least 16 creatures, sensing and deciding run on a small
     // persistent thread pool; the result is bit-for-bit the same world as
     // with 1 thread (same RNG stream, same order of effects).
-    void set_threads(int n) { threads_ = n < 1 ? 1 : n; }
+    void set_threads(int n) { threads_ = n < 1 ? 1 : (n > 64 ? 64 : n); }
     int threads() const { return threads_; }
 
     // Setup helpers for tests and, later, god tools.
@@ -622,7 +622,7 @@ private:
     std::vector<float> par_noise_;
     std::vector<int> par_seen_, par_level_;
     std::vector<uint8_t> par_learns_;
-    std::vector<uint32_t> par_order_, par_level_start_;
+    std::vector<uint32_t> par_order_, par_level_start_, par_cursor_;
     std::vector<uint8_t> willing_;   // ready and wanting to breed at the start of the tick (derived, not saved)
     std::vector<Food> food_;
     std::vector<FoodPatch> patches_;

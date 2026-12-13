@@ -733,10 +733,8 @@ void World::think_creatures() {
     for (size_t i = 0; i < n; ++i) ++par_level_start_[static_cast<size_t>(par_level_[i]) + 1];
     for (size_t l = 1; l < par_level_start_.size(); ++l) par_level_start_[l] += par_level_start_[l - 1];
     par_order_.resize(n);
-    {
-        std::vector<uint32_t> fill(par_level_start_.begin(), par_level_start_.end() - 1);
-        for (size_t i = 0; i < n; ++i) par_order_[fill[static_cast<size_t>(par_level_[i])]++] = static_cast<uint32_t>(i);
-    }
+    par_cursor_.assign(par_level_start_.begin(), par_level_start_.end() - 1);
+    for (size_t i = 0; i < n; ++i) par_order_[par_cursor_[static_cast<size_t>(par_level_[i])]++] = static_cast<uint32_t>(i);
     auto decide_one = [&](size_t i) {
         Creature& c = creatures_[i];
         const int s = par_seen_[i];

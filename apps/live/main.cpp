@@ -144,8 +144,8 @@ fs::path world_dir(const Options& o) {
 fs::path families_dir(const Options& o) { return world_dir(o) / "families"; }
 
 bool is_safe_filename(const std::string& f) {
-    return !f.empty() && f.find('/') == std::string::npos && f.find('\\') == std::string::npos &&
-           f.find("..") == std::string::npos && f[0] != '.';
+    return !f.empty() && f.find('\0') == std::string::npos && f.find('/') == std::string::npos &&
+           f.find('\\') == std::string::npos && f.find("..") == std::string::npos && f[0] != '.';
 }
 
 // Cores the "Multi-core" switch uses: up to 4. Timing on an M-series
@@ -156,8 +156,15 @@ int multicore_threads() { return std::max(1, std::min(4, static_cast<int>(std::t
 // A manual backup's file: the given name (letters, digits, space, - and _
 // only), or seed-<seed>-day-<day>; never one that exists already.
 fs::path unique_named_backup_path(const Options& o, const std::string& name, const World& w) {
+    std::string trimmed = name;
+    while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back()))) trimmed.pop_back();
+    if (trimmed.size() >= 6) {
+        std::string tail = trimmed.substr(trimmed.size() - 6);
+        for (char& ch : tail) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (tail == ".veldt") trimmed.resize(trimmed.size() - 6);
+    }
     std::string base;
-    for (char ch : name)
+    for (char ch : trimmed)
         if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_') base += ch;
         else if (ch == ' ') base += '-';
     if (base.size() > 60) base.resize(60);
@@ -687,7 +694,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 std::string err;
                 char day_buf[32];
                 std::snprintf(day_buf, sizeof day_buf, "%.1f", static_cast<double>(world.day()));
-                const bool ok = world.save(p.string(), &err);
+                const bool ok = save_world(world, p.string(), &err);
                 const std::string worlds = list_worlds(o);
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.notice = ok ? "Saved a backup of this world (day " + std::string(day_buf) + ") as " + p.filename().string() + "."
@@ -919,7 +926,7 @@ std::string read_file(const std::string& path) {
 }
 
 void respond(int fd, int code, const std::string& type, const std::string& body) {
-    const char* reason = code == 200 ? "OK" : code == 404 ? "Not Found" : code == 405 ? "Method Not Allowed" : "Bad Request";
+    const char* reason = code == 200 ? "OK" : code == 403 ? "Forbidden" : code == 404 ? "Not Found" : code == 405 ? "Method Not Allowed" : "Bad Request";
     std::ostringstream h;
     h << "HTTP/1.1 " << code << ' ' << reason << "\r\nContent-Type: " << type << "\r\nContent-Length: " << body.size()
       << "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
@@ -1037,6 +1044,28 @@ void handle(int fd, Shared& sh, const Options& o) {
     }
     if (path == "/api/control") {
         if (method != "POST") return respond(fd, 405, "text/plain", "use POST");
+        // If a browser sent an Origin header, only allow our own local page.
+        {
+            std::string origin;
+            std::istringstream hdrs(req.substr(0, req.find("\r\n\r\n")));
+            std::string h;
+            std::getline(hdrs, h);  // request line
+            while (std::getline(hdrs, h)) {
+                if (!h.empty() && h.back() == '\r') h.pop_back();
+                const size_t colon = h.find(':');
+                if (colon == std::string::npos) continue;
+                std::string key = h.substr(0, colon);
+                for (char& ch : key) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (key == "origin") {
+                    origin = h.substr(colon + 1);
+                    while (!origin.empty() && (origin.front() == ' ' || origin.front() == '\t')) origin.erase(origin.begin());
+                    break;
+                }
+            }
+            const std::string port_str = std::to_string(o.port);
+            if (!origin.empty() && origin != "http://127.0.0.1:" + port_str && origin != "http://localhost:" + port_str)
+                return respond(fd, 403, "text/plain", "forbidden origin");
+        }
         const std::string cmd = query_param(query, "cmd");
         std::lock_guard<std::mutex> lk(sh.mu);
         if (cmd == "pause") sh.paused = true;

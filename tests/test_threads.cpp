@@ -100,3 +100,50 @@ TEST(multicore_world_saves_and_resumes_like_a_single_core_one) {
     b->run_ticks(150);
     CHECK(a.hash() == b->hash());
 }
+
+TEST(multicore_wave_order_propagates_resting_chain_like_one_thread) {
+    // 20 creatures in a line, each facing the previous index. Creature 0 rests
+    // unconditionally; each later creature rests only if the creature ahead of
+    // it rests on the same tick. Exercises multi-hop decide() waves directly.
+    auto make = [](int threads) {
+        Config cfg;
+        cfg.seed = 42;
+        cfg.initial_creatures = 0;
+        cfg.initial_food = 0;
+        cfg.wolves_enabled = false;
+        cfg.grazers_enabled = false;
+        cfg.learning = false;
+        cfg.reseed = false;
+        World w(cfg);
+        w.set_threads(threads);
+        for (int i = 0; i < 20; ++i) {
+            Genome g;
+            g.hidden = 0;
+            g.vision = 12.0f;
+            if (i == 0) {
+                g.b_out[out::kRest] = 10.0f;
+            } else {
+                g.b_out[out::kRest] = -5.0f;
+                g.w_direct[static_cast<size_t>(out::kRest) * kInputs + in::kNeighborResting] = 10.0f;
+            }
+            w.add_creature(g, {20.0f + 3.0f * static_cast<float>(i), 50.0f}, 3.14159265f, 0.8f);
+        }
+        return w;
+    };
+    World a = make(1);
+    World b = make(4);
+    a.step();
+    b.step();
+    CHECK(a.hash() == b.hash());
+    for (const auto& c : b.creatures()) CHECK(c.act[out::kRest] > 0.5f);
+}
+
+TEST(set_threads_clamps_bounds) {
+    World w(busy_config());
+    w.set_threads(0);
+    CHECK(w.threads() == 1);
+    w.set_threads(-5);
+    CHECK(w.threads() == 1);
+    w.set_threads(10000);
+    CHECK(w.threads() == 64);
+}
