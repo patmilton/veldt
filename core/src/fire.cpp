@@ -21,7 +21,6 @@ constexpr float kTwoPi = 6.28318530718f;
 constexpr float kAutumnStorms = 0.4f;  // dry autumn storms, relative to midsummer
 constexpr float kColdStorms = 0.1f;    // a rare dry storm in a cold spell
 constexpr int kFallingLimbs = 2;
-constexpr float kDeadWoodSpark = 0.3f; // chance a spark beside a dead branch lights it (any season)
 constexpr float kStoneCover = 0.15f;   // share of a fire cell's grass one stone lying in it smothers
 constexpr float kStoneBlock = 0.6f;    // flames do not pass this close to a stone (radius 0.45)
 constexpr int kHearthRays = 16;        // directions a burning branch's flames can lick out along
@@ -159,29 +158,33 @@ bool World::ignite(Vec2 p) {
 bool World::spark(Vec2 p) {
     ++win_sparks_;
     if (!fire_n_) return false;
-    // Tinder: dry grass under the spark.
-    const int k = fire_cell_of(p);
-    if (k >= 0 && !in_water(p) && flame_[static_cast<size_t>(k)] <= 0.0f) {
-        // (A new world's grass is green while its first creatures find
-        // their feet: sparks and lightning take hold only as its
-        // curriculum ends.)
-        const float tinder = fuel_[static_cast<size_t>(k)] * dryness(p) * curriculum();
-        if (tinder > 0.02f && rng_.chance(cfg_.spark_ignite * tinder)) {
-            flame_[static_cast<size_t>(k)] = kNewFlame;
-            ++win_spark_fires_;
-            return true;
-        }
-    }
-    // Or a dead branch right beside it (dead wood is dry in any season).
+    // Tinder first (v22 tuning): a stone spark readily lights dry fibre or
+    // dead wood right beside it (creating a localized campfire on damp ground,
+    // trampled dirt, or inside a hearth/alcove) rather than instantly setting
+    // whole grass cells ablaze.
     for (auto& o : objects_) {
-        if (o.fuel_s <= 0.0f || o.heat >= kIgnite || (o.pos - p).len2() > 0.8f * 0.8f) continue;
+        if (!o.alive || o.fuel_s <= 0.0f || o.heat >= kIgnite || (o.pos - p).len2() > 1.2f * 1.2f) continue;
         if (in_water(o.pos)) continue;
-        if (rng_.chance(kDeadWoodSpark * curriculum())) {
+        const float p_catch = (o.kind == obj::kFiber ? 0.55f : 0.35f) * curriculum();
+        if (rng_.chance(p_catch)) {
             o.heat = 1.0f;
             ++win_spark_fires_;
             return true;
         }
         break;
+    }
+    // Bare ground grass only catches directly from a spark when bone-dry
+    // (midsummer / drought), keeping wildfires real without turning every
+    // stone strike into a blaze.
+    const int k = fire_cell_of(p);
+    if (k >= 0 && !in_water(p) && flame_[static_cast<size_t>(k)] <= 0.0f) {
+        const float dry = dryness(p);
+        const float tinder = fuel_[static_cast<size_t>(k)] * dry * curriculum();
+        if (dry > 0.55f && tinder > 0.1f && rng_.chance(cfg_.spark_ignite * 0.25f * tinder * tinder)) {
+            flame_[static_cast<size_t>(k)] = kNewFlame;
+            ++win_spark_fires_;
+            return true;
+        }
     }
     return false;
 }

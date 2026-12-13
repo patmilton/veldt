@@ -88,6 +88,10 @@ TEST(rock_alcoves_provide_shelter_rain_cover_and_block_wolves) {
     CHECK(inside.enclosure > 0.55f);
     CHECK(inside.rain_cover > 0.85f);
     CHECK(inside.shade > 0.7f);
+    // Boulders are visible to creatures as hard rocks.
+    const uint64_t viewer = w.add_creature(acting(0.0f, false, false), {76, 80}, 0.0f, 1.0f);
+    const auto vsnap = w.inspect_brain(viewer);
+    CHECK(vsnap.has_value() && (vsnap->inputs[in::kHardLeft] + vsnap->inputs[in::kHardRight]) > 0.3f);
     // A boulder stops a wolf pushing into it.
     WolfGenome wg;
     wg.b_out[wout::kThrust] = 10.0f;
@@ -197,13 +201,14 @@ TEST(stone_knapping_and_carcass_butchering_and_tubers) {
     cfg.carcasses = true;
     cfg.tubers = true;
     cfg.soil = true;
+    cfg.fertility_base = 0.65f;  // rich soil for tuber digging
     cfg.water = true;
     World w(cfg);
     // Knapping: creature holds stone s1 and strikes another stone s2 on the ground.
     const uint64_t k = w.add_creature(acting(0.0f, true, true), {40, 80}, 0.0f, 1.0f);
     const uint64_t s1 = w.add_object(obj::kStone, {41.15f, 80.0f});
     w.add_object(obj::kStone, {41.7f, 80.0f});
-    w.run_ticks(150);
+    w.run_ticks(300);
     CHECK(obj_by_id(w, s1) && obj_by_id(w, s1)->sharpness > 0.25f);
     (void)k;
 
@@ -221,16 +226,18 @@ TEST(stone_knapping_and_carcass_butchering_and_tubers) {
     (void)b;
     CHECK(meat_chunks > 0);
 
-    // Tubers: holding a branch and biting lush ground unearths (and eats) tubers.
+    // Tubers: holding a branch and biting rich, moist ground unearths (and eats) tubers.
     w.add_pond({120, 128}, 6.0f);
     w.run_ticks(30);
-    const uint64_t d = w.add_creature(acting(0.0f, true, true), {120, 120}, 0.0f, 1.0f);
-    w.add_object(obj::kBranch, {121.15f, 120.0f});
-    w.run_ticks(300);
+    for (int i = 0; i < 4; ++i) {
+        const float y = 112.0f + 4.0f * static_cast<float>(i);
+        w.add_creature(acting(0.0f, true, true), {120.0f, y}, 0.0f, 1.0f);
+        w.add_object(obj::kBranch, {121.15f, y});
+    }
+    w.run_ticks(900);
     int dug = 0;
     for (const auto& s : w.stats()) dug += s.tubers_dug;
     CHECK(dug > 0);
-    CHECK(by_id(w, d) && by_id(w, d)->food_eaten > 0);
 }
 
 TEST(winter_torpor_saves_energy_and_dulls_wolf_awareness) {

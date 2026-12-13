@@ -88,32 +88,37 @@ void World::place_alcoves() {
     for (int k = 0; k < cfg_.alcoves; ++k) {
         Vec2 best{};
         float best_score = -1e9f;
-        for (int attempt = 0; attempt < 36; ++attempt) {
+        for (int attempt = 0; attempt < 48; ++attempt) {
             const Vec2 p{rng_.range(12.0f, s - 12.0f), rng_.range(12.0f, s - 12.0f)};
             if (in_water(p)) continue;
-            bool clear = true;
-            for (const auto& pd : ponds_) clear &= (pd.center - p).len() > pd.radius + 6.0f;
+            float min_pond = 1e9f;
+            for (const auto& pd : ponds_) min_pond = std::min(min_pond, std::max(0.0f, (pd.center - p).len() - pd.radius));
+            bool clear = min_pond > 8.0f;
             for (const Vec2& q : centres) clear &= (q - p).len2() > 35.0f * 35.0f;
             if (!clear) continue;
-            // Mid-to-upper hillsides (not flat valley floor, not bare peak edge).
+            // Commutable valley-edge slopes: far enough from ponds (~20-35u)
+            // that building closer to water still pays off, but close enough
+            // to commute without dehydrating.
             const float h = altitude(p);
-            const float score = h - std::fabs(h - 0.65f);
+            const float pond_term = ponds_.empty() ? 0.0f : -std::fabs(min_pond - 24.0f) * 0.04f;
+            const float score = -std::fabs(h - 0.50f) + pond_term;
             if (score > best_score) { best_score = score; best = p; }
         }
         if (best_score <= -1e8f) continue;
         centres.push_back(best);
-        // Face the opening roughly downhill (or random on flat ground).
+        // Face the open side roughly downhill (or random on flat ground).
         const Vec2 grad = altitude_gradient(best);
         const float open_ang = grad.len2() > 1e-6f ? std::atan2(-grad.y, -grad.x) : rng_.range(-kPi, kPi);
         const float back_ang = open_ang + kPi;
-        // Five boulders in a U-arc of radius 2.25 around `best`, leaving a
-        // ~100-degree front opening that creatures slip into (and can plug).
-        constexpr float kArcRadius = 2.25f;
+        // Shallower 3-boulder rock ledge (~0.45-0.55 natural enclosure) so
+        // plugging the open front with 2-3 carried stones/branches genuinely
+        // doubles warmth and keeps wolves out.
+        constexpr float kArcRadius = 2.15f;
         constexpr float kBoulderR = 0.95f;
-        constexpr float kAngles[5] = {-1.55f, -0.78f, 0.0f, 0.78f, 1.55f};
-        for (int b = 0; b < 5; ++b) {
+        constexpr float kAngles[3] = {-0.85f, 0.0f, 0.85f};
+        for (int b = 0; b < 3; ++b) {
             const Vec2 bp = best + Vec2::from_angle(back_ang + kAngles[b]) * kArcRadius;
-            if (!in_water(bp)) boulders_.push_back({clamp_to_world(bp, kBoulderR, nullptr), kBoulderR, b >= 1 && b <= 3});
+            if (!in_water(bp)) boulders_.push_back({clamp_to_world(bp, kBoulderR, nullptr), kBoulderR, true});
         }
     }
     occl_built_for_ = ~0ull;

@@ -578,6 +578,19 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
             by_side(d, dist, close * p.insulation, in::kSoftLeft);  // v20
         }
     });
+    // Rocky alcove boulders are visible as hard rocks too (v22 tuning), so
+    // brains can visually bridge natural rock alcoves and loose stone piles.
+    for (const auto& b : boulders_) {
+        float dist = 0.0f;
+        const Vec2 d = b.pos - c.pos;
+        const int s = sector_of(d, &dist);
+        if (s >= 0) {
+            const float close = 1.0f - std::max(0.0f, dist - b.radius) / vision;
+            float& slot = x[static_cast<size_t>(in::kObjectSector0 + s)];
+            slot = std::max(slot, close);
+            by_side(d, dist, close, in::kHardLeft);
+        }
+    }
     // Fruit hanging up in a tree: food in sight but out of reach.
     for (const auto& t : trees_) {
         if (t.kind != tree::kFruitTree || t.hanging < 1.0f) continue;
@@ -1109,7 +1122,7 @@ void World::act(Creature& c, float dt) {
             if (spawn_meat) {
                 add_object(obj::kMeat, meat_pos);
                 objects_.back().cooked = meat_cooked;
-                if (Object* h = find_object(c.held)) h->sharpness = std::max(0.05f, h->sharpness - 0.01f);
+                if (Object* h = find_object(c.held)) h->sharpness = std::max(0.05f, h->sharpness - 0.02f);
             }
         }
     }
@@ -1132,7 +1145,7 @@ void World::act(Creature& c, float dt) {
                     const PhysicalProps op = object_props(o);
                     if (op.hardness >= 0.7f && op.mass >= 0.6f) {
                         if (fire_n_ && rng_.chance(cfg_.strike_spark_chance)) spark(mouth);
-                        if (h->sharpness < 0.95f && rng_.chance(0.25f * kStrikesPerSecond * dt)) {
+                        if (h->sharpness < 0.95f && rng_.chance(0.08f * kStrikesPerSecond * dt)) {
                             const float before = h->sharpness;
                             h->sharpness = std::min(0.95f, h->sharpness + 0.18f);
                             if (before < 0.45f && h->sharpness >= 0.45f) c.brain.feel(cfg_.tool_reward * 0.6f);
@@ -1140,7 +1153,7 @@ void World::act(Creature& c, float dt) {
                         }
                         done = tool_acted = true;
                     } else if (o.kind == obj::kBranch && hp.sharpness >= 0.45f && o.sharpness < 0.85f) {
-                        if (rng_.chance(0.25f * kStrikesPerSecond * dt)) {
+                        if (rng_.chance(0.08f * kStrikesPerSecond * dt)) {
                             o.sharpness = std::min(0.85f, o.sharpness + 0.20f);
                             h->sharpness = std::max(0.1f, h->sharpness - 0.02f);
                             c.brain.feel(cfg_.tool_reward * 0.6f);
@@ -1187,9 +1200,9 @@ void World::act(Creature& c, float dt) {
             const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
             if ((hp.length >= 0.4f || hp.hardness >= 0.6f) && !in_water(mouth)) {
                 const float lush = lushness(mouth), fert = fertility(mouth);
-                if (lush >= 0.35f && fert >= 0.35f && rng_.chance(cfg_.dig_rate * lush * dt)) {
+                if (lush >= 0.55f && fert >= 0.55f && rng_.chance(cfg_.dig_rate * lush * dt)) {
                     add_object(obj::kTuber, mouth);
-                    enrich(mouth, -0.05f);
+                    enrich(mouth, -0.15f);
                     c.brain.feel(cfg_.tool_reward);
                     ++win_tubers_dug_;
                 }
@@ -1813,7 +1826,7 @@ void World::metabolize(Creature& c, float dt) {
     const bool sheltered_rest = cfg_.torpor && resting && c.pain <= 0.3f &&
                                 (c.enclosure >= 0.35f || c.fire_heat >= 0.15f || worn_insulation(c) >= 0.35f);
     if (sheltered_rest) c.torpor = std::min(1.0f, c.torpor + dt / std::max(1.0f, cfg_.torpor_ramp_s));
-    else c.torpor = c.pain > 0.3f ? 0.0f : std::max(0.0f, c.torpor - dt / 3.0f);
+    else c.torpor = c.pain > 0.3f ? 0.0f : std::max(0.0f, c.torpor - dt / 5.0f);
     const float bs = body_size(c);
     const float rest_mult = resting ? (cfg_.rest_factor + (cfg_.torpor_factor - cfg_.rest_factor) * c.torpor) : 1.0f;
     float cost = cfg_.base_metabolism * std::pow(bs, 1.5f) * rest_mult;

@@ -623,7 +623,7 @@ struct Config {
     // firebreaks) and give faster footing along worn trails.
     bool  trampling = true;
     float trample_rate = 0.025f;      // wear added per unit walked
-    float trample_regrow = 0.0025f;   // recovery per second on lush ground
+    float trample_regrow = 0.007f;    // recovery per second on lush ground
     float trail_speed_bonus = 0.18f;  // top-speed boost on fully worn trails
     // Rain, storms and physical wetness: storms wet exposed creatures (raising
     // chill until dried by sun, wind or fire), damp exposed flames while
@@ -643,14 +643,14 @@ struct Config {
     float meat_chunk_energy = 55.0f;   // carryable meat haunch energy (before diet/cooking)
     float cure_days = 15.0f;           // lifespan of smoke/dry-cured meat, fruit and tubers
     bool  tubers = true;               // fertile ground hides diggable roots
-    float dig_rate = 0.35f;            // tubers unearthed per second with a digging tool on ideal soil
+    float dig_rate = 0.06f;            // tubers unearthed per second with a digging tool on rich soil
     float tuber_energy = 35.0f;        // raw tuber plant calories
     float tuber_cook_bonus = 0.7f;     // extra calorie share when roasted
     // Biological play, winter torpor and non-kin conflict (v22).
     float play_explore_tau = 2.0f;     // sustained exploration drift (s) for safe, well-fed juveniles (0 = off)
     bool  torpor = true;               // deep rest when sheltered/warm: low burn, slow wake-up & dulled awareness
     float torpor_factor = 0.18f;       // metabolism share at full torpor (vs rest_factor 0.5)
-    float torpor_ramp_s = 20.0f;       // seconds of sheltered rest to reach full torpor
+    float torpor_ramp_s = 8.0f;        // seconds of sheltered rest to reach full torpor
     bool  creature_combat = false;     // off by default: low-kinship biting deals damage & knockback
     float combat_kinship = 0.35f;      // kinship below which biting hurts an unrelated creature
 
