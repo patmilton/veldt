@@ -24,13 +24,18 @@ struct Food {
     Vec2 pos;
     float age_s = 0.0f;
     bool alive = true;
-    uint8_t kind = 0;  // 0 plant, 1 meat
+    uint8_t kind = 0;  // bit 0: meat (else plant); bit 1: cooked (v14)
 };
 
 struct Pond {
     Vec2 center;
     float radius = 6.0f;
 };
+
+namespace food {
+constexpr uint8_t kMeat = 1;
+constexpr uint8_t kCooked = 2;
+}  // namespace food
 
 namespace obj {
 constexpr uint8_t kStone = 0;
@@ -64,6 +69,8 @@ struct Tree {
     // Save format v12.
     float age_s = 0.0f;
     bool alive = true;
+    // Save format v14.
+    float burning_s = 0.0f;         // seconds of fire left in the tree, 0 if not burning
 };
 
 // A loose physical object. Creatures push it by walking into it, carry it
@@ -78,6 +85,10 @@ struct Object {
     uint8_t kind = obj::kStone;
     bool alive = true;
     std::array<float, 4> plant{};  // nuts: seed genes from the tree (v10)
+    // Save format v14.
+    float heat = 0.0f;         // 0 cold .. 1 burning hot
+    float fuel_s = 0.0f;       // seconds it can still burn (branches), 0 if it cannot burn
+    uint8_t cooked = 0;        // fruit: cooked in a fire
 };
 
 // What an object is like to the touch and in the hand. Tools work through
@@ -157,6 +168,12 @@ struct Creature {
     float windbreak = 0.0f;   // share of the wind blocked, 0..1
     float enclosure = 0.0f;   // how closely surrounded, 0..1
     float felt_temp = 0.0f;   // temperature felt here after shelter
+    // Save format v14.
+    std::array<float, kOutputs> explore{};  // a learner's lasting random variation on each action
+    std::array<float, 4> gut_seed{};        // seed genes of a fruit eaten whole
+    float gut_s = 0.0f;                     // seconds until that seed passes, 0 if none
+    float fire_heat = 0.0f;                 // radiant heat of fire felt here, 0..1
+    bool in_fire = false;                   // standing in flames this tick
 };
 
 struct HallOfFameEntry {
@@ -243,6 +260,23 @@ struct StatsSample {
     int cold_creatures = 0;         // creatures feeling cold at the sample
     int cold_deaths = 0;
     float mean_felt_temp = 0.0f;
+    // Save format v14.
+    int burning_cells = 0;          // ground cells on fire now
+    int cells_ignited = 0;          // in the window
+    int lightning_fires = 0;        // fires lit by lightning, in the window
+    int spark_fires = 0;            // fires lit by a creature's spark, in the window
+    int sparks = 0;                 // sparks struck, in the window
+    int burn_deaths = 0;
+    int cooked_eaten = 0;           // cooked meals, in the window
+    int torches = 0;                // creatures holding something burning now
+    float near_fire_share = 0.0f;   // share of creatures feeling a fire's warmth now
+    float near_fire_cold_share = 0.0f;  // the same among creatures feeling cold, -1 if none
+    float mean_fuel = 0.0f;         // ground fuel, 0..1
+    int seeds_carried = 0;          // seeds that passed a gut and sprouted, in the window
+    float mean_fruit_calories = 0.0f;   // of fruit trees
+    int fruit_trees = 0;
+    int nuts_roasted = 0;           // nuts opened by fire, in the window
+    float mean_tree_hardiness = 0.0f;
 };
 
 struct BrainSnapshot {
@@ -308,6 +342,17 @@ public:
     const std::vector<float>& moisture_grid() const { return moisture_; }
     const std::vector<float>& fertility_grid() const { return fertility_; }
     Vec2 wind() const;  // direction the wind blows toward, length 0..1
+    // Fire: fuel and flames on an n x n grid (0..1 each), and the radiant heat
+    // of all fire at a spot (0..1).
+    int fire_cells() const { return fire_n_; }
+    const std::vector<float>& fuel_grid() const { return fuel_; }
+    const std::vector<float>& flame_grid() const { return flame_; }
+    float fire_heat_at(Vec2 p) const;
+    // Lights the ground (and anything burnable) at p, as lightning would.
+    // Returns false if nothing there could burn.
+    bool ignite(Vec2 p);
+    // Switch fire on or off for this world (off puts out every flame).
+    void set_fire(bool on);
     // For tests and tools: plant a tree (it starts full of fruit or nuts).
     void add_tree(Vec2 pos, uint8_t kind);
     const std::vector<Species>& species() const { return species_; }
@@ -403,6 +448,17 @@ private:
     void update_soil(float dt);
     void enrich(Vec2 p, float amount);  // adds fertility to the cell at p
     float lushness(Vec2 p) const;       // how well a plant grows here, 0..1
+    // Fire (fire.cpp).
+    void init_fire();
+    void update_fire(float dt);
+    void rebuild_fire_sources();
+    int fire_cell_of(Vec2 p) const;
+    float dryness(Vec2 p) const;        // 0 too wet to burn .. 1 tinder-dry
+    bool spark(Vec2 p);                 // a spark at p: may light tinder or a branch
+    float flames_at(Vec2 p, float r) const;  // flame a body of radius r at p is touching, 0..1
+    Tree seedling(Vec2 at, uint8_t kind, const std::array<float, 4>& seed);  // a young tree from a seed, genes slightly changed
+    void sprout_gut_seed(Creature& c);
+    void fire_senses(const Creature& c, std::array<float, kInputs>& x) const;
     float exposure(Vec2 p) const;       // how windy it is here, 0..1
     void update_trees(float dt);
     // A stone that cracks a nut: the kernel falls out as food.
@@ -465,6 +521,16 @@ private:
     int win_trees_died_ = 0;
     int win_drops_ = 0;
     int win_cold_deaths_ = 0;
+    // Fire (v14). fire_src_ is derived: every flame and hot thing, rebuilt
+    // at each fire update and on load.
+    struct FireSource { Vec2 pos; float heat; };
+    std::vector<float> fuel_, flame_;
+    std::vector<FireSource> fire_src_, smoke_src_;
+    std::vector<float> heat_;  // radiant heat at cell centres (derived)
+    int fire_n_ = 0;
+    float fire_timer_ = 0.0f;
+    int win_cells_ignited_ = 0, win_lightning_fires_ = 0, win_spark_fires_ = 0, win_sparks_ = 0;
+    int win_burn_deaths_ = 0, win_cooked_eaten_ = 0, win_seeds_carried_ = 0, win_nuts_roasted_ = 0;
     std::vector<Species> species_;
     uint32_t next_species_ = 1;
     float features_from_day_ = 0.0f;

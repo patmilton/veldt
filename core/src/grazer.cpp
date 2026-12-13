@@ -206,6 +206,11 @@ void World::metabolize_grazer(Grazer& z, float dt) {
     if (!z.alive) return;
     z.energy -= (cfg_.grazer_metabolism + cfg_.grazer_move_cost * std::fabs(z.act[wout::kThrust])) * dt;
     z.health = std::min(cfg_.grazer_health, z.health + 0.5f * dt);
+    if (fire_n_) {  // caught in flames: burns, and dies leaving its carcass
+        const float f = flames_at(z.pos, cfg_.grazer_radius);
+        if (f > 0.15f) { z.health -= cfg_.burn_dps * f * dt; z.pain = 1.0f; }
+        if (z.health <= 0.0f) { z.alive = false; z.killed_by_creature = true; return; }
+    }
     z.age_s += dt;
     z.pain = std::max(0.0f, z.pain - 2.0f * dt);
     z.repro_cooldown_s = std::max(0.0f, z.repro_cooldown_s - dt);

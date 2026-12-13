@@ -335,6 +335,63 @@ struct Config {
     float frost_temp = -0.8f;         // body temperature below which cold hurts
     float frost_dps = 3.0f;           // health lost per second per unit below frost_temp
 
+    // --- Exploration that lasts (save format v14) -----------------------------
+    // A learner's random variation on each action now drifts smoothly and
+    // lasts about this long, instead of being drawn fresh every tick. Fresh
+    // noise each tick flicked grab on and off and dropped whatever was held;
+    // a lasting variation is a real "try holding on a bit longer". 0 gives
+    // the old fresh-each-tick noise.
+    float learn_explore_tau = 0.0f;   // seconds
+    // Exploration fades as a creature ages and has learned more: young ones
+    // try things, old ones mostly do what works. Share kept at the end of life.
+    float learn_explore_old = 1.0f;
+
+    // --- Fire (save format v14) -------------------------------------------------
+    // Fire is physics, not a rule. Ground carries fuel (dry grass and litter)
+    // on a fine grid. Lightning in summer storms, and sparks from a hard
+    // object struck on a stone, light dry fuel. Fire spreads to dry, fuelled
+    // neighbours, faster downwind, eats its fuel and dies out; wet ground
+    // does not burn. Branches burn long, trees can catch and die (hardy
+    // ones may survive), stones heat up and stay warm a while. Fire gives off
+    // radiant warmth and smoke (carried downwind), burns bodies standing in
+    // it, cooks food lying in it (cooked food gives more energy), roasts
+    // nuts open, and leaves ash that feeds the soil.
+    bool  fire = true;
+    int   fire_cells = 64;            // per side (2.5 units each in a 160 world)
+    float fire_update_s = 0.25f;
+    float fuel_regrow = 0.002f;       // per second toward full, on lush ground (about a year to grow back)
+    float fuel_burn_rate = 0.07f;     // fuel burnt per second at full fire (a full cell burns about 14 s)
+    float fire_spread = 0.15f;         // how readily flames jump to a neighbour (x flame x tinder^2)
+    float fire_wind = 2.5f;           // extra spread downwind at full wind
+    float fire_dry_moisture = 0.4f;   // soil moisture at and above which the ground will not burn
+    float lightning_rate = 0.015f;    // strikes per second in midsummer storms (none in winter), x2 in a drought
+    float strike_spark_chance = 0.04f;// per tick a held hard object is struck on a stone
+    float spark_ignite = 0.3f;        // chance a spark lights tinder, x dryness x fuel
+    float branch_burn_s = 120.0f;     // how long a branch burns
+    float tree_burn_s = 60.0f;        // how long a burning tree burns
+    float fire_heat_range = 5.0f;     // radiant heat reach
+    float fire_warmth = 0.9f;         // felt temperature added at full radiant heat
+    float burn_dps = 30.0f;           // health lost per second in full fire
+    float ash_fertility = 0.25f;      // fertility returned per unit of fuel burnt
+    float smoke_range = 35.0f;
+    float stone_cool_s = 240.0f;      // a fire-heated stone cools over about this long
+    bool  cooking = true;             // food lying in fire gets cooked
+    float cooked_bonus = 0.5f;        // cooked food gives this much more energy, and meat suits plant eaters better
+    float burn_up_rate = 0.04f;       // chance per second that food in fire burns to ash
+
+    // --- Seeds carried by creatures (save format v14) ----------------------------
+    // A fruit eaten whole carries its seed in the gut; it comes out a while
+    // later wherever the creature has wandered, in dung, and may grow into a
+    // fruit tree like its parent. So trees whose fruit gets eaten spread.
+    // Rich fruit costs its tree more to ripen.
+    bool  seed_carrying = true;
+    float seed_gut_chance = 0.8f;     // share of eaten fruit seeds that survive the gut
+    float gut_min_s = 40.0f;
+    float gut_max_s = 200.0f;
+    float seed_sprout_chance = 0.12f; // for a seed in dung on ideal ground
+    int   max_fruit_trees = 24;
+    float rich_fruit_cost = 0.5f;     // ripening slows by (calories/30)^this
+
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
 };

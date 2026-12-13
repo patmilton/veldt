@@ -17,7 +17,7 @@ constexpr int kWolfSectors = 5;
 // Laid out for kWolfInputs senses, kWolfUsedInputs in use; spare columns
 // stay zero so a later sense needs no save-format change.
 constexpr int kWolfInputs = 20;
-constexpr int kWolfUsedInputs = 15;
+constexpr int kWolfUsedInputs = 17;
 constexpr float kWolfScentRange = 40.0f;  // prey scent carries further than sight
 constexpr int kWolfHidden = 8;
 constexpr int kWolfOutputs = 3;
@@ -34,6 +34,8 @@ constexpr int kBias = 11;
 constexpr int kScentLeft = 12;   // smell of prey on the left / right, from any
 constexpr int kScentRight = 13;  // direction within kWolfScentRange
 constexpr int kWall = 14;        // 1 when a wall is right ahead, 0 when none within 8 units
+constexpr int kHeatLeft = 15;    // radiant heat of fire by side (v14)
+constexpr int kHeatRight = 16;
 }  // namespace win
 
 namespace wout {
@@ -58,6 +60,8 @@ struct WolfGenome {
     static WolfGenome instinct(Rng& rng);
     // Adds the scent-following and wall-avoiding part of the instinct.
     static void add_scent_instinct(WolfGenome& g);
+    // Adds turning away from fire's heat (v14).
+    static void add_fire_instinct(WolfGenome& g);
     WolfGenome mutated(Rng& rng, const Config& cfg) const;
 };
 

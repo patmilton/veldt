@@ -131,6 +131,7 @@ struct Shared {
     float extinct_day = -1.0f;   // set when the creatures die out with refilling off
     bool reseed = true;
     bool learning = true;
+    bool fire = true;
     uint64_t world_number = 0;   // changes when a new world starts, so the page reloads
 };
 
@@ -225,6 +226,11 @@ struct HighlightTracker {
     std::unordered_set<uint32_t> seen_species;
     uint64_t total_drops = 0, next_drop_milestone = 1;
     float next_shelter_day = 0.0f;
+    // Fire and seeds (v14).
+    uint64_t total_cooked = 0, next_cooked_milestone = 1;
+    uint64_t total_seeds = 0, next_seed_milestone = 1;
+    bool roasted_seen = false;
+    float next_torch_day = 0.0f, next_fireside_day = 0.0f, next_lightning_day = 0.0f, next_spark_day = 0.0f;
 
     void push(float day, const std::string& kind, const std::string& text, uint64_t cid = 0) {
         items.push_back({next_id++, day, kind, text, cid});
@@ -238,6 +244,17 @@ struct HighlightTracker {
         next_drop_milestone = 1;
         while (next_drop_milestone <= total_drops) next_drop_milestone *= 10;
         next_shelter_day = w.day();
+        total_cooked = total_seeds = 0;
+        roasted_seen = false;
+        for (const auto& s : w.stats()) {
+            total_cooked += static_cast<uint64_t>(std::max(0, s.cooked_eaten));
+            total_seeds += static_cast<uint64_t>(std::max(0, s.seeds_carried));
+            roasted_seen |= s.nuts_roasted > 0;
+        }
+        next_cooked_milestone = next_seed_milestone = 1;
+        while (next_cooked_milestone <= total_cooked) next_cooked_milestone *= 10;
+        while (next_seed_milestone <= total_seeds) next_seed_milestone *= 10;
+        next_torch_day = next_fireside_day = next_lightning_day = next_spark_day = w.day();
         last_wolves_killed = w.total_wolves_killed();
         last_grazers_hunted = w.total_grazers_hunted();
         last_stats_count = w.stats().size();
@@ -330,6 +347,56 @@ struct HighlightTracker {
                 while (next_drop_milestone <= total_drops) next_drop_milestone *= 10;
             }
             if (froze >= 3) push(d, "weather", std::to_string(froze) + " creatures froze to death");
+            // Fire.
+            int lightning = 0, spark = 0, burned = 0, cooked = 0, seeds = 0, roasted = 0;
+            for (size_t i = last_stats_count; i < st.size(); ++i) {
+                lightning += st[i].lightning_fires; spark += st[i].spark_fires; burned += st[i].burn_deaths;
+                cooked += st[i].cooked_eaten; seeds += st[i].seeds_carried; roasted += st[i].nuts_roasted;
+            }
+            if (lightning > 0 && d >= next_lightning_day) {
+                push(d, "fire", "Lightning started a fire");
+                next_lightning_day = d + 0.5f;
+            }
+            if (spark > 0 && d >= next_spark_day) {
+                // Credit the creature most likely to have struck it: one biting
+                // with a stone in its mouth.
+                uint64_t striker = 0;
+                for (const auto& c : w.creatures())
+                    if (c.held != 0 && c.act[out::kBite] > 0.5f) { striker = c.id; break; }
+                push(d, "fire", "A creature struck a spark, stone on stone, and started a fire", striker);
+                next_spark_day = d + 0.5f;
+            }
+            if (burned >= 3) push(d, "fire", std::to_string(burned) + " creatures burned in a fire");
+            total_cooked += static_cast<uint64_t>(cooked);
+            if (total_cooked >= next_cooked_milestone) {
+                push(d, "fire", next_cooked_milestone == 1 ? "A creature ate cooked food for the first time"
+                                                           : "Cooked meals eaten: " + std::to_string(next_cooked_milestone));
+                while (next_cooked_milestone <= total_cooked) next_cooked_milestone *= 10;
+            }
+            if (roasted > 0 && !roasted_seen) {
+                roasted_seen = true;
+                push(d, "fire", "A fire roasted nuts open");
+            }
+            total_seeds += static_cast<uint64_t>(seeds);
+            if (total_seeds >= next_seed_milestone) {
+                push(d, "plant", next_seed_milestone == 1 ? "A seed a creature carried in its gut grew into a fruit tree"
+                                                          : "Fruit trees grown from carried seeds: " + std::to_string(next_seed_milestone));
+                while (next_seed_milestone <= total_seeds) next_seed_milestone *= 10;
+            }
+            const auto& last = st.back();
+            if (last.torches > 0 && d >= next_torch_day) {
+                uint64_t carrier = 0;
+                for (const auto& c : w.creatures())
+                    if (c.held != 0)
+                        for (const auto& o : w.objects())
+                            if (o.id == c.held && o.fuel_s > 0.0f && o.heat >= 0.6f) carrier = c.id;
+                push(d, "fire", "A creature is carrying a burning branch", carrier);
+                next_torch_day = std::floor(d) + 1.0f;
+            }
+            if (last.near_fire_cold_share >= 0.25f && last.cold_creatures >= 5 && d >= next_fireside_day) {
+                push(d, "fire", "Cold creatures are gathered by a fire's warmth");
+                next_fireside_day = std::floor(d) + 1.0f;
+            }
             last_stats_count = st.size();
         }
         // A creature well sheltered while the open ground is bitterly cold
@@ -531,6 +598,28 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 world.set_learning(part[1] == "1");
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.learning = world.config().learning;
+                sh.fire = world.config().fire;
+            } else if (part[0] == "fire" && part.size() == 2) {
+                world.set_fire(part[1] == "1");
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.fire = world.config().fire;
+            } else if (c == "lightning") {
+                // A god-tool strike at a random spot: tries a few spots and
+                // stops at the first that catches.
+                static uint64_t strike = 0x9e3779b97f4a7c15ULL;
+                const float size = world.config().world_size;
+                bool lit = false;
+                for (int k = 0; k < 20 && !lit; ++k) {
+                    strike = strike * 6364136223846793005ULL + 1442695040888963407ULL;
+                    const float x = static_cast<float>((strike >> 40) & 0xffff) / 65535.0f * size;
+                    const float y = static_cast<float>((strike >> 20) & 0xffff) / 65535.0f * size;
+                    lit = world.ignite({x, y});
+                }
+                if (lit) highlights.push(world.day(), "fire", "Lightning struck (by hand) and the ground caught fire");
+                else highlights.push(world.day(), "fire", "Lightning struck (by hand), but nothing was dry enough to burn");
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.highlights_json = highlights.to_json();
+                sh.highlights_count = highlights.next_id;
             } else if (part[0] == "extinction" && part.size() == 2) {
                 world.set_reseed(part[1] != "1");
                 std::lock_guard<std::mutex> lk(sh.mu);
@@ -604,6 +693,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.extinct_day = -1.0f;
                 sh.reseed = world.config().reseed;
                 sh.learning = world.config().learning;
+                sh.fire = world.config().fire;
                 ++sh.world_number;
             } else if (part[0] == "load_world" && part.size() == 2) {
                 const std::string& file = part[1];
@@ -648,6 +738,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                         sh.extinct_day = (world.creatures().empty() && !world.config().reseed) ? world.day() : -1.0f;
                         sh.reseed = world.config().reseed;
                         sh.learning = world.config().learning;
+                sh.fire = world.config().fire;
                         sh.paused = false;
                         ++sh.world_number;
                     }
@@ -790,7 +881,7 @@ std::string status_json(Shared& sh, const Options& o) {
       << ",\"save_error\":" << encode::json_string(sh.save_error) << ",\"world_path\":" << encode::json_string(o.world_path)
       << ",\"stats_count\":" << sh.stats.size() << ",\"assay_running\":" << (sh.assay_running ? "true" : "false")
       << ",\"assay_day\":" << sh.assay_day << ",\"assay\":" << sh.assay_json
-      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"learning\":" << (sh.learning ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
+      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"learning\":" << (sh.learning ? "true" : "false") << ",\"fire\":" << (sh.fire ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
       << ",\"world_number\":" << sh.world_number << ",\"highlights_count\":" << sh.highlights_count
       << ",\"notice\":" << encode::json_string(sh.notice) << '}';
     return s.str();
@@ -868,6 +959,8 @@ void handle(int fd, Shared& sh, const Options& o) {
         } else if (cmd == "save" || cmd == "assay") sh.commands.push_back(cmd);
         else if (cmd == "learning") sh.commands.push_back("learning\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "extinction") sh.commands.push_back("extinction\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
+        else if (cmd == "fire") sh.commands.push_back("fire\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
+        else if (cmd == "lightning") sh.commands.push_back("lightning");
         else if (cmd == "save_family") {
             const std::string by = query_param(query, "by") == "species" ? "species" : "family";
             sh.commands.push_back("save_family\t" + query_param(query, "id") + "\t" + by + "\t" + url_decode(query_param(query, "name")));
@@ -927,6 +1020,7 @@ int main(int argc, char** argv) {
     sh.day = world->day();
     sh.reseed = world->config().reseed;
     sh.learning = world->config().learning;
+    sh.fire = world->config().fire;
     sh.families_json = list_families(o);
     sh.worlds_json = list_worlds(o);
 

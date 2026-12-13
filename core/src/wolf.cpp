@@ -73,6 +73,7 @@ WolfGenome WolfGenome::instinct(Rng& rng) {
     direct(wout::kBite, win::kPreySector0 + 3) += 2.0f;
     g.b_out[wout::kBite] -= 3.0f;
     add_scent_instinct(g);
+    add_fire_instinct(g);
     zero_spare(g.w_in);
     zero_spare(g.w_direct);
     return g;
@@ -84,6 +85,16 @@ void WolfGenome::add_scent_instinct(WolfGenome& g) {
     direct(wout::kTurn, win::kScentLeft) += 3.0f;
     direct(wout::kTurn, win::kScentRight) -= 3.0f;
     direct(wout::kTurn, win::kWall) += 2.0f;
+}
+
+void WolfGenome::add_fire_instinct(WolfGenome& g) {
+    // Like real wolves, new wolves shy away from the heat of a fire: turn
+    // away from the hotter side, and hold back when it is hot all round.
+    auto direct = [&](int o, int i) -> float& { return g.w_direct[static_cast<size_t>(o * kWolfInputs + i)]; };
+    direct(wout::kTurn, win::kHeatLeft) -= 4.0f;
+    direct(wout::kTurn, win::kHeatRight) += 4.0f;
+    direct(wout::kThrust, win::kHeatLeft) -= 0.5f;
+    direct(wout::kThrust, win::kHeatRight) -= 0.5f;
 }
 
 WolfGenome WolfGenome::mutated(Rng& rng, const Config& cfg) const {

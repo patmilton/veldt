@@ -23,6 +23,7 @@ Config arena() {
     cfg.min_wolves = 0;  // only the wolves a test adds
     cfg.grazers_enabled = false;
     cfg.water = cfg.temperature = cfg.day_night = cfg.objects = cfg.terrain = false;
+    cfg.learning = false;  // scripted bodies: no exploration (it now lasts and would move them)
     return cfg;
 }
 
@@ -316,7 +317,11 @@ TEST(kinship_falls_with_distance_in_the_family) {
     const Genome stranger = Genome::random(rng);
     CHECK(a.kinship(a) == 1.0f);
     CHECK(a.kinship(child) > 0.75f);
-    CHECK(child.kinship(sib) > 0.5f);
+    // Siblings: on average clearly related (any one pair can be unlucky).
+    float sib_kin = 0.0f;
+    for (int k = 0; k < 20; ++k) sib_kin += a.mutated(rng, cfg).kinship(a.mutated(rng, cfg)) / 20.0f;
+    CHECK(sib_kin > 0.5f);
+    (void)sib;
     CHECK(a.kinship(far) < 0.3f);
     CHECK(a.kinship(stranger) < 0.01f);
 }

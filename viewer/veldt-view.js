@@ -43,6 +43,14 @@ const VV = (() => {
     for (let i = 0; i < raw.f.length; i += 2) food.push([raw.f[i] / 10, raw.f[i + 1] / 10]);
     const meat = [];
     for (let i = 0; raw.fm && i < raw.fm.length; i += 2) meat.push([raw.fm[i] / 10, raw.fm[i + 1] / 10]);
+    const cooked = [];
+    for (let i = 0; raw.fc && i < raw.fc.length; i += 2) cooked.push([raw.fc[i] / 10, raw.fc[i + 1] / 10]);
+    // Fire (v14): ground fuel, flames, hot objects, burning trees.
+    const fire = raw.fn ? { n: raw.fn, fuel: raw.fu, flame: raw.fl || null, hot: [], trees: [] } : null;
+    if (fire) {
+      for (let i = 0; raw.fo && i < raw.fo.length; i += 4) fire.hot.push({ x: raw.fo[i] / 10, y: raw.fo[i + 1] / 10, heat: raw.fo[i + 2] / 100, burning: raw.fo[i + 3] });
+      for (let i = 0; raw.tf && i < raw.tf.length; i += 3) fire.trees.push({ x: raw.tf[i] / 10, y: raw.tf[i + 1] / 10, r: raw.tf[i + 2] / 10 });
+    }
     const objects = [];
     for (let i = 0; raw.o && i < raw.o.length; i += 4) objects.push({ kind: raw.o[i], x: raw.o[i + 1] / 10, y: raw.o[i + 2] / 10, held: raw.o[i + 3] });
     const trees = [];
@@ -65,7 +73,7 @@ const VV = (() => {
     }
     const soil = raw.sn ? { n: raw.sn, m: raw.sm, f: raw.sf } : null;
     const wind = raw.wd ? [raw.wd[0] / 100, raw.wd[1] / 100] : null;
-    return { t: raw.t, soil, wind, creatures, wolves, grazers, food, meat, objects, trees, ponds, light, species, patches, season };
+    return { t: raw.t, soil, wind, creatures, wolves, grazers, food, meat, cooked, fire, objects, trees, ponds, light, species, patches, season };
   }
 
   // Blend two decoded frames for smooth motion. Creatures present in both
@@ -139,6 +147,63 @@ const VV = (() => {
     ctx.putImageData(img, 0, 0);
     soilCache = { key, cv };
     return cv;
+  }
+
+  // Burnt ground: ash grey where fire has eaten the grass, fading as it
+  // grows back.
+  let ashCache = { key: null, cv: null };
+  function ashImage(fire) {
+    if (ashCache.key === fire.fuel) return ashCache.cv;
+    const n = fire.n, cv = ashCache.cv || document.createElement('canvas');
+    cv.width = cv.height = n;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(n, n);
+    for (let i = 0; i < n * n; i++) {
+      const f = (fire.fuel.charCodeAt(i) - 48) / 10, k = i * 4;
+      img.data[k] = 58; img.data[k + 1] = 52; img.data[k + 2] = 46;
+      img.data[k + 3] = f < 0.3 ? Math.round(255 * (0.3 - f) * 2.2) : 0;
+    }
+    ctx.putImageData(img, 0, 0);
+    ashCache = { key: fire.fuel, cv };
+    return cv;
+  }
+
+  // Flames: flickering orange cells with a soft glow, drawn after the night
+  // shade so a fire lights up the dark.
+  function drawFire(ctx, fire, X, Y, S, cell) {
+    const t = performance.now() / 120;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (fire.flame) {
+      const n = fire.n;
+      for (let i = 0; i < n * n; i++) {
+        const c = fire.flame.charCodeAt(i) - 48;
+        if (c <= 0) continue;
+        const f = c / 9, gx = i % n, gy = Math.floor(i / n);
+        const cx = X((gx + 0.5) * cell), cy = Y((gy + 0.5) * cell);
+        const flick = 0.8 + 0.2 * Math.sin(t + i * 1.7);
+        const r = cell * S * (0.9 + 0.5 * f) * flick;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.4);
+        g.addColorStop(0, `hsla(${45 - 20 * f}, 100%, 62%, ${0.75 * f + 0.2})`);
+        g.addColorStop(0.5, `hsla(18, 95%, 50%, ${0.35 * f + 0.1})`);
+        g.addColorStop(1, 'hsla(10, 90%, 40%, 0)');
+        ctx.fillStyle = g; ctx.fillRect(cx - r * 1.4, cy - r * 1.4, r * 2.8, r * 2.8);
+      }
+    }
+    for (const tr of fire.trees) {
+      const cx = X(tr.x), cy = Y(tr.y), r = tr.r * S * 1.6 * (0.9 + 0.1 * Math.sin(t * 1.3 + tr.x));
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, 'hsla(40, 100%, 65%, 0.9)'); g.addColorStop(0.6, 'hsla(15, 95%, 50%, 0.45)'); g.addColorStop(1, 'hsla(10, 90%, 40%, 0)');
+      ctx.fillStyle = g; ctx.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+    }
+    for (const o of fire.hot) {
+      const cx = X(o.x), cy = Y(o.y);
+      const r = Math.max(4, (o.burning ? 1.4 : 0.8) * S) * (o.burning ? 0.85 + 0.15 * Math.sin(t * 2 + o.x * 3) : 1);
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, o.burning ? 'hsla(42, 100%, 65%, 0.95)' : `hsla(14, 90%, 50%, ${0.7 * o.heat})`);
+      g.addColorStop(1, 'hsla(10, 90%, 40%, 0)');
+      ctx.fillStyle = g; ctx.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+    }
+    ctx.restore();
   }
 
   // Loose objects: grey stone, brown branch, red fruit.
@@ -276,6 +341,11 @@ const VV = (() => {
       ctx.fillStyle = g; ctx.fill();
     }
 
+    if (fr.fire && fr.fire.fuel) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(ashImage(fr.fire), X(0), Y(0), meta.world_size * S, meta.world_size * S);
+    }
+
     if (sel) {
       const fov = meta.fov || 2.4;
       ctx.beginPath(); ctx.moveTo(X(sel.x), Y(sel.y));
@@ -294,6 +364,11 @@ const VV = (() => {
     for (const [fx, fy] of fr.food) { ctx.beginPath(); ctx.arc(X(fx), Y(fy), fs / 2, 0, Math.PI * 2); ctx.fill(); }
     ctx.fillStyle = 'hsl(355, 60%, 42%)';
     for (const [fx, fy] of fr.meat || []) { ctx.beginPath(); ctx.arc(X(fx), Y(fy), fs / 2, 0, Math.PI * 2); ctx.fill(); }
+    // Cooked food: golden brown with a dark rim.
+    for (const [fx, fy] of fr.cooked || []) {
+      ctx.beginPath(); ctx.arc(X(fx), Y(fy), fs / 2, 0, Math.PI * 2); ctx.fillStyle = 'hsl(32, 70%, 45%)'; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = 'hsl(25, 60%, 20%)'; ctx.stroke();
+    }
     const os = Math.max(3, 0.5 * S * (Z > 1 ? 1 : 1.6));
     for (const o of fr.objects || []) if (!o.held) drawObject(ctx, X(o.x), Y(o.y), o.kind, os, (o.x * 7 + o.y * 3) % 6.28);
     for (const t of fr.trees || []) drawTree(ctx, X(t.x), Y(t.y), t.r * S * (Z > 1 ? 1 : 1.5), t.kind, t.hanging, os * 1.4);
@@ -332,6 +407,20 @@ const VV = (() => {
     // Night: the map darkens.
     if (fr.light != null && fr.light < 1) {
       ctx.fillStyle = `rgba(12, 18, 48, ${0.5 * (1 - fr.light)})`; ctx.fillRect(0, 0, cv.width, cv.height);
+    }
+    // Fire glows on top, by night as by day. A creature holding a burning
+    // branch carries a little flame at its mouth.
+    if (fr.fire) {
+      drawFire(ctx, fr.fire, X, Y, S, meta.world_size / fr.fire.n);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (const c of fr.creatures) {
+        if (!(c.flags & 128)) continue;
+        const r = Math.max(5, c.r * S * scale), mx = X(c.x) + Math.cos(c.h) * r * 2.2, my = Y(c.y) + Math.sin(c.h) * r * 2.2;
+        const g = ctx.createRadialGradient(mx, my, 0, mx, my, r * 1.3);
+        g.addColorStop(0, 'hsla(45, 100%, 70%, 0.95)'); g.addColorStop(1, 'hsla(15, 95%, 50%, 0)');
+        ctx.fillStyle = g; ctx.fillRect(mx - r * 1.3, my - r * 1.3, r * 2.6, r * 2.6);
+      }
+      ctx.restore();
     }
     // Wind: an arrow in the top right corner, longer when stronger.
     if (fr.wind) {
@@ -377,7 +466,9 @@ const VV = (() => {
   // ---- Inspector -----------------------------------------------------------
   function describe(c, meta) {
     const parts = [];
-    if (c.pain > 0.3) parts.push('just bitten by a wolf');
+    if (c.flags & 256) parts.push('in the flames');
+    else if (c.pain > 0.3) parts.push('hurt');
+    if (c.flags & 128) parts.push('carrying a burning branch');
     if (c.flags & 32) parts.push('drinking');
     else if (c.flags & 64) parts.push('wading in water');
     if (c.body && c.body.held >= 0) parts.push(`carrying a ${['stone', 'branch', 'fruit', 'nut'][c.body.held]}`);
@@ -497,6 +588,11 @@ const VV = (() => {
     }
     if (v(72) > 0.5) push({ label: 'Neighbour eating', val: 0.9, color: '#5f8f3a' });
     if (v(73) > 0.5) push({ label: 'Neighbour resting', val: 0.6, color: '#8a5fa8' });
+    // Fire (v14): smoke by side, radiant heat, glow in sight, held object's heat.
+    push(bilateral(74, 75, 'Smoke', '#6b6b6b'));
+    if (v(76) > 0.03) push({ label: 'Warmth of a fire', val: Math.min(1, v(76) * 2), color: '#d0603a' });
+    if (v(77) > 0.05) push({ label: 'Fire glow ahead', val: v(77), color: '#e08a2a' });
+    if (v(78) > 0.05) push({ label: v(78) > 0.6 ? 'Holding something burning' : 'Holding something warm', val: v(78), color: '#c0492f' });
     if (v(15) > 0.5) push({ label: 'Bumped', val: 1, color: '#c07a3c' });
     if (v(16) > 0.5) push({ label: 'Just ate', val: 1, color: '#5f8f3a' });
     if (Math.abs(v(56)) > 0.2) push({ label: v(56) > 0 ? 'Uphill ahead' : 'Downhill ahead', val: Math.min(1, Math.abs(v(56))), color: '#6b625a' });
@@ -706,11 +802,37 @@ const VV = (() => {
         { name: 'froze / d', values: perDay(s.cold_deaths), color: '#c0492f', fmt: Math.round },
       ] : [];
     }
+    if (ids.fire) {
+      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
+      defs[ids.fire] = s => s.burning_cells ? [
+        { name: 'ground burning ÷ 10', values: s.burning_cells.map(v => v / 10), color: '#e08a2a', fmt: v => Math.round(v * 10) },
+        { name: 'ground fuel %', values: s.fuel.map(v => v * 100), color: '#9ac46a', fmt: Math.round },
+        { name: 'fires by lightning / d', values: perDay(s.lightning_fires), color: '#8a8fa8', fmt: Math.round },
+        { name: 'fires by a spark / d', values: perDay(s.spark_fires), color: '#c0492f', fmt: Math.round },
+        { name: 'sparks struck / d', values: perDay(s.sparks), color: '#c9a227', fmt: Math.round },
+        { name: 'burned to death / d', values: perDay(s.burn_deaths), color: '#6b2a1a', fmt: Math.round },
+        { name: 'cooked meals / d', values: perDay(s.cooked_eaten), color: '#b0702a', fmt: Math.round },
+        { name: 'nuts roasted open / d', values: perDay(s.nuts_roasted), color: '#7a5a2e', fmt: Math.round },
+        { name: 'cold ones by a fire %', values: smooth(s.near_fire_cold), color: '#3d6b8f', fmt: Math.round },
+        { name: 'carrying fire', values: s.torches, color: '#d0603a', fmt: Math.round },
+      ] : [];
+    }
+    if (ids.seeds) {
+      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
+      defs[ids.seeds] = s => s.fruit_trees ? [
+        { name: 'fruit trees', values: s.fruit_trees, color: '#c0492f', fmt: Math.round },
+        { name: 'trees', values: s.trees, color: '#2f6b2f', fmt: Math.round },
+        { name: 'grown from carried seeds / d', values: perDay(s.seeds_carried), color: '#9ac46a', fmt: Math.round },
+        { name: 'fruit calories', values: s.fruit_calories, color: '#d0603a', fmt: Math.round },
+        { name: 'nut shell hardness ×100', values: s.nut_hardness.map(v => v * 100), color: '#7a5a2e', fmt: Math.round },
+        { name: 'tree hardiness ×100', values: s.tree_hardiness.map(v => v * 100), color: '#4f9a7d', fmt: Math.round },
+      ] : [];
+    }
     if (ids.families) {
       defs[ids.families] = s => (opts.families || []).map((name, k) => s['family' + (k + 1)] ?
         { name, values: s['family' + (k + 1)], color: FAMILY_COLORS[k], fmt: Math.round } : null).filter(Boolean);
     }
-    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families, ids.land, ids.shelter]);
+    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families, ids.land, ids.shelter, ids.fire, ids.seeds]);
     const hover = {}, hidden = {}, legKey = {};
 
     const syncLegend = (id, all) => {
@@ -790,6 +912,8 @@ const VV = (() => {
     k('k-trees', c => { drawTree(c, 17, 18, 13, 0, 4, 5); drawTree(c, 36, 36, 12, 1, 0, 5); });
     k('k-meat', c => { c.fillStyle = 'hsl(355, 60%, 42%)'; for (const [x, y] of [[16, 20], [28, 16], [24, 32], [36, 30]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fill(); } });
     k('k-night', c => { drawBody(c, 26, 26, 0, 10, 150, { energy: 0.8 }); c.fillStyle = 'rgba(12, 18, 48, 0.45)'; c.fillRect(0, 0, 52, 52); });
+    k('k-fire', c => { c.fillStyle = 'rgba(58,52,46,0.55)'; c.fillRect(0, 26, 52, 26); drawFire(c, { n: 2, flame: '9000', trees: [], hot: [{ x: 38, y: 40, heat: 1, burning: 1 }] }, v => v, v => v, 1, 26); });
+    k('k-cooked', c => { for (const [x, y] of [[16, 20], [28, 16], [24, 32], [36, 30]]) { c.beginPath(); c.arc(x, y, 3.5, 0, Math.PI * 2); c.fillStyle = 'hsl(32, 70%, 45%)'; c.fill(); c.lineWidth = 1; c.strokeStyle = 'hsl(25, 60%, 20%)'; c.stroke(); } });
     k('k-cone', c => { c.beginPath(); c.moveTo(8, 26); c.arc(8, 26, 40, -0.6, 0.6); c.closePath(); c.fillStyle = hsl(150, 60, 55, 0.25); c.fill(); c.strokeStyle = hsl(150, 60, 40, 0.6); c.lineWidth = 1.5; c.stroke(); });
   }
 

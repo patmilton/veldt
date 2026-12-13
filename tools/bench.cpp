@@ -1,41 +1,89 @@
-// Controlled benchmark: one fresh world, learning on or off, summarised in
-// thirds so trends show (rising = emerging, flat or falling = accidental).
-// usage: veldt_bench DAYS SEED on|off [shelter 1|0]
+// Controlled benchmark: one fresh world, summarised in thirds so trends show
+// (rising = emerging, flat or falling = accidental).
+//
+// usage: veldt_bench DAYS SEED on|off [shelter 1|0] [key=value ...]
+//   on|off      lifetime learning
+//   key=value   overrides a Config field from the list below, e.g.
+//               learn_explore=0.1 fire=0 food_rate_end=16
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "veldt/world.hpp"
 using namespace veldt;
+
+namespace {
+#define VELDT_BENCH_FIELDS(X)                                                                                \
+    X(learn_explore) X(learn_rate) X(learn_gain) X(learn_trace) X(learn_forget) X(learn_max)              \
+    X(learn_explore_tau) X(learn_explore_old) X(spark_ignite) X(fire_dry_moisture) X(food_rate_end) X(food_rate_start) X(fruit_energy) X(nut_energy)                 \
+    X(lightning_rate) X(strike_spark_chance) X(fire_spread) X(cooked_bonus) X(seed_gut_chance)             \
+    X(tool_reward)
+#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying)
+
+bool apply_override(Config& c, const std::string& kv) {
+    const auto eq = kv.find('=');
+    if (eq == std::string::npos) return false;
+    const std::string k = kv.substr(0, eq);
+    const float v = std::strtof(kv.c_str() + eq + 1, nullptr);
+#define X(f) if (k == #f) { c.f = v; return true; }
+    VELDT_BENCH_FIELDS(X)
+#undef X
+#define X(f) if (k == #f) { c.f = v != 0.0f; return true; }
+    VELDT_BENCH_BOOLS(X)
+#undef X
+    return false;
+}
+}  // namespace
+
 int main(int argc, char** argv) {
+    if (argc < 4) {
+        std::fprintf(stderr, "usage: veldt_bench DAYS SEED on|off [shelter 1|0] [key=value ...]\n");
+        return 2;
+    }
     const int days = std::atoi(argv[1]);
     Config c; c.seed = std::strtoull(argv[2], nullptr, 10);
     c.learning = std::string(argv[3]) == "on";
-    if (argc > 4) c.shelter = std::atoi(argv[4]) != 0;
+    std::string extra;
+    for (int i = 4; i < argc; ++i) {
+        if (std::strchr(argv[i], '=')) {
+            if (!apply_override(c, argv[i])) { std::fprintf(stderr, "unknown override %s\n", argv[i]); return 2; }
+            extra += std::string(" ") + argv[i];
+        } else if (i == 4) {
+            c.shelter = std::atoi(argv[i]) != 0;
+        }
+    }
     World w(c);
     const int tpd = static_cast<int>(c.ticks_per_day());
     for (int d = 0; d < days; ++d) w.run_ticks(tpd);
     const auto& st = w.stats();
     const size_t n = st.size();
-    std::printf("seed %s learning %s shelter %d | pop_end %zu births %llu reseeds %llu\n", argv[2], argv[3], c.shelter ? 1 : 0,
-                w.creatures().size(), (unsigned long long)w.total_births(), (unsigned long long)w.total_reseeds());
-    std::printf("  third   pop  cdays  cracked smashed knocked throws drops /100cd | cold_d thirst_d felt  shelter base ratio(coldsamples) | trees died sprout nutHard learned plast\n");
+    std::printf("seed %s learning %s shelter %d%s | pop_end %zu births %llu reseeds %llu\n", argv[2], argv[3], c.shelter ? 1 : 0,
+                extra.c_str(), w.creatures().size(), (unsigned long long)w.total_births(), (unsigned long long)w.total_reseeds());
+    std::printf("  third   pop  cdays  cracked smashed knocked throws drops /100cd | hold%% | cold_d thirst_d burn_d felt  shelter base ratio(n) "
+                "| trees died sprout nutHard learned plast | fires burnt cooked nearfire seeds food/cm\n");
     for (int t = 0; t < 3; ++t) {
         const size_t a = n * t / 3, b = n * (t + 1) / 3;
         double pop = 0, cd = 0, nc = 0, ns = 0, fk = 0, th = 0, dr = 0, cold = 0, thirst = 0, felt = 0, sh = 0, base = 0, le = 0, pl = 0;
+        double hold = 0, burn = 0, fires = 0, burnt = 0, cooked = 0, nearfire = 0, seeds = 0, fpm = 0;
         int shn = 0;
         for (size_t i = a; i < b; ++i) {
             const auto& s = st[i];
             pop += s.population; nc += s.nuts_cracked; ns += s.nuts_smashed; fk += s.fruit_knocked; th += s.throws; dr += s.drops;
             cold += s.cold_deaths; thirst += s.thirst_deaths; felt += s.mean_felt_temp; le += s.mean_learned; pl += s.mean_plasticity;
+            hold += s.population ? static_cast<double>(s.holding) / s.population : 0.0;
+            burn += s.burn_deaths; fires += s.burning_cells; burnt += s.cells_ignited; cooked += s.cooked_eaten;
+            nearfire += s.near_fire_share; seeds += s.seeds_carried; fpm += s.food_per_creature_min;
             if (s.cold_creatures >= 3) { sh += s.shelter; base += s.shelter_baseline; ++shn; }
         }
         const double k = static_cast<double>(b - a);
         cd = pop / k * (days / 3.0);  // creature-days
         long died = 0, sp = 0; for (size_t i = a; i < b; ++i) { died += st[i].trees_died; sp += st[i].sprouted; }
-        std::printf("  %d     %5.1f %6.0f  %6.0f %6.0f %6.0f %6.0f %6.0f %5.2f/%4.2f/%4.2f | %5.0f %6.0f %6.2f  %5.3f %5.3f %5.2f(%d) | %3d %4ld %4ld %5.2f %5.2f %5.2f\n",
-                    t + 1, pop / k, cd, nc, ns, fk, th, dr, 100 * (nc + ns) / cd, 100 * fk / cd, 100 * dr / cd, cold, thirst, felt / k,
+        std::printf("  %d     %5.1f %6.0f  %6.0f %6.0f %6.0f %6.0f %6.0f %5.2f/%4.2f/%4.2f | %4.1f | %5.0f %6.0f %6.0f %6.2f  %5.3f %5.3f %5.2f(%d) "
+                    "| %3d %4ld %4ld %5.2f %5.2f %5.2f | %5.1f %6.0f %6.0f %5.3f %5.0f %5.2f\n",
+                    t + 1, pop / k, cd, nc, ns, fk, th, dr, 100 * (nc + ns) / cd, 100 * fk / cd, 100 * dr / cd, 100 * hold / k,
+                    cold, thirst, burn, felt / k,
                     shn ? sh / shn : 0, shn ? base / shn : 0, shn && base > 0 ? sh / base : 0, shn, st[b - 1].trees, died, sp,
-                    st[b - 1].mean_nut_hardness, le / k, pl / k);
+                    st[b - 1].mean_nut_hardness, le / k, pl / k, fires / k, burnt, cooked, nearfire / k, seeds, fpm / k);
     }
 }

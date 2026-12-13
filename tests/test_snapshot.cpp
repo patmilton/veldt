@@ -198,3 +198,36 @@ TEST(v12_world_loads_and_runs_deterministically) {
     }
     std::remove(mid.c_str());
 }
+
+// A small world saved by the v13 build (seed 77, 4 creatures, day 0.6).
+// Fire arrives: the ground gets fuel, branches become burnable, wolves get
+// the new wolves' wariness of heat.
+TEST(v13_world_loads_with_fire_and_runs_deterministically) {
+    const std::string path = std::string(VELDT_TEST_DATA) + "/world_v13.veldt";
+    std::string err;
+    auto a = World::load(path, &err);
+    CHECK(a.has_value());
+    if (!a) { std::printf("  %s\n", err.c_str()); return; }
+    CHECK(a->creatures().size() == 4 && a->trees().size() == 18 && a->objects().size() == 118);
+    CHECK(a->fire_cells() == a->config().fire_cells && a->config().fire);
+    float fuel = 0.0f;
+    for (float f : a->fuel_grid()) fuel += f;
+    CHECK(fuel > 100.0f);
+    bool branches_burn = true;
+    for (const auto& o : a->objects())
+        if (o.kind == obj::kBranch) branches_burn &= o.fuel_s > 0.0f;
+    CHECK(branches_burn);
+    for (const auto& c : a->creatures()) CHECK(c.gut_s == 0.0f && c.explore[0] == 0.0f);
+    auto b = World::load(path);
+    a->run_ticks(600);
+    b->run_ticks(300);
+    const std::string mid = (std::filesystem::temp_directory_path() / "veldt_v13_mid.veldt").string();
+    CHECK(b->save(mid));
+    auto c = World::load(mid);
+    CHECK(c.has_value());
+    if (c) {
+        c->run_ticks(300);
+        CHECK(c->hash() == a->hash());
+    }
+    std::remove(mid.c_str());
+}

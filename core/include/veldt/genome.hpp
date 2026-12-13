@@ -18,7 +18,7 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // Widened from 64 to 80 in save format v12, leaving room for shelter, fire
 // and social senses.
 constexpr int kInputs = 80;
-constexpr int kUsedInputs = 74;
+constexpr int kUsedInputs = 79;
 constexpr int kOutputs = 7;
 constexpr int kMaxHidden = 24;
 constexpr int kMinHidden = 1;
@@ -87,6 +87,13 @@ constexpr int kNeighborHeldLong = 70;
 constexpr int kNeighborHeldEdible = 71;
 constexpr int kNeighborAte = 72;
 constexpr int kNeighborResting = 73;
+// Fire (v14): smoke smelled by side (carried downwind), radiant heat felt
+// here, the glow of fire in sight, and how hot the held object is.
+constexpr int kSmokeLeft = 74;
+constexpr int kSmokeRight = 75;
+constexpr int kRadiantHeat = 76;
+constexpr int kFireGlow = 77;
+constexpr int kHeldHeat = 78;
 }  // namespace in
 
 // The 7 physical actuators from the blueprint.

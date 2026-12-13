@@ -30,7 +30,7 @@ inline const char* wolf_fields() {
 }
 
 // flags: 1 = just ate, 2 = biting, 4 = resting, 8 = wants to reproduce, 16 = calling,
-// 32 = drinking, 64 = in water.
+// 32 = drinking, 64 = in water, 128 = holding something burning, 256 = in flames.
 inline std::string frame(const World& w) {
     const Config& cfg = w.config();
     std::ostringstream s;
@@ -39,13 +39,14 @@ inline std::string frame(const World& w) {
     for (const auto& c : w.creatures()) {
         if (!first) s << ',';
         first = false;
-        const int flags = (c.ate ? 1 : 0) | (c.act[out::kBite] > 0.5f ? 2 : 0) | (c.act[out::kRest] > 0.5f ? 4 : 0) |
-                          (c.act[out::kReproduce] > 0.5f ? 8 : 0) | (c.act[out::kSignal] > 0.5f ? 16 : 0) |
-                          (c.drank ? 32 : 0) | (c.in_water ? 64 : 0);
         int held_kind = -1;
+        bool torch = false;
         if (c.held != 0)
             for (const auto& o : w.objects())
-                if (o.id == c.held) { held_kind = o.kind; break; }
+                if (o.id == c.held) { held_kind = o.kind; torch = o.fuel_s > 0.0f && o.heat >= 0.6f; break; }
+        const int flags = (c.ate ? 1 : 0) | (c.act[out::kBite] > 0.5f ? 2 : 0) | (c.act[out::kRest] > 0.5f ? 4 : 0) |
+                          (c.act[out::kReproduce] > 0.5f ? 8 : 0) | (c.act[out::kSignal] > 0.5f ? 16 : 0) |
+                          (c.drank ? 32 : 0) | (c.in_water ? 64 : 0) | (torch ? 128 : 0) | (c.in_fire ? 256 : 0);
         const float fat_cap = cfg.fat_share * c.capacity;
         s << c.id << ',' << q(c.pos.x, 10) << ',' << q(c.pos.y, 10) << ',' << q(c.heading, 100) << ','
           << q(c.radius, 100) << ',' << q(c.genome.hue, 360) << ',' << q(c.energy / c.capacity, 100) << ','
@@ -60,7 +61,7 @@ inline std::string frame(const World& w) {
     s << "],\"f\":[";
     first = true;
     for (const auto& f : w.food()) {
-        if (f.kind != 0) continue;
+        if (f.kind != 0) continue;  // raw plant food
         if (!first) s << ',';
         first = false;
         s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
@@ -68,7 +69,15 @@ inline std::string frame(const World& w) {
     s << "],\"fm\":[";  // meat
     first = true;
     for (const auto& f : w.food()) {
-        if (f.kind != 1) continue;
+        if (f.kind != food::kMeat) continue;  // raw meat
+        if (!first) s << ',';
+        first = false;
+        s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
+    }
+    s << "],\"fc\":[";  // cooked food, plant or meat (v14)
+    first = true;
+    for (const auto& f : w.food()) {
+        if (!(f.kind & food::kCooked)) continue;
         if (!first) s << ',';
         first = false;
         s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
@@ -89,6 +98,39 @@ inline std::string frame(const World& w) {
           << static_cast<int>(t.hanging);
     }
     s << "]";
+    if (w.fire_cells() > 0) {
+        // Fire (v14): ground fuel as digits (0 bare/burnt .. 9 thick), flames
+        // as digits only while something burns (0 none, 1..9), hot or burning
+        // objects (x10, y10, heat100, burning 0/1) and burning trees (x10, y10, r10).
+        const auto& fu = w.fuel_grid();
+        const auto& fl = w.flame_grid();
+        std::string d(fu.size(), '0');
+        bool any = false;
+        for (size_t i = 0; i < fu.size(); ++i) d[i] = static_cast<char>('0' + std::clamp(static_cast<int>(fu[i] * 10.0f), 0, 9));
+        s << ",\"fn\":" << w.fire_cells() << ",\"fu\":\"" << d << '"';
+        for (size_t i = 0; i < fl.size(); ++i) {
+            d[i] = fl[i] > 0.0f ? static_cast<char>('0' + std::clamp(1 + static_cast<int>(fl[i] * 9.0f), 1, 9)) : '0';
+            any |= fl[i] > 0.0f;
+        }
+        if (any) s << ",\"fl\":\"" << d << '"';
+        s << ",\"fo\":[";
+        first = true;
+        for (const auto& o : w.objects()) {
+            if (o.heat < 0.05f) continue;
+            if (!first) s << ',';
+            first = false;
+            s << q(o.pos.x, 10) << ',' << q(o.pos.y, 10) << ',' << q(o.heat, 100) << ',' << (o.fuel_s > 0.0f && o.heat >= 0.6f ? 1 : 0);
+        }
+        s << "],\"tf\":[";
+        first = true;
+        for (const auto& t : w.trees()) {
+            if (t.burning_s <= 0.0f) continue;
+            if (!first) s << ',';
+            first = false;
+            s << q(t.pos.x, 10) << ',' << q(t.pos.y, 10) << ',' << q(t.radius, 10);
+        }
+        s << ']';
+    }
     if (w.soil_cells() > 0) {
         // Soil, one digit per cell (0 dry/poor .. 9 wet/rich), rows from the top.
         auto digits = [&](const std::vector<float>& g) {
@@ -229,6 +271,28 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("learned", [](const StatsSample& x) { return std::round(x.mean_learned * 100) / 100; });
     for (int k = 0; k < 4; ++k)
         series(("family" + std::to_string(k + 1)).c_str(), [k](const StatsSample& x) { return x.family_pop[static_cast<size_t>(k)]; });
+    // Fire and seeds (v14).
+    series("burning_cells", [](const StatsSample& x) { return x.burning_cells; });
+    series("cells_ignited", [](const StatsSample& x) { return x.cells_ignited; });
+    series("lightning_fires", [](const StatsSample& x) { return x.lightning_fires; });
+    series("spark_fires", [](const StatsSample& x) { return x.spark_fires; });
+    series("sparks", [](const StatsSample& x) { return x.sparks; });
+    series("burn_deaths", [](const StatsSample& x) { return x.burn_deaths; });
+    series("cooked_eaten", [](const StatsSample& x) { return x.cooked_eaten; });
+    series("torches", [](const StatsSample& x) { return x.torches; });
+    series("near_fire", [](const StatsSample& x) { return std::round(x.near_fire_share * 1000) / 10; });
+    series("near_fire_cold", [](const StatsSample& x) {
+        if (x.near_fire_cold_share < 0.0f) return std::string("null");
+        std::ostringstream o;
+        o << std::round(x.near_fire_cold_share * 1000) / 10;
+        return o.str();
+    });
+    series("fuel", [](const StatsSample& x) { return std::round(x.mean_fuel * 100) / 100; });
+    series("seeds_carried", [](const StatsSample& x) { return x.seeds_carried; });
+    series("fruit_calories", [](const StatsSample& x) { return std::round(x.mean_fruit_calories * 10) / 10; });
+    series("fruit_trees", [](const StatsSample& x) { return x.fruit_trees; });
+    series("nuts_roasted", [](const StatsSample& x) { return x.nuts_roasted; });
+    series("tree_hardiness", [](const StatsSample& x) { return std::round(x.mean_tree_hardiness * 1000) / 1000; });
     series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
     s << '}';
     return s.str();
@@ -261,6 +325,7 @@ inline std::string world_meta(const World& w) {
       << ",\"wolves_from_day\":" << c.wolves_from_day << ",\"wolves_enabled\":" << (c.wolves_enabled ? "true" : "false")
       << ",\"creature_fields\":" << creature_fields() << ",\"wolf_fields\":" << wolf_fields()
       << ",\"reseed\":" << (c.reseed ? "true" : "false") << ",\"learning\":" << (c.learning ? "true" : "false")
+      << ",\"fire\":" << (c.fire ? "true" : "false")
       << ",\"families\":[";
     {
         int last = -1;

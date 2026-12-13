@@ -85,6 +85,12 @@ uint64_t World::add_object(uint8_t kind, Vec2 pos) {
     o.id = next_id_++;
     o.kind = kind;
     o.pos = clamp_to_world(pos, kObjectRadius[kind], nullptr);
+    if (kind == obj::kBranch) o.fuel_s = cfg_.branch_burn_s;
+    if (kind == obj::kFruit) {  // a fruit's seed; trees overwrite this with their own genes
+        o.plant[plant::kCalories] = cfg_.fruit_energy;
+        o.plant[plant::kGrowth] = 1.0f;
+        o.plant[plant::kHardiness] = 0.5f;
+    }
     if (kind == obj::kNut) {
         o.plant[plant::kCalories] = cfg_.nut_energy;
         o.plant[plant::kHardness] = cfg_.nut_hardness;
@@ -135,7 +141,8 @@ PhysicalProps object_props(const Object& o) {
     switch (o.kind) {
         case obj::kStone: return {1.0f, 0.15f, 1.0f, 0.0f};
         case obj::kBranch: return {0.35f, 1.0f, 0.5f, 0.0f};
-        case obj::kFruit: return {0.1f, 0.1f, 0.25f, 0.8f};
+        case obj::kFruit:  // richer fruit looks and smells richer (30 calories: 0.8, as before v14)
+            return {0.1f, 0.1f, 0.25f, o.plant[plant::kCalories] > 0.0f ? std::clamp(o.plant[plant::kCalories] / 37.5f, 0.2f, 1.0f) : 0.8f};
         case obj::kNut:
             return {std::clamp(o.plant[plant::kHardness], 0.0f, 1.0f), 0.1f, 0.35f,
                     std::clamp(o.plant[plant::kCalories] / 60.0f, 0.2f, 1.0f)};
@@ -211,7 +218,10 @@ void World::update_trees(float dt) {
         t.knock_cooldown_s = std::max(0.0f, t.knock_cooldown_s - dt);
         const float growth = t.plant[plant::kGrowth] * season * dt;
         if (t.kind == tree::kFruitTree) {
-            t.hanging = std::min(static_cast<float>(cfg_.max_hanging), t.hanging + cfg_.fruit_grow_rate * growth);
+            // Rich fruit costs the tree more: it ripens more slowly.
+            const float cost = t.plant[plant::kCalories] > 0.0f
+                                   ? std::pow(std::max(0.2f, t.plant[plant::kCalories] / 30.0f), cfg_.rich_fruit_cost) : 1.0f;
+            t.hanging = std::min(static_cast<float>(cfg_.max_hanging), t.hanging + cfg_.fruit_grow_rate * growth / cost);
             // Now and then a ripe fruit falls by itself.
             if (t.hanging >= 1.0f && rng_.chance(cfg_.fruit_drop_rate * std::floor(t.hanging) * dt)) {
                 t.hanging -= 1.0f;
@@ -232,6 +242,19 @@ void World::update_trees(float dt) {
     }
 }
 
+Tree World::seedling(Vec2 at, uint8_t kind, const std::array<float, 4>& seed) {
+    Tree t;
+    t.pos = at;
+    t.kind = kind;
+    t.plant = seed;
+    for (auto& gene : t.plant) gene += rng_.normal() * cfg_.plant_mutation * std::max(0.1f, std::fabs(gene));
+    t.plant[plant::kHardness] = kind == tree::kFruitTree ? 0.0f : std::clamp(t.plant[plant::kHardness], 0.0f, 1.0f);
+    t.plant[plant::kGrowth] = std::clamp(t.plant[plant::kGrowth], 0.2f, 2.0f);
+    t.plant[plant::kHardiness] = std::clamp(t.plant[plant::kHardiness], 0.0f, 1.0f);
+    t.plant[plant::kCalories] = std::clamp(t.plant[plant::kCalories], 5.0f, 120.0f);
+    return t;
+}
+
 void World::smash_nut(Object& nut) {
     nut.alive = false;
     // The kernel falls out in pieces, as plant food.
@@ -245,6 +268,7 @@ void World::add_new_features() {
     if (objects_.empty()) scatter_objects();
     if (trees_.empty()) place_trees();
     if (moisture_.empty()) init_soil();
+    if (fuel_.empty()) init_fire();
     for (auto& c : creatures_) {
         c.hydration = 1.0f;
         c.body_temp = 0.0f;
@@ -264,7 +288,12 @@ Object* World::find_object(uint64_t id) {
 
 float World::food_energy_for(const Creature& c, uint8_t food_kind) const {
     const float d = c.genome.diet;
-    return food_kind == 1 ? cfg_.meat_energy * (0.3f + 0.7f * d) : cfg_.food_energy * (1.1f - 0.5f * d);
+    // Cooking unlocks more of the food, and makes meat easier on a plant
+    // eater's gut.
+    if (food_kind & food::kCooked)
+        return (1.0f + cfg_.cooked_bonus) * ((food_kind & food::kMeat) ? cfg_.meat_energy * (0.6f + 0.4f * d)
+                                                                       : cfg_.food_energy * (1.1f - 0.5f * d));
+    return (food_kind & food::kMeat) ? cfg_.meat_energy * (0.3f + 0.7f * d) : cfg_.food_energy * (1.1f - 0.5f * d);
 }
 
 // ---------------------------------------------------------------------------
@@ -290,6 +319,7 @@ void World::update_objects(float dt) {
     }
     const float fruit_life = cfg_.seconds_per_day;
     for (auto& o : objects_) {
+        if (!o.alive) continue;  // eaten, roasted or burnt this tick
         o.age_s += dt;
         if (o.kind == obj::kFruit && o.age_s > fruit_life && o.held_by == 0) {
             o.alive = false;
@@ -302,16 +332,7 @@ void World::update_objects(float dt) {
                         static_cast<int>(trees_.size()) < cfg_.max_trees && !in_water(o.pos);
             for (const auto& t : trees_) room = room && (t.pos - o.pos).len2() > 36.0f;
             if (room && rng_.chance(cfg_.fruit_sprout_chance * lushness(o.pos))) {
-                Tree t;
-                t.pos = o.pos;
-                t.kind = tree::kFruitTree;
-                t.plant = o.plant;
-                for (auto& gene : t.plant) gene += rng_.normal() * cfg_.plant_mutation * std::max(0.1f, std::fabs(gene));
-                t.plant[plant::kHardness] = 0.0f;
-                t.plant[plant::kGrowth] = std::clamp(t.plant[plant::kGrowth], 0.2f, 2.0f);
-                t.plant[plant::kHardiness] = std::clamp(t.plant[plant::kHardiness], 0.0f, 1.0f);
-                t.plant[plant::kCalories] = std::clamp(t.plant[plant::kCalories], 5.0f, 120.0f);
-                trees_.push_back(t);
+                trees_.push_back(seedling(o.pos, tree::kFruitTree, o.plant));
                 ++win_sprouted_;
             }
         }
@@ -322,16 +343,7 @@ void World::update_objects(float dt) {
             bool room = static_cast<int>(trees_.size()) < cfg_.max_trees && !in_water(o.pos);
             for (const auto& t : trees_) room &= (t.pos - o.pos).len2() > 36.0f;
             if (room && rng_.chance(cfg_.sprout_chance * lushness(o.pos))) {
-                Tree t;
-                t.pos = o.pos;
-                t.kind = tree::kNutTree;
-                t.plant = o.plant;
-                for (auto& gene : t.plant) gene += rng_.normal() * cfg_.plant_mutation * std::max(0.1f, std::fabs(gene));
-                t.plant[plant::kHardness] = std::clamp(t.plant[plant::kHardness], 0.0f, 1.0f);
-                t.plant[plant::kGrowth] = std::clamp(t.plant[plant::kGrowth], 0.2f, 2.0f);
-                t.plant[plant::kHardiness] = std::clamp(t.plant[plant::kHardiness], 0.0f, 1.0f);
-                t.plant[plant::kCalories] = std::clamp(t.plant[plant::kCalories], 5.0f, 120.0f);
-                trees_.push_back(t);
+                trees_.push_back(seedling(o.pos, tree::kNutTree, o.plant));
                 ++win_sprouted_;
             }
         }
@@ -362,6 +374,18 @@ void World::update_objects(float dt) {
                 ++win_stone_hits_;
                 break;
             }
+            if (o.thrown_by == 0) continue;
+            // Stone thrown on stone can strike a spark.
+            if (fire_n_ && props.hardness >= 0.7f && props.mass >= 0.6f)
+                for (auto& t : objects_) {
+                    if (&t == &o || t.held_by != 0 || !t.alive || t.kind != obj::kStone) continue;
+                    const float r = kObjectRadius[o.kind] + kObjectRadius[t.kind];
+                    if ((t.pos - o.pos).len2() > r * r) continue;
+                    if (rng_.chance(0.3f * std::min(1.0f, impact))) spark(o.pos);
+                    o.vel = o.vel * -0.3f;
+                    o.thrown_by = 0;
+                    break;
+                }
             if (o.thrown_by == 0) continue;
             // A thrown object cracks a nut it lands on if it hits harder
             // than the shell.
@@ -540,6 +564,11 @@ void World::body_upkeep(Creature& c, float dt) {
         c.windbreak = sh.windbreak;
         c.enclosure = sh.enclosure;
         c.felt_temp = felt_temp(c.pos, sh);
+        // A fire's radiant heat warms whoever is near it.
+        if (fire_n_) {
+            c.fire_heat = fire_heat_at(c.pos);
+            c.felt_temp += cfg_.fire_warmth * c.fire_heat;
+        }
         const float target = c.felt_temp + (g.coat - 0.3f) + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
                              cfg_.huddle_warmth * static_cast<float>(std::min(touching, 3));
         float rate = cfg_.body_heat_rate;
@@ -550,6 +579,23 @@ void World::body_upkeep(Creature& c, float dt) {
         if (c.body_temp < -0.3f) extra_cost += cfg_.cold_cost * (-0.3f - c.body_temp) * fade;
         // Too cold for too long hurts.
         if (cfg_.shelter && c.body_temp < cfg_.frost_temp) c.health -= cfg_.frost_dps * (cfg_.frost_temp - c.body_temp) * fade * dt;
+    }
+
+    // Flames burn.
+    c.in_fire = false;
+    if (fire_n_) {
+        const float f = flames_at(c.pos, c.radius);
+        if (f > 0.15f) {
+            c.in_fire = true;
+            c.health -= cfg_.burn_dps * f * dt;
+            c.pain = 1.0f;
+            if (cfg_.temperature) c.body_temp = std::min(1.5f, c.body_temp + f * dt);
+        }
+    }
+    // A seed eaten with a fruit passes after a while, wherever the creature is.
+    if (c.gut_s > 0.0f) {
+        c.gut_s -= dt;
+        if (c.gut_s <= 0.0f) sprout_gut_seed(c);
     }
 
     // Thirst, worse when hot.

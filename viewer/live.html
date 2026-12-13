@@ -38,6 +38,8 @@
         <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
         <label class="check" title="When on, the world is never refilled from its best past creatures, so they can die out"><input type="checkbox" id="extinction"> Allow extinction</label>
         <label class="check" title="When on, creatures learn during their lives from what felt good or bad. What they learn is not passed on; only the learning gene is."><input type="checkbox" id="learning"> Lifetime learning</label>
+        <label class="check" title="When on, dry ground can burn: lightning in summer storms and sparks from stone struck on stone light it, and it spreads with the wind."><input type="checkbox" id="fire"> Fire</label>
+        <button id="lightning" title="Strike lightning at a random spot. It only catches if the ground there is dry, or it hits a tree.">Strike lightning</button>
       </div>
       <div class="extinct" id="extinct" hidden></div>
       <div class="readout">
@@ -67,6 +69,8 @@
         <canvas id="k-soil" width="52" height="52"></canvas><span><b>Greener ground</b> is wet, fertile soil where plants grow best; <b>tan ground</b> is dry. Water keeps the ground near ponds wet, summers and droughts dry it out, and grazing wears the soil down while dung and rotting food build it back up. The <b>wind</b> arrow (top right) shows where scent drifts; wind also chills exposed hilltops.</span>
         <canvas id="k-trees" width="52" height="52"></canvas><span><b>Trees.</b> Fruit trees (red dots: ripe fruit up high) grow by the water. A little fruit falls by itself; biting at the tree with a branch in the mouth knocks more down. Nut trees (darker) grow on open ground and drop nuts.</span>
         <canvas id="k-meat" width="52" height="52"></canvas><span><b>Dark red specks</b> are meat, left where a wolf or grazer died. How much it is worth depends on a creature's diet gene.</span>
+        <canvas id="k-fire" width="52" height="52"></canvas><span><b>Flames</b> glow orange and spread over dry grass with the wind; <b>grey ground</b> has burnt and grows back slowly. A glowing branch is burning; a reddish stone is still hot from a fire.</span>
+        <canvas id="k-cooked" width="52" height="52"></canvas><span><b>Golden-brown specks</b> are cooked food: pellets and meat that lay in a fire, and nuts the heat split open. Cooked food gives half as much energy again.</span>
         <canvas id="k-night" width="52" height="52"></canvas><span><b>Darker map</b> means night. Each simulated day has one. At night creatures see less far, and wolves see better than they do.</span>
         <canvas id="k-cone" width="52" height="52"></canvas><span><b>Shaded wedge</b> (selected creature only) is what it can see. Its dotted line is where it has been.</span>
       </div>
@@ -122,6 +126,7 @@
         <button type="button" data-tab="predators">Predators &amp; social</button>
         <button type="button" data-tab="bodies">Bodies &amp; genes</button>
         <button type="button" data-tab="tools">Tools &amp; species</button>
+        <button type="button" data-tab="fire">Fire &amp; plants</button>
         <button type="button" data-tab="all">All</button>
       </div>
       <p class="explain" style="margin-bottom:12px">Hover any chart for values. Click a legend pill to hide or show a line; double-click to solo it.</p>
@@ -178,6 +183,18 @@
         <canvas class="chart" id="c-shelter"></canvas>
         <div class="legend"></div>
       </div>
+      <div class="chart-block" data-tab="fire">
+        <h2>Fire</h2>
+        <p class="explain">Dry ground carries fuel (grass and litter). Lightning in summer storms and sparks from a hard stone struck on another stone can light it; it spreads to dry neighbours, fastest downwind, eats its fuel and dies out, leaving ash that feeds the soil. Fire warms whoever is near it, burns whoever stands in it, and cooks food lying in it. Sparks struck and fires lit by sparks only rise if creatures strike stones more; "cold ones by a fire" above zero in winter would mean creatures seek out a fire's warmth.</p>
+        <canvas class="chart" id="c-fire"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="fire">
+        <h2>Seeds carried and plants evolving</h2>
+        <p class="explain">A fruit eaten whole carries its seed in the gut; it comes out a while later wherever the creature has wandered and may grow into a fruit tree like its parent, give or take a little. Richer fruit costs its tree more to ripen. If creatures prefer rich fruit and spread its seeds, fruit calories should rise: plant breeding without anyone meaning to.</p>
+        <canvas class="chart" id="c-seeds"></canvas>
+        <div class="legend"></div>
+      </div>
       <div class="chart-block" data-tab="overview">
         <h2>Food eaten per creature per minute</h2>
         <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
@@ -196,7 +213,7 @@ let selected = null, zoomed = false, view = null, connected = false;
 let lastNotice = null, worldNumber = null, lastHighlightsCount = -1;
 let brainData = null, highlights = [], activeTab = 'overview';
 const trail = [];   // recent positions of the selected creature
-const HL_COLORS = { wolf: '#c0492f', hunt: '#8a5a3c', tool: '#c07a3c', species: '#4f9a7d', weather: '#3d6b8f', gen: '#8a5fa8', pop: '#5f8f3a', warn: '#c9a227', extinct: '#c0492f', shelter: '#2f6b2f' };
+const HL_COLORS = { wolf: '#c0492f', hunt: '#8a5a3c', tool: '#c07a3c', species: '#4f9a7d', weather: '#3d6b8f', gen: '#8a5fa8', pop: '#5f8f3a', warn: '#c9a227', extinct: '#c0492f', shelter: '#2f6b2f', fire: '#e0702a', plant: '#7aa83a' };
 
 async function getJSON(url, opts) {
   const r = await fetch(url, { cache: 'no-store', ...opts });
@@ -209,7 +226,7 @@ async function start() {
   meta = await getJSON('/api/meta');
   const s = await getJSON('/api/stats?from=0');
   stats = s.stats;
-  charts = VV.charts({ families: 'c-families', pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', body: 'c-body', objects: 'c-objects', land: 'c-land', shelter: 'c-shelter', genesLegend: 'gene-legend' }, () => stats, { families: meta.families });
+  charts = VV.charts({ families: 'c-families', pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', body: 'c-body', objects: 'c-objects', land: 'c-land', shelter: 'c-shelter', fire: 'c-fire', seeds: 'c-seeds', genesLegend: 'gene-legend' }, () => stats, { families: meta.families });
   setupFamilies();
   refreshWorlds();
   refreshHighlights();
@@ -279,6 +296,7 @@ function showStatus() {
   for (const b of $('speeds').children) b.classList.toggle('on', !s.paused && +b.dataset.x === s.speed);
   $('extinction').checked = !s.reseed;
   if (s.learning != null) { $('learning').checked = s.learning; meta.learning = s.learning; }
+  if (s.fire != null) { $('fire').checked = s.fire; meta.fire = s.fire; }
   $('extinct').hidden = !(s.extinct_day >= 0);
   if (s.extinct_day >= 0) $('extinct').textContent = `The creatures died out on day ${s.extinct_day.toFixed(1)}. Start a new world below, perhaps from a saved family.`;
   if (s.notice !== lastNotice) { lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); refreshWorlds(); }
@@ -405,6 +423,8 @@ $('save').onclick = () => control('save');
 $('assay').onclick = () => control('assay');
 $('extinction').onchange = e => control('extinction', `&on=${e.target.checked ? 1 : 0}`);
 $('learning').onchange = e => control('learning', `&on=${e.target.checked ? 1 : 0}`);
+$('fire').onchange = e => control('fire', `&on=${e.target.checked ? 1 : 0}`);
+$('lightning').onclick = () => control('lightning', '');
 const saveAs = by => {
   if (selected == null) return;
   const name = prompt(by === 'species' ? 'Name for this species:' : 'Name for this family:', `Day ${Math.floor(curr.t / (meta.ticks_per_second * meta.seconds_per_day))} ${by}`);

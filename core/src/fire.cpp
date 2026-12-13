@@ -1,0 +1,426 @@
+// Fire (save format v14): ground fuel and flames on a fine grid, lightning,
+// sparks, spread with wind and dryness, burning branches and trees, hot
+// stones, cooking, roasting, ash, radiant heat and smoke.
+//
+// Nothing here is a behaviour. Fire is a physical process; whatever
+// creatures do with it (keep away, warm up beside it, eat what it cooked,
+// carry a burning branch) is up to their brains.
+
+#include <algorithm>
+#include <cmath>
+
+#include "veldt/world.hpp"
+
+namespace veldt {
+
+namespace {
+constexpr float kIgnite = 0.6f;    // an object this hot catches fire if it can burn
+constexpr float kNewFlame = 0.3f;  // a freshly lit cell
+constexpr int kSmokeBlock = 4;     // smoke and glow are summed over blocks of 4 x 4 cells
+}  // namespace
+
+void World::init_fire() {
+    fuel_.clear();
+    flame_.clear();
+    heat_.clear();
+    fire_src_.clear();
+    smoke_src_.clear();
+    fire_n_ = 0;
+    fire_timer_ = 0.0f;
+    if (!cfg_.fire) return;
+    fire_n_ = std::max(8, cfg_.fire_cells);
+    const size_t n = static_cast<size_t>(fire_n_ * fire_n_);
+    fuel_.assign(n, 0.0f);
+    flame_.assign(n, 0.0f);
+    const float cell = cfg_.world_size / static_cast<float>(fire_n_);
+    for (int j = 0; j < fire_n_; ++j)
+        for (int i = 0; i < fire_n_; ++i) {
+            const Vec2 c{(static_cast<float>(i) + 0.5f) * cell, (static_cast<float>(j) + 0.5f) * cell};
+            // Grass and litter: thickest on lush ground, none in water.
+            fuel_[static_cast<size_t>(j * fire_n_ + i)] = in_water(c) ? 0.0f : 0.3f + 0.7f * lushness(c);
+        }
+    rebuild_fire_sources();
+}
+
+void World::set_fire(bool on) {
+    cfg_.fire = on;
+    if (!on) {
+        init_fire();  // clears everything
+        for (auto& o : objects_) o.heat = 0.0f;
+        for (auto& t : trees_) t.burning_s = 0.0f;
+    } else if (!fire_n_) {
+        init_fire();
+    }
+}
+
+int World::fire_cell_of(Vec2 p) const {
+    if (!fire_n_) return -1;
+    const float cell = cfg_.world_size / static_cast<float>(fire_n_);
+    const int i = std::clamp(static_cast<int>(p.x / cell), 0, fire_n_ - 1);
+    const int j = std::clamp(static_cast<int>(p.y / cell), 0, fire_n_ - 1);
+    return j * fire_n_ + i;
+}
+
+float World::dryness(Vec2 p) const {
+    // Dry soil burns; wet soil does not. Winter is damp.
+    const float m = moisture(p);
+    const float wet = cfg_.fire_dry_moisture;
+    float d = std::clamp((wet - m) / 0.3f, 0.0f, 1.0f);
+    d *= 1.0f - 0.5f * std::max(0.0f, -warmth());
+    return d;
+}
+
+float World::fire_heat_at(Vec2 p) const {
+    if (!fire_n_ || heat_.empty()) return 0.0f;
+    // Bilinear between cell centres.
+    const float cell = cfg_.world_size / static_cast<float>(fire_n_);
+    const float gx = std::clamp(p.x / cell - 0.5f, 0.0f, static_cast<float>(fire_n_ - 1) - 1e-3f);
+    const float gy = std::clamp(p.y / cell - 0.5f, 0.0f, static_cast<float>(fire_n_ - 1) - 1e-3f);
+    const int i = static_cast<int>(gx), j = static_cast<int>(gy);
+    const float fx = gx - static_cast<float>(i), fy = gy - static_cast<float>(j);
+    auto at = [&](int a, int b) { return heat_[static_cast<size_t>(b * fire_n_ + a)]; };
+    const float top = at(i, j) + (at(i + 1, j) - at(i, j)) * fx;
+    const float bot = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * fx;
+    return std::clamp(top + (bot - top) * fy, 0.0f, 1.0f);
+}
+
+bool World::ignite(Vec2 p) {
+    if (!fire_n_) return false;
+    // A tree is the tallest thing around: lightning finds it first.
+    for (auto& t : trees_) {
+        if (t.burning_s > 0.0f || (t.pos - p).len2() > t.radius * t.radius) continue;
+        t.burning_s = cfg_.tree_burn_s;
+        return true;
+    }
+    const int k = fire_cell_of(p);
+    if (k < 0 || in_water(p) || fuel_[static_cast<size_t>(k)] * dryness(p) < 0.02f) return false;
+    if (flame_[static_cast<size_t>(k)] < kNewFlame) flame_[static_cast<size_t>(k)] = kNewFlame;
+    return true;
+}
+
+bool World::spark(Vec2 p) {
+    ++win_sparks_;
+    if (!fire_n_) return false;
+    // Tinder: dry grass under the spark.
+    const int k = fire_cell_of(p);
+    if (k >= 0 && !in_water(p) && flame_[static_cast<size_t>(k)] <= 0.0f) {
+        // (A new world's grass is green while its first creatures find
+        // their feet: sparks and lightning take hold only as its
+        // curriculum ends.)
+        const float tinder = fuel_[static_cast<size_t>(k)] * dryness(p) * curriculum();
+        if (tinder > 0.02f && rng_.chance(cfg_.spark_ignite * tinder)) {
+            flame_[static_cast<size_t>(k)] = kNewFlame;
+            ++win_spark_fires_;
+            return true;
+        }
+    }
+    // Or a dead branch right beside it (dead wood is dry in any season).
+    for (auto& o : objects_) {
+        if (o.fuel_s <= 0.0f || o.heat >= kIgnite || (o.pos - p).len2() > 0.8f * 0.8f) continue;
+        if (in_water(o.pos)) continue;
+        if (rng_.chance(0.25f * cfg_.spark_ignite * curriculum())) {
+            o.heat = 1.0f;
+            ++win_spark_fires_;
+            return true;
+        }
+        break;
+    }
+    return false;
+}
+
+void World::update_fire(float dt) {
+    if (!fire_n_) return;
+    const float cell = cfg_.world_size / static_cast<float>(fire_n_);
+    auto centre = [&](int i, int j) { return Vec2{(static_cast<float>(i) + 0.5f) * cell, (static_cast<float>(j) + 0.5f) * cell}; };
+
+    // 1. Lightning: summer storms, more in a drought. Never in winter, and
+    //    held back while a new world's first creatures find their feet.
+    {
+        const float storm = std::max(0.0f, warmth()) * (year_event_ == 1 ? 2.0f : 1.0f) * curriculum();
+        if (storm > 0.0f && rng_.chance(cfg_.lightning_rate * storm * dt)) {
+            const Vec2 p{rng_.range(0.0f, cfg_.world_size), rng_.range(0.0f, cfg_.world_size)};
+            bool lit = false;
+            for (auto& t : trees_)
+                if (t.burning_s <= 0.0f && (t.pos - p).len2() <= t.radius * t.radius) {
+                    if (rng_.chance(0.6f * (1.0f - 0.5f * std::clamp(t.plant[plant::kHardiness], 0.0f, 1.0f)))) {
+                        t.burning_s = cfg_.tree_burn_s;
+                        lit = true;
+                    }
+                    break;
+                }
+            const int k = fire_cell_of(p);
+            if (!lit && !in_water(p) && rng_.chance(std::min(1.0f, 2.0f * fuel_[static_cast<size_t>(k)] * dryness(p)))) {
+                flame_[static_cast<size_t>(k)] = std::max(flame_[static_cast<size_t>(k)], kNewFlame);
+                lit = true;
+            }
+            if (lit) ++win_lightning_fires_;
+        }
+    }
+
+    // 2. Burning objects and trees light the ground under them.
+    for (const auto& o : objects_) {
+        if (o.fuel_s <= 0.0f || o.heat < kIgnite) continue;
+        const int k = fire_cell_of(o.pos);
+        if (flame_[static_cast<size_t>(k)] > 0.0f || in_water(o.pos)) continue;
+        const float tinder = fuel_[static_cast<size_t>(k)] * dryness(o.pos);
+        if (tinder > 0.02f && rng_.chance(std::min(1.0f, 0.3f * tinder * dt))) {
+            flame_[static_cast<size_t>(k)] = kNewFlame;
+            ++win_cells_ignited_;
+        }
+    }
+    for (const auto& t : trees_) {
+        if (t.burning_s <= 0.0f) continue;
+        const int k = fire_cell_of(t.pos);
+        if (flame_[static_cast<size_t>(k)] <= 0.0f && fuel_[static_cast<size_t>(k)] > 0.05f) {
+            flame_[static_cast<size_t>(k)] = kNewFlame;
+            ++win_cells_ignited_;
+        }
+    }
+
+    // 3. Flames eat fuel, leave ash and spread to dry, fuelled neighbours,
+    //    readily downwind and hardly upwind. Computed into a copy so the
+    //    sweep order does not bias the spread.
+    const Vec2 wv = wind();
+    std::vector<float> next = flame_;
+    for (int j = 0; j < fire_n_; ++j)
+        for (int i = 0; i < fire_n_; ++i) {
+            const size_t k = static_cast<size_t>(j * fire_n_ + i);
+            const float f = flame_[k];
+            const Vec2 c = centre(i, j);
+            if (f <= 0.0f) {
+                // Grass grows back, fastest on lush ground.
+                fuel_[k] = std::min(1.0f, fuel_[k] + cfg_.fuel_regrow * lushness(c) * (1.0f - fuel_[k]) * dt);
+                if (in_water(c)) fuel_[k] = 0.0f;
+                continue;
+            }
+            const float burnt = std::min(fuel_[k], cfg_.fuel_burn_rate * f * dt);
+            fuel_[k] -= burnt;
+            enrich(c, cfg_.ash_fertility * burnt);
+            const float dry = dryness(c);
+            if (fuel_[k] <= 0.02f || dry <= 0.02f) { next[k] = 0.0f; continue; }  // burnt out, or too damp to go on
+            // A full, dry cell burns fiercely; thin or damp fuel smoulders.
+            next[k] = std::clamp(std::min(1.0f, 2.5f * fuel_[k]) * (0.4f + 0.6f * dry), 0.15f, 1.0f);
+            for (int dj = -1; dj <= 1; ++dj)
+                for (int di = -1; di <= 1; ++di) {
+                    if (!di && !dj) continue;
+                    const int ni = i + di, nj = j + dj;
+                    if (ni < 0 || nj < 0 || ni >= fire_n_ || nj >= fire_n_) continue;
+                    const size_t nk = static_cast<size_t>(nj * fire_n_ + ni);
+                    if (flame_[nk] > 0.0f || next[nk] > 0.0f) continue;
+                    const Vec2 nc = centre(ni, nj);
+                    const float tinder = fuel_[nk] * dryness(nc);
+                    if (tinder < 0.05f) continue;
+                    const float diag = (di && dj) ? 0.7f : 1.0f;
+                    const Vec2 dir = Vec2{static_cast<float>(di), static_cast<float>(dj)} * (diag < 1.0f ? 0.70710678f : 1.0f);
+                    const float along = dir.dot(wv);
+                    const float wf = std::max(0.1f, 1.0f + cfg_.fire_wind * std::max(0.0f, along) - 1.5f * std::max(0.0f, -along));
+                    if (rng_.chance(std::min(1.0f, cfg_.fire_spread * f * tinder * tinder * 2.0f * wf * diag * dt))) {
+                        next[nk] = kNewFlame;
+                        ++win_cells_ignited_;
+                    }
+                }
+        }
+    flame_.swap(next);
+
+    // 4. Objects heat up in fire and cool after. Branches catch and burn
+    //    away; stones hold their heat; fruit cooks; nuts roast open.
+    std::vector<Vec2> burning;
+    for (const auto& o : objects_)
+        if (o.fuel_s > 0.0f && o.heat >= kIgnite) burning.push_back(o.pos);
+    for (auto& t : trees_)
+        if (t.burning_s > 0.0f) burning.push_back(t.pos);
+    for (auto& o : objects_) {
+        if (!o.alive) continue;
+        float around = flame_[static_cast<size_t>(fire_cell_of(o.pos))];
+        for (const Vec2& b : burning) {
+            const float d2 = (b - o.pos).len2();
+            if (d2 > 1e-6f && d2 < 1.3f * 1.3f) around = std::max(around, 0.8f);
+        }
+        const bool wet = in_water(o.pos);
+        if (wet) around = 0.0f;
+        if (o.fuel_s > 0.0f) {  // wood
+            if (o.heat >= kIgnite && !wet) {
+                o.heat = 1.0f;
+                o.fuel_s -= dt;
+                if (o.fuel_s <= 0.0f) {
+                    o.alive = false;  // burnt to ash
+                    enrich(o.pos, 0.05f);
+                    if (o.held_by != 0)
+                        for (auto& c : creatures_)
+                            if (c.id == o.held_by) c.held = 0;
+                }
+            } else {
+                o.heat = wet ? 0.0f : o.heat + (around - o.heat) * std::min(1.0f, dt / 4.0f);
+            }
+            continue;
+        }
+        // Everything else warms toward the fire around it and cools slowly
+        // (stones slowest).
+        if (around > o.heat) o.heat += (around - o.heat) * std::min(1.0f, dt / (o.kind == obj::kStone ? 20.0f : 5.0f));
+        else o.heat -= o.heat * std::min(1.0f, dt / (wet ? 5.0f : o.kind == obj::kStone ? cfg_.stone_cool_s : 30.0f));
+        if (o.kind == obj::kFruit && o.heat > 0.5f && cfg_.cooking) o.cooked = 1;
+        if (o.kind == obj::kNut && o.heat > 0.5f && o.held_by == 0) {
+            // The shell splits in the heat and the kernel falls out roasted.
+            const size_t before = food_.size();
+            smash_nut(o);
+            if (cfg_.cooking)
+                for (size_t k = before; k < food_.size(); ++k) food_[k].kind |= food::kCooked;
+            ++win_nuts_roasted_;
+            continue;
+        }
+        if ((o.kind == obj::kFruit) && around > 0.3f && o.held_by == 0 && rng_.chance(cfg_.burn_up_rate * around * dt)) o.alive = false;
+    }
+
+    // 5. Trees catch from flames below; a burning tree burns out and dies,
+    //    unless it is hardy (and lucky).
+    for (auto& t : trees_) {
+        const int k = fire_cell_of(t.pos);
+        const float f = flame_[static_cast<size_t>(k)];
+        const float hardy = std::clamp(t.plant[plant::kHardiness], 0.0f, 1.0f);
+        if (t.burning_s <= 0.0f) {
+            if (f > 0.4f && rng_.chance(std::min(1.0f, 0.15f * f * (1.0f - 0.6f * hardy) * (0.3f + 0.7f * dryness(t.pos)) * dt)))
+                t.burning_s = cfg_.tree_burn_s;
+            continue;
+        }
+        t.burning_s -= dt;
+        t.hanging = 0.0f;
+        if (t.burning_s <= 0.0f) {
+            t.burning_s = 0.0f;
+            if (rng_.chance(1.0f - 0.7f * hardy)) {
+                t.alive = false;
+                enrich(t.pos, 0.2f);
+                ++win_trees_died_;
+            }
+        }
+    }
+    std::erase_if(trees_, [](const Tree& t) { return !t.alive; });
+
+    // 6. Food lying in flames cooks, and some burns away.
+    for (auto& fd : food_) {
+        if (!fd.alive) continue;
+        const float f = flame_[static_cast<size_t>(fire_cell_of(fd.pos))];
+        if (f <= 0.1f) continue;
+        if (cfg_.cooking && !(fd.kind & food::kCooked) && rng_.chance(std::min(1.0f, 0.5f * f * dt))) fd.kind |= food::kCooked;
+        if (rng_.chance(cfg_.burn_up_rate * f * dt)) fd.alive = false;
+    }
+
+}
+
+void World::rebuild_fire_sources() {
+    fire_src_.clear();
+    smoke_src_.clear();
+    if (!fire_n_) return;
+    const float cell = cfg_.world_size / static_cast<float>(fire_n_);
+    for (int j = 0; j < fire_n_; ++j)
+        for (int i = 0; i < fire_n_; ++i) {
+            const float f = flame_[static_cast<size_t>(j * fire_n_ + i)];
+            if (f > 0.0f) fire_src_.push_back({{(static_cast<float>(i) + 0.5f) * cell, (static_cast<float>(j) + 0.5f) * cell}, f});
+        }
+    for (const auto& o : objects_) {
+        if (!o.alive || o.heat < 0.05f) continue;
+        // A burning branch is a small fire; a hot stone a gentle stove.
+        fire_src_.push_back({o.pos, o.fuel_s > 0.0f && o.heat >= kIgnite ? 0.8f : 0.4f * o.heat});
+    }
+    for (const auto& t : trees_)
+        if (t.burning_s > 0.0f) fire_src_.push_back({t.pos, 1.5f});
+
+    // Radiant heat at each cell centre.
+    heat_.assign(static_cast<size_t>(fire_n_ * fire_n_), 0.0f);
+    const float R = cfg_.fire_heat_range;
+    const int reach = static_cast<int>(std::ceil(R / cell)) + 1;
+    for (const auto& s : fire_src_) {
+        const int ci = static_cast<int>(s.pos.x / cell), cj = static_cast<int>(s.pos.y / cell);
+        for (int j = std::max(0, cj - reach); j <= std::min(fire_n_ - 1, cj + reach); ++j)
+            for (int i = std::max(0, ci - reach); i <= std::min(fire_n_ - 1, ci + reach); ++i) {
+                const Vec2 c{(static_cast<float>(i) + 0.5f) * cell, (static_cast<float>(j) + 0.5f) * cell};
+                const float d = (c - s.pos).len();
+                if (d >= R) continue;
+                const float k = 1.0f - d / R;
+                heat_[static_cast<size_t>(j * fire_n_ + i)] += s.heat * k * k;
+            }
+    }
+    // Smoke and glow: flames summed over coarse blocks, so a big fire costs
+    // the senses no more than a small one.
+    const int nb = (fire_n_ + kSmokeBlock - 1) / kSmokeBlock;
+    std::vector<float> sum(static_cast<size_t>(nb * nb), 0.0f);
+    std::vector<Vec2> at(static_cast<size_t>(nb * nb));
+    for (const auto& s : fire_src_) {
+        if (s.heat < 0.15f) continue;  // a warm stone gives no smoke
+        const int bi = std::clamp(static_cast<int>(s.pos.x / (cell * kSmokeBlock)), 0, nb - 1);
+        const int bj = std::clamp(static_cast<int>(s.pos.y / (cell * kSmokeBlock)), 0, nb - 1);
+        const size_t b = static_cast<size_t>(bj * nb + bi);
+        at[b] += s.pos * s.heat;
+        sum[b] += s.heat;
+    }
+    for (size_t b = 0; b < sum.size(); ++b)
+        if (sum[b] > 0.0f) smoke_src_.push_back({at[b] * (1.0f / sum[b]), sum[b]});
+}
+
+void World::fire_senses(const Creature& c, std::array<float, kInputs>& x) const {
+    if (!fire_n_) return;
+    x[in::kRadiantHeat] = std::clamp(c.fire_heat, 0.0f, 1.0f);
+    if (c.held != 0)
+        for (const auto& o : objects_)
+            if (o.id == c.held) { x[in::kHeldHeat] = std::clamp(o.heat, 0.0f, 1.0f); break; }
+    if (smoke_src_.empty()) return;
+    const Vec2 fwd = Vec2::from_angle(c.heading);
+    const Vec2 left{-fwd.y, fwd.x};
+    // Smoke drifts downwind: smelled as if from further downwind than the
+    // flames themselves.
+    const Vec2 drift = wind() * (3.0f * cfg_.wind_scent);
+    const float R = cfg_.smoke_range;
+    const float glow_range = 2.0f * c.genome.vision;
+    const float half_fov = cfg_.fov * 0.5f;
+    float sl = 0.0f, sr = 0.0f, glow = 0.0f;
+    for (const auto& s : smoke_src_) {
+        const Vec2 d = s.pos + drift - c.pos;
+        const float dist = std::sqrt(d.len2());
+        if (dist < R) {
+            const float strength = s.heat * (1.0f - dist / R);
+            const float side = dist > 1e-4f ? d.dot(left) / dist : 0.0f;
+            const float ahead = dist > 1e-4f ? d.dot(fwd) / dist : 1.0f;
+            const float lean = ahead > 0.0f ? side : (side >= 0.0f ? 1.0f : -1.0f);
+            sl += strength * 0.5f * (1.0f + lean);
+            sr += strength * 0.5f * (1.0f - lean);
+        }
+        // Flames glow: seen ahead, from twice as far as ordinary sight, by
+        // night as well as by day.
+        const Vec2 g = s.pos - c.pos;
+        const float gd = std::sqrt(g.len2());
+        if (gd < glow_range && std::fabs(std::atan2(g.dot(left), g.dot(fwd))) < half_fov)
+            glow = std::max(glow, std::min(1.0f, s.heat) * (1.0f - gd / glow_range));
+    }
+    x[in::kSmokeLeft] = std::tanh(0.5f * sl);
+    x[in::kSmokeRight] = std::tanh(0.5f * sr);
+    x[in::kFireGlow] = glow;
+}
+
+float World::flames_at(Vec2 p, float r) const {
+    if (!fire_n_) return 0.0f;
+    float f = flame_[static_cast<size_t>(fire_cell_of(p))];
+    for (const auto& o : objects_)
+        if (o.held_by == 0 && o.fuel_s > 0.0f && o.heat >= kIgnite && (o.pos - p).len2() < (r + 0.6f) * (r + 0.6f)) f = std::max(f, 0.6f);
+    for (const auto& t : trees_)
+        if (t.burning_s > 0.0f && (t.pos - p).len2() < t.radius * t.radius) f = std::max(f, 1.0f);
+    return f;
+}
+
+void World::sprout_gut_seed(Creature& c) {
+    c.gut_s = 0.0f;
+    const auto seed = c.gut_seed;
+    c.gut_seed = {};
+    enrich(c.pos, cfg_.dung_fertility);
+    if (!cfg_.trees || seed[plant::kGrowth] <= 0.0f || in_water(c.pos)) return;
+    int fruit_trees = 0;
+    for (const auto& t : trees_) {
+        if ((t.pos - c.pos).len2() < 36.0f) return;
+        fruit_trees += t.kind == tree::kFruitTree;
+    }
+    if (fruit_trees >= cfg_.max_fruit_trees || static_cast<int>(trees_.size()) >= cfg_.max_trees) return;
+    if (!rng_.chance(cfg_.seed_sprout_chance * lushness(c.pos))) return;
+    trees_.push_back(seedling(c.pos, tree::kFruitTree, seed));
+    ++win_sprouted_;
+    ++win_seeds_carried_;
+}
+
+}  // namespace veldt

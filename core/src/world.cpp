@@ -55,6 +55,7 @@ World::World(const Config& cfg)
     scatter_objects();
     place_trees();
     init_soil();
+    init_fire();
     for (int i = 0; i < cfg_.initial_food; ++i) add_food(random_food_position());
     for (int i = 0; i < cfg_.initial_creatures; ++i) {
         const Genome g = Genome::random(rng_);
@@ -158,7 +159,8 @@ void World::step() {
         if (!c.alive) {
             consider_hall_of_fame(c);
             ++win_deaths_;
-            if (c.hydration <= 0.0f && !c.killed_by_wolf) ++win_thirst_deaths_;
+            if (c.in_fire && !c.killed_by_wolf) ++win_burn_deaths_;
+            else if (c.hydration <= 0.0f && !c.killed_by_wolf) ++win_thirst_deaths_;
             else if (cfg_.shelter && !c.killed_by_wolf && c.body_temp < cfg_.frost_temp) ++win_cold_deaths_;
             if (c.held != 0)
                 if (Object* o = find_object(c.held)) o->held_by = 0;
@@ -194,7 +196,7 @@ void World::step() {
         f.age_s += dt;
         if (f.age_s > food_life) {
             f.alive = false;
-            enrich(f.pos, cfg_.rot_fertility * (f.kind == 1 ? 2.0f : 1.0f));
+            enrich(f.pos, cfg_.rot_fertility * ((f.kind & food::kMeat) ? 2.0f : 1.0f));
         }
     }
     soil_timer_ += dt;
@@ -208,7 +210,17 @@ void World::step() {
     reseed_if_needed();
     reseed_wolves(dt);
     reseed_grazers(dt);
+    if (fire_n_) {
+        fire_timer_ += dt;
+        if (fire_timer_ >= cfg_.fire_update_s) {
+            update_fire(fire_timer_);
+            fire_timer_ = 0.0f;
+        }
+    }
     update_objects(dt);
+    // Radiant heat, smoke and glow follow the flames and hot things as they
+    // are now (derived, so a loaded world rebuilds them the same way).
+    if (fire_n_) rebuild_fire_sources();
 
     ++tick_;
     if (cfg_.census_every_ticks > 0 && tick_ % static_cast<uint64_t>(cfg_.census_every_ticks) == 0) census();
@@ -350,7 +362,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
             const Vec2 src = f.pos + drift;
             const float l = 1.0f / (1.0f + 0.25f * (src - nose_l).len2());
             const float r = 1.0f / (1.0f + 0.25f * (src - nose_r).len2());
-            if (f.kind == 1) { meat_l += l; meat_r += r; }
+            if (f.kind & food::kMeat) { meat_l += l; meat_r += r; }
             else { scent_l += l; scent_r += r; }
         }
         float dist = 0.0f;
@@ -552,6 +564,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     x[in::kSeason] = warmth();
     x[in::kNoise] = noise;
     x[in::kBias] = 1.0f;
+    fire_senses(c, x);
     return x;
 }
 
@@ -564,12 +577,22 @@ void World::think(Creature& c) {
     auto raw = c.brain.step(c.genome, x);
     // A learner tries small random variations on what its brain says, and
     // learns from which variations turned out well (see Brain::trace).
+    // The variation drifts smoothly (lasting about learn_explore_tau) so a
+    // try lasts long enough to matter, and it fades with age.
     std::array<float, kOutputs> wobble{};
-    if (learns)
+    if (learns) {
+        const float tau = cfg_.learn_explore_tau;
+        const float a = tau > 0.0f ? std::exp(-cfg_.dt() / tau) : 0.0f;
+        const float b = std::sqrt(1.0f - a * a);
+        const float life = std::min(1.0f, c.age_s / (cfg_.lifespan_days * cfg_.seconds_per_day));
+        const float amp = cfg_.learn_explore * std::min(1.0f, c.genome.plasticity) * (1.0f - (1.0f - cfg_.learn_explore_old) * life);
         for (int o = 0; o < kOutputs; ++o) {
-            wobble[static_cast<size_t>(o)] = rng_.normal();
-            raw[static_cast<size_t>(o)] += cfg_.learn_explore * std::min(1.0f, c.genome.plasticity) * wobble[static_cast<size_t>(o)];
+            float& e = c.explore[static_cast<size_t>(o)];
+            e = a * e + b * rng_.normal();
+            wobble[static_cast<size_t>(o)] = e;
+            raw[static_cast<size_t>(o)] += amp * e;
         }
+    }
     c.act[out::kThrust] = std::clamp(std::tanh(raw[out::kThrust]), -0.3f, 1.0f);
     c.act[out::kTurn] = std::tanh(raw[out::kTurn]);
     c.act[out::kBite] = sigmoid(raw[out::kBite]);
@@ -655,8 +678,9 @@ void World::act(Creature& c, float dt) {
             c.ate = true;
             ++c.food_eaten;
             ++win_eaten_;
-            if (fd.kind == 1) ++win_meat_eaten_;
+            if (fd.kind & food::kMeat) ++win_meat_eaten_;
             else c.hydration = std::min(1.0f, c.hydration + cfg_.plant_moisture);
+            if (fd.kind & food::kCooked) ++win_cooked_eaten_;
         } else {
             // Fruit on the ground is eaten whole. A nut needs its shell
             // cracked: a plain bite manages soft ones; something hard and
@@ -687,13 +711,41 @@ void World::act(Creature& c, float dt) {
                 }
                 o.alive = false;
                 const float before = c.energy;
-                c.energy = std::min(c.capacity, c.energy + cfg_.fruit_energy * (1.1f - 0.5f * c.genome.diet));
+                const float cal = (o.plant[plant::kCalories] > 0.0f ? o.plant[plant::kCalories] : cfg_.fruit_energy) *
+                                  (o.cooked ? 1.0f + cfg_.cooked_bonus : 1.0f);
+                c.energy = std::min(c.capacity, c.energy + cal * (1.1f - 0.5f * c.genome.diet));
+                if (o.cooked) ++win_cooked_eaten_;
+                // Swallowed whole, the seed rides along in the gut.
+                if (cfg_.seed_carrying && o.plant[plant::kGrowth] > 0.0f && c.gut_s <= 0.0f && rng_.chance(cfg_.seed_gut_chance)) {
+                    c.gut_seed = o.plant;
+                    c.gut_s = rng_.range(cfg_.gut_min_s, cfg_.gut_max_s);
+                }
                 c.brain.feel((c.energy - before) / c.capacity + 0.2f);
                 c.hydration = std::min(1.0f, c.hydration + 15.0f * cfg_.plant_moisture);
                 c.ate = true;
                 c.food_eaten += 2;
                 win_eaten_ += 2;
                 break;
+            }
+        }
+    }
+
+    // Striking: biting with something hard and heavy in the mouth at another
+    // hard thing on the ground (stone on stone) now and then throws a spark.
+    if (c.act[out::kBite] > 0.5f && c.held != 0 && fire_n_) {
+        const Object* h = find_object(c.held);
+        if (h) {
+            const PhysicalProps hp = object_props(*h);
+            if (hp.hardness >= 0.7f && hp.mass >= 0.6f) {
+                const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
+                const float reach = 0.5f + 0.5f * c.radius + 0.4f;
+                for (const auto& o : objects_) {
+                    if (o.held_by != 0 || !o.alive || o.id == c.held || (o.pos - mouth).len2() > reach * reach) continue;
+                    const PhysicalProps op = object_props(o);
+                    if (op.hardness < 0.7f || op.mass < 0.6f) continue;
+                    if (rng_.chance(cfg_.strike_spark_chance)) spark(mouth);
+                    break;
+                }
             }
         }
     }
@@ -835,6 +887,21 @@ void World::think_wolf(Wolf& w) {
         if (fwd.y < -1e-4f) t = std::min(t, -w.pos.y / fwd.y);
         x[win::kWall] = std::max(0.0f, 1.0f - t / 8.0f);
     }
+    // Fire's heat by side (v14), from the flames within 15 units.
+    if (fire_n_ && !smoke_src_.empty()) {
+        float hl = 0.0f, hr = 0.0f;
+        for (const auto& s : smoke_src_) {
+            const Vec2 d = s.pos - w.pos;
+            const float dist = std::sqrt(d.len2());
+            if (dist >= 15.0f) continue;
+            const float strength = s.heat * (1.0f - dist / 15.0f);
+            const float side = dist > 1e-4f ? d.dot(left) / dist : 0.0f;
+            hl += strength * std::max(0.0f, 0.5f * (1.0f + side));
+            hr += strength * std::max(0.0f, 0.5f * (1.0f - side));
+        }
+        x[win::kHeatLeft] = std::tanh(hl);
+        x[win::kHeatRight] = std::tanh(hr);
+    }
     x[win::kEnergy] = w.energy / cfg_.wolf_capacity;
     x[win::kHealth] = w.health / cfg_.wolf_health;
     x[win::kHurt] = w.pain;
@@ -947,6 +1014,11 @@ void World::metabolize_wolf(Wolf& w, float dt) {
     if (!w.alive) return;
     w.energy -= (cfg_.wolf_metabolism + cfg_.wolf_move_cost * std::fabs(w.act[wout::kThrust])) * dt;
     w.health = std::min(cfg_.wolf_health, w.health + cfg_.wolf_regen * dt);
+    if (fire_n_) {  // flames burn wolves too
+        const float f = flames_at(w.pos, cfg_.wolf_radius);
+        if (f > 0.15f) { w.health -= cfg_.burn_dps * f * dt; w.pain = 1.0f; }
+        if (w.health <= 0.0f) w.alive = false;
+    }
     w.age_s += dt;
     w.pain = std::max(0.0f, w.pain - 2.0f * dt);
     // A wolf that is being bitten flinches: it bites at half the rate. This
@@ -1279,6 +1351,45 @@ void World::record_stats() {
     }
     s.trees = static_cast<int>(trees_.size());
     s.wind = wind_strength_;
+    // Fire and seeds (v14).
+    s.cells_ignited = win_cells_ignited_;
+    s.lightning_fires = win_lightning_fires_;
+    s.spark_fires = win_spark_fires_;
+    s.sparks = win_sparks_;
+    s.burn_deaths = win_burn_deaths_;
+    s.cooked_eaten = win_cooked_eaten_;
+    s.seeds_carried = win_seeds_carried_;
+    s.nuts_roasted = win_nuts_roasted_;
+    win_cells_ignited_ = win_lightning_fires_ = win_spark_fires_ = win_sparks_ = 0;
+    win_burn_deaths_ = win_cooked_eaten_ = win_seeds_carried_ = win_nuts_roasted_ = 0;
+    s.near_fire_cold_share = -1.0f;
+    if (fire_n_) {
+        double fu = 0.0;
+        for (size_t i = 0; i < flame_.size(); ++i) { s.burning_cells += flame_[i] > 0.0f; fu += fuel_[i]; }
+        s.mean_fuel = static_cast<float>(fu / static_cast<double>(flame_.size()));
+        int near = 0, cold = 0, cold_near = 0;
+        for (const auto& c : creatures_) {
+            const bool warm = c.fire_heat > 0.05f;
+            near += warm;
+            if (ambient_temp(c.pos) < -0.2f) { ++cold; cold_near += warm; }
+            if (c.held != 0)
+                for (const auto& o : objects_)
+                    if (o.id == c.held) { s.torches += o.fuel_s > 0.0f && o.heat >= 0.6f; break; }
+        }
+        if (!creatures_.empty()) s.near_fire_share = static_cast<float>(near) / static_cast<float>(creatures_.size());
+        if (cold) s.near_fire_cold_share = static_cast<float>(cold_near) / static_cast<float>(cold);
+    }
+    {
+        double cal = 0.0, hardy = 0.0;
+        int n = 0;
+        for (const auto& t : trees_) {
+            hardy += t.plant[plant::kHardiness];
+            if (t.kind == tree::kFruitTree) { cal += t.plant[plant::kCalories]; ++n; }
+        }
+        s.fruit_trees = n;
+        s.mean_fruit_calories = n ? static_cast<float>(cal / n) : 0.0f;
+        s.mean_tree_hardiness = trees_.empty() ? 0.0f : static_cast<float>(hardy / static_cast<double>(trees_.size()));
+    }
     if (soil_n_) {
         double m = 0, f = 0;
         for (size_t i = 0; i < moisture_.size(); ++i) { m += moisture_[i]; f += fertility_[i]; }
@@ -1437,6 +1548,9 @@ uint64_t World::hash() const {
     }
     for (const auto& t : trees_) f.add(t.hanging);
     for (float v : fertility_) f.add(v);
+    for (float v : flame_) f.add(v);
+    for (float v : fuel_) f.add(v);
+    for (const auto& o : objects_) f.add(o.heat);
     f.add(wind_angle_);
     return f.h;
 }
