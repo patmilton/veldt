@@ -122,6 +122,14 @@ constexpr float kTrunkRadius = 0.5f;     // the solid part of a tree
 constexpr float kFiberBurnS = 20.0f;     // a tuft of fibre burns this long (tinder)
 constexpr float kObjectRadius[obj::kKinds] = {0.45f, 0.55f, 0.4f, 0.3f, 0.5f, 0.3f};  // stone, branch, fruit, nut, pelt, fibre
 constexpr float kMaxObjectRadius = 0.55f;  // the largest of kObjectRadius (object index queries)
+// Only something soft and limp drapes over a body (v21 playtest fix): hard,
+// stiff or juicy things (stones, branches, nuts, fruit) slide off. Pelts
+// (0.05) and fibre (0.02) drape.
+constexpr float kDrapeHardness = 0.08f;
+inline bool drapes(const PhysicalProps& p) { return p.hardness <= kDrapeHardness && p.edible <= 0.0f; }
+// Loose branches rot away over about this many days (x 1.4 on wet ground,
+// x 0.6 on dry), returning a little fertility; burning still takes them first.
+constexpr float kBranchRotDays = 30.0f;
 constexpr float kTouching = 0.1f;        // gap that still counts as touching
 constexpr float kWedgedResist = 400.0f;  // a wedged stone or branch is this much harder to shove (friction in the pile)
 constexpr float kWolfMass = 2.0f;        // a wolf's body, against size^2 for creatures

@@ -402,6 +402,16 @@ void World::update_objects(float dt) {
             age_soft_object(o, dt);
             if (!o.alive) continue;
         }
+        // Deadwood rots on the ground (v21 playtest fix), faster where damp.
+        if (o.kind == obj::kBranch && o.held_by == 0 && o.thrown_by == 0) {
+            o.condition -= (0.6f + 0.8f * moisture(o.pos)) * dt / (kBranchRotDays * cfg_.seconds_per_day);
+            if (o.condition <= 0.0f) {
+                o.alive = false;
+                enrich(o.pos, 0.01f);
+                release_object(o);
+                continue;
+            }
+        }
         if (o.kind == obj::kFruit && o.age_s > fruit_life && o.held_by == 0) {
             o.alive = false;
             // Fallen fruit nobody ate may grow into a fruit tree, while there
@@ -830,7 +840,7 @@ void World::act_body(Creature& c, const Vec2& fwd) {
         if (!o || !o->alive || o->held_by != c.id) { c.worn = 0; return; }
         const size_t oi = static_cast<size_t>(o - objects_.data());
         o->vel = {};
-        if (on) {
+        if (on && drapes(object_props(*o))) {
             o->pos = clamp_to_world(c.pos, kObjectRadius[o->kind], nullptr);
         } else {
             o->held_by = 0;
@@ -844,7 +854,7 @@ void World::act_body(Creature& c, const Vec2& fwd) {
     if (!on) return;
     if (c.held != 0) {
         Object* o = find_object(c.held);
-        if (!o) return;
+        if (!o || !drapes(object_props(*o))) return;  // a stone stays in the mouth
         c.worn = c.held;
         c.held = 0;
         o->pos = clamp_to_world(c.pos, kObjectRadius[o->kind], nullptr);
@@ -856,7 +866,7 @@ void World::act_body(Creature& c, const Vec2& fwd) {
     float best_d2 = 1e9f;
     objects_near(c.pos, c.radius + kMaxObjectRadius, true, [&](size_t i) {
         Object& o = objects_[i];
-        if (!o.alive || o.held_by != 0 || o.thrown_by != 0) return;
+        if (!o.alive || o.held_by != 0 || o.thrown_by != 0 || !drapes(object_props(o))) return;
         const float r = c.radius + kObjectRadius[o.kind];
         const float d2 = (o.pos - c.pos).len2();
         if (d2 < r * r && d2 < best_d2) { best_d2 = d2; best = &o; }

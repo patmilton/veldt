@@ -26,7 +26,7 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 175 tests today (about 2.5 min)
+cmake --build build && ./build/veldt_tests                 # 178 tests today (about 2.5 min)
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
@@ -282,6 +282,7 @@ Details in docs/CHANGELOG.md. Pointers for the next Claude:
 - **Longer lives:** defaults 10 / 1 days; v20 and older worlds on 5 / 0.5 move on load (as does `tool_reward` 0.12). Old tests whose scripted creatures wait for maturity without food pin `maturity_days = 0.5`.
 - **Not measured yet** (Patrick asked for short tests only): whether creatures return to their home (`near_home_share` above chance), avoid bite sites, or spread grab/wear habits faster with `social_learning` on. An 8-day `reseed=0` smoke run is in the commit notes. Hidden-weight plasticity (`w_in`/`w_rec`) was left out (memory and speed).
 - Patrick's "maybe" (fewer fire/wolf deaths in tiny populations) is still not built: no clean physical version found.
+- **Playtest fixes (same v21 format):** only drapeable things are worn (`drapes()`), loose branches rot over ~30 days (`kBranchRotDays`), narrow sight cones are no cheaper than the base cone. Patrick declined natural-death pelts: pelts stay kills only.
 
 ## Open ideas (not started)
 

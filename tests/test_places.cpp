@@ -286,3 +286,57 @@ TEST(a_world_with_memory_and_watching_is_the_same_on_one_thread_or_four) {
         CHECK(a.hash() == b.hash());
     }
 }
+
+// Pass 1 playtest fixes (still v21).
+
+TEST(only_soft_limp_things_can_be_worn) {
+    Config cfg = bare();
+    World w(cfg);
+    Genome g = doing(0.0f, false, false);
+    g.b_out[out::kWear] = 10.0f;
+    const uint64_t a = w.add_creature(g, {40, 40}, 0.0f, 1.0f);
+    w.add_object(obj::kStone, {40, 40});
+    w.add_object(obj::kBranch, {40.3f, 40});
+    w.run_ticks(3);
+    CHECK(by_id(w, a)->worn == 0);  // stones and branches slide off
+    const uint64_t pelt = w.add_object(obj::kPelt, {40, 40.2f});
+    w.run_ticks(3);
+    CHECK(by_id(w, a)->worn == pelt);
+    // A stone in the mouth stays there when wear comes on.
+    Genome h = doing(0.0f, true, false);
+    h.b_out[out::kWear] = 10.0f;
+    const uint64_t b = w.add_creature(h, {100, 100}, 0.0f, 1.0f);
+    const uint64_t stone = w.add_object(obj::kStone, {100 + by_id(w, b)->radius + 0.3f, 100});
+    w.run_ticks(5);
+    CHECK(by_id(w, b)->held == stone && by_id(w, b)->worn == 0);
+}
+
+TEST(loose_branches_rot_away_but_held_ones_do_not) {
+    Config cfg = bare();
+    cfg.renewable_wood = false;
+    World w(cfg);
+    const uint64_t lying = w.add_object(obj::kBranch, {40, 40});
+    const uint64_t c = w.add_creature(doing(0.0f, true, false), {100, 100}, 0.0f, 1.0f);
+    const uint64_t held = w.add_object(obj::kBranch, {100 + by_id(w, c)->radius + 0.4f, 100});
+    w.run_ticks(5);
+    CHECK(by_id(w, c)->held == held);
+    w.run_ticks(static_cast<uint64_t>(0.5f * cfg.ticks_per_day()));
+    float cond_lying = -1.0f, cond_held = -1.0f;
+    for (const auto& o : w.objects()) {
+        if (o.id == lying) cond_lying = o.condition;
+        if (o.id == held) cond_held = o.condition;
+    }
+    CHECK(cond_lying > 0.95f && cond_lying < 0.995f);  // about 0.5 / 30 to 0.5 / 18 gone
+    CHECK(cond_held == 1.0f);
+}
+
+TEST(a_narrow_sight_cone_sees_further_but_costs_no_less) {
+    Config cfg = bare();
+    World w(cfg);
+    Genome base, narrow, wide;
+    narrow.fov = 1.0f;
+    wide.fov = 4.0f;
+    CHECK(w.sight_range(narrow) > w.sight_range(base));
+    CHECK(w.vision_upkeep(narrow) == w.vision_upkeep(base));
+    CHECK(w.vision_upkeep(wide) > w.vision_upkeep(base));
+}

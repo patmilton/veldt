@@ -166,7 +166,7 @@ TEST(the_sight_cone_gene_trades_width_for_range_and_upkeep) {
     g.fov = 4.0f;
     CHECK(w.vision_upkeep(g) > base * 1.1f);
     g.fov = 1.0f;
-    CHECK(w.vision_upkeep(g) < base * 0.85f);
+    CHECK(w.vision_upkeep(g) == base);  // narrower is no cheaper since v21
 }
 
 TEST(a_v15_world_loads_as_v16_and_runs_deterministically) {

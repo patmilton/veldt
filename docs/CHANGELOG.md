@@ -4,6 +4,15 @@ Chronological log of features, balance passes, and early experiments from Phase 
 
 ---
 
+## Pass 1 playtest fixes (still save format v21)
+
+From docs/playtest-2026-12-13-pass1.md; Patrick picked the first three (pelts stay kills only). Constants, no Config or format change.
+
+- **Only soft, limp things drape** (`drapes()`, `kDrapeHardness` 0.08 in `world.hpp`): hardness ≤ 0.08 and not edible, so pelts and fibre can be worn but stones, branches, nuts and fruit cannot. Wear with a stone in the mouth leaves it there; a stiff thing already worn in an older world slides off on the next tick. In the day-195 playtest ~85–90% of worn things had no insulation.
+- **Deadwood rots** (`kBranchRotDays` 30): loose branches lose condition at (0.6 + 0.8 × soil moisture) / 30 a day and vanish at 0, returning a little fertility. Held or flying ones don't rot. Loose branches had reached 258 against `max_branches` 150 because deadwood ignores the cap.
+- **A narrow sight cone is no cheaper** (`World::vision_upkeep`): upkeep × max(1, fov / fov_base)^`fov_cost_exp`. Narrow still sees further, wide still costs more. Evolution had pushed fov to the 0.8 floor ("spinning radar"), getting both longer range and cheaper eyes.
+- Tests: 3 new in `tests/test_places.cpp`; `the_sight_cone_gene_...` now expects equal upkeep for a narrow cone.
+
 ## Milestone 2.6 Pass 2: place memory, learning by watching, longer lives (save format v21)
 
 Patrick's choices: only two new switches (`place_memory`, `social_learning`); lifespan and `tool_reward` are plain settings; 3 memory slots, not inherited, fading; short tests only.

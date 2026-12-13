@@ -389,7 +389,10 @@ float World::sight_range(const Genome& g) const {
 }
 
 float World::vision_upkeep(const Genome& g) const {
-    return cfg_.vision_cost * g.vision * std::pow(std::max(0.1f, g.fov) / cfg_.fov_base, cfg_.fov_cost_exp);
+    // A narrower cone than fov_base sees further but is no cheaper (v21
+    // playtest fix: it used to be both, which made spinning telephoto eyes
+    // the best eyes); a wider one costs more.
+    return cfg_.vision_cost * g.vision * std::pow(std::max(1.0f, g.fov / cfg_.fov_base), cfg_.fov_cost_exp);
 }
 
 std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use_hashes, int* seen_idx) const {

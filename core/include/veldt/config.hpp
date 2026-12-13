@@ -451,7 +451,8 @@ struct Config {
     // Evolvable sight cone (Genome::fov). The same eyes spread over a wider
     // cone see less far: range = vision x (fov_base / fov)^fov_range_exp, and
     // the eyes' upkeep grows with the ground covered: cost = vision_cost x
-    // vision x (fov / fov_base)^fov_cost_exp. At fov_base both are as before.
+    // vision x max(1, fov / fov_base)^fov_cost_exp (a cone narrower than
+    // fov_base is no cheaper since v21). At fov_base both are as before.
     float fov_base = 2.4f;
     float fov_min = 0.8f;
     float fov_max = 4.5f;
