@@ -6,7 +6,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="veldt-view.css">
 <style>
-  .speeds button { min-width: 54px; }
+  .speed-pick { display: inline-flex; align-items: center; gap: 8px; flex: 1; min-width: 220px; max-width: 360px; font-size: 13px; }
+  .speed-pick .speed-label { color: var(--muted); }
+  .speed-pick b { min-width: 44px; font-variant-numeric: tabular-nums; }
+  .speed-feedback { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .speed-feedback .meter { width: 90px; height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; flex-shrink: 0; }
+  .speed-feedback .meter > div { height: 100%; width: 0; background: #4f9a7d; border-radius: 3px; transition: width .4s ease, background .4s; }
+  .speed-feedback .meter > div.behind { background: #c9a227; }
+  .speed-feedback .meter > div.far { background: var(--warn); }
+  .hint { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--bg); font-size: 12.5px; color: var(--ink); }
+  .group-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); min-width: 46px; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: min(560px, 90vw); padding: 10px 16px; border-radius: 10px;
+           background: var(--ink); color: var(--panel); font-size: 13px; box-shadow: 0 6px 24px #0003; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 10; }
+  .toast.show { opacity: 1; }
   .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #4f9a7d; margin-right: 6px; vertical-align: 0; }
   .live-dot.paused { background: var(--muted); }
   .live-dot.down { background: var(--warn); }
@@ -20,27 +32,35 @@
   <div class="col">
     <section class="card">
       <canvas id="world" width="1440" height="1440"></canvas>
-      <div class="controls">
-        <button id="play" title="Pause or resume the world">Pause</button>
-        <span class="speeds" id="speeds">
-          <button data-x="1" title="Real time">1×</button>
-          <button data-x="5">5×</button>
-          <button data-x="20">20×</button>
-          <button data-x="0" title="As fast as the computer allows (one core, or several with Multi-core on)">Max</button>
-        </span>
+      <div class="controls speed-row">
+        <button id="play" title="Pause or resume the world (space bar)">Pause</button>
+        <label class="speed-pick" title="Target speed: how many times faster than real time the world should run. Keys: [ slower, ] faster.">
+          <span class="speed-label">Speed</span>
+          <input type="range" id="speed" min="0" max="10" step="1" value="0" aria-label="Target speed">
+          <b id="speed-value">1×</b>
+        </label>
         <span class="status" id="status"></span>
       </div>
+      <div class="speed-feedback" id="speed-feedback">
+        <div class="meter" title="Speed reached, as a share of the target"><div id="speed-meter"></div></div>
+        <span id="speed-text">–</span>
+      </div>
+      <div class="hint" id="speed-hint" hidden></div>
       <div class="controls">
+        <span class="group-label">Watch</span>
         <button id="pick-best" title="Select the creature that has eaten the most in its life">Follow best forager</button>
         <button id="pick-random">Follow a random creature</button>
-        <button id="zoom" title="Zoom in on the selected creature">Zoom in</button>
-        <button id="clear">Clear selection</button>
-        <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
+        <button id="zoom" title="Zoom in on the selected creature (Z)">Zoom in</button>
+        <button id="clear" title="Stop following (Esc)">Clear selection</button>
+      </div>
+      <div class="controls">
+        <span class="group-label">World</span>
         <label class="check" title="When on, the world is never refilled from its best past creatures, so they can die out"><input type="checkbox" id="extinction"> Allow extinction</label>
         <label class="check" title="When on, creatures learn during their lives from what felt good or bad. What they learn is not passed on; only the learning gene is."><input type="checkbox" id="learning"> Lifetime learning</label>
         <label class="check" title="When on, dry ground can burn: lightning in summer storms and sparks from stone struck on stone light it, and it spreads with the wind."><input type="checkbox" id="fire"> Fire</label>
-        <label class="check" title="Think on several processor cores at once. Faster at 20× and Max, same world bit for bit, but the computer works harder and runs warmer. Off keeps a laptop cool at 1×–5×."><input type="checkbox" id="multicore"> Multi-core</label>
+        <label class="check" title="Think on several processor cores at once. Same world bit for bit, but the computer works harder and runs warmer. Only worth it when the speed you ask for is more than one core reaches."><input type="checkbox" id="multicore"> Multi-core</label>
         <button id="lightning" title="Strike lightning at a random spot. It only catches if the ground there is dry, or it hits a tree.">Strike lightning</button>
+        <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
       </div>
       <div class="extinct" id="extinct" hidden></div>
       <div class="readout">
@@ -128,13 +148,14 @@
     <section class="card" id="charts-card">
       <div class="tabs" id="chart-tabs">
         <button type="button" data-tab="overview" class="on">Overview</button>
-        <button type="button" data-tab="predators">Predators &amp; social</button>
-        <button type="button" data-tab="bodies">Bodies &amp; genes</button>
-        <button type="button" data-tab="tools">Tools &amp; species</button>
+        <button type="button" data-tab="survival">Survival</button>
+        <button type="button" data-tab="social">Social</button>
+        <button type="button" data-tab="bodies">Bodies</button>
+        <button type="button" data-tab="tools">Tools &amp; land</button>
         <button type="button" data-tab="fire">Fire &amp; plants</button>
         <button type="button" data-tab="all">All</button>
       </div>
-      <p class="explain" style="margin-bottom:12px">Hover any chart for values. Click a legend pill to hide or show a line; double-click to solo it.</p>
+      <p class="explain" style="margin-bottom:12px">Hover a chart for values. Each chart opens with its main lines; greyed-out pills are extra lines, click one to show it (double-click shows only that line). Events are totals over the last simulated day; shares and averages are smoothed.</p>
       <div class="chart-block" data-tab="overview">
         <h2>How many creatures are alive</h2>
         <p class="explain">Food starts plentiful, so a new world's population booms, eats the food down, then settles at what the food supply can feed. The yellow line is how fast food grows: high in summer, low in winter, lower still in a drought or a hard winter.</p>
@@ -142,72 +163,115 @@
         <div class="legend"></div>
       </div>
       <div class="chart-block" data-tab="overview">
+        <h2>Births and deaths</h2>
+        <p class="explain">How many creatures were born and how many died over the last simulated day. When the green line is above the red one the population is growing.</p>
+        <canvas class="chart" id="c-births"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="overview">
         <h2>How many generations have passed</h2>
         <p class="explain">On average, how many parent-to-child steps separate today's creatures from the first random ones. Every step is a chance for a mutation to be kept or lost.</p>
         <canvas class="chart" id="c-gen"></canvas>
-      </div>
-      <div class="chart-block" data-tab="bodies">
-        <h2>How bodies and brains are changing</h2>
-        <p class="explain">Average of each gene, divided by its starting value. 1.0 means unchanged, 0.8 means 20% smaller. Each of these costs energy, so they only grow if they pay for themselves.</p>
-        <canvas class="chart" id="c-genes"></canvas>
-        <div class="legend" id="gene-legend"></div>
-      </div>
-      <div class="chart-block" data-tab="predators">
-        <h2>Wolves and grazers</h2>
-        <p class="explain">How many wolves and grazers are alive, how many creatures or grazers wolves catch, and how many wolves or grazers creatures kill, counted per simulated day.</p>
-        <canvas class="chart" id="c-wolves"></canvas>
-        <div class="legend"></div>
-      </div>
-      <div class="chart-block" data-tab="predators">
-        <h2>Calls, family and mates</h2>
-        <p class="explain">Purple is how many creatures are calling; red is calling among those sensing a wolf. Green is family closeness to the nearest neighbour; blue is the share of births with two parents. Amber is the mean pitch of calls (0 deep and far-carrying, 100 shrill and local), dark red the pitch of calls near wolves, and grey the share of wolves that can hear a call right now. Gold is the mean tone of calls (0 smooth, 100 harsh), brown the tone of calls near wolves: if the two drift apart, calls near wolves have started to sound different. Blue is how much of a sheltered creature's call its surroundings swallow (%).</p>
-        <canvas class="chart" id="c-calls"></canvas>
-        <div class="legend"></div>
-      </div>
-      <div class="chart-block" data-tab="bodies">
-        <h2>Bodies: water, fat, coat, diet and learning</h2>
-        <p class="explain">Averages over all creatures. Water and fat are store fullness; coat (insulation) and diet (meat share) are genes that started at about 30 and 20. The learning gene (started at 100) sets how much a creature changes its own brain during its life from what felt good (food, water, a child) or bad (getting hurt); "learned so far" is how much they have changed. If learning does not pay, the gene drifts down.</p>
-        <canvas class="chart" id="c-body"></canvas>
-        <div class="legend"></div>
-      </div>
-      <div class="chart-block" data-tab="tools">
-        <h2>Tools, objects, meat and species</h2>
-        <p class="explain">Stones, branches, fruit and nuts can be grabbed, carried and thrown. A thrown stone hurts a wolf or grazer it hits and cracks a nut it lands on; a held stone strengthens bites and cracks nuts; a held branch adds reach and knocks fruit out of trees. These tool uses only show up if creatures evolve or learn them. Species split when groups drift genetically.</p>
-        <canvas class="chart" id="c-objects"></canvas>
-        <div class="legend"></div>
-      </div>
-      <div class="chart-block" data-tab="tools">
-        <h2>Land: soil, trees and wind</h2>
-        <p class="explain">Average soil moisture and fertility, the number of trees, and new nut trees grown from nuts nobody ate. Each new tree inherits its nut's genes, slightly changed, so nut trees evolve: if creatures crack soft nuts, harder shells should spread.</p>
-        <canvas class="chart" id="c-land"></canvas>
-        <div class="legend"></div>
-      </div>
-      <div class="chart-block" data-tab="tools">
-        <h2>Shelter from the cold</h2>
-        <p class="explain">Stones, branches, trees and higher ground block the wind on their downwind side, and things close around a body on several sides keep its heat in. Nothing builds shelter on purpose. The green line is how sheltered the creatures feeling cold are; the grey line is the shelter at fixed scattered spots, what chance alone gives. Green above grey means creatures are finding (or making) shelter. A body that gets too cold loses health and can freeze.</p>
-        <canvas class="chart" id="c-shelter"></canvas>
-        <div class="legend"></div>
-      </div>
-      <div class="chart-block" data-tab="fire">
-        <h2>Fire</h2>
-        <p class="explain">Dry ground carries fuel (grass and litter). Lightning in summer storms and sparks from a hard stone struck on another stone can light it; it spreads to dry neighbours, fastest downwind, eats its fuel and dies out, leaving ash that feeds the soil. Fire warms whoever is near it, burns whoever stands in it, and cooks food lying in it. Sparks struck and fires lit by sparks only rise if creatures strike stones more; "cold ones by a fire" above zero in winter would mean creatures seek out a fire's warmth.</p>
-        <canvas class="chart" id="c-fire"></canvas>
-        <div class="legend"></div>
-      </div>
-      <div class="chart-block" data-tab="fire">
-        <h2>Seeds carried and plants evolving</h2>
-        <p class="explain">A fruit eaten whole carries its seed in the gut; it comes out a while later wherever the creature has wandered and may grow into a fruit tree like its parent, give or take a little. Richer fruit costs its tree more to ripen. If creatures prefer rich fruit and spread its seeds, fruit calories should rise: plant breeding without anyone meaning to.</p>
-        <canvas class="chart" id="c-seeds"></canvas>
-        <div class="legend"></div>
       </div>
       <div class="chart-block" data-tab="overview">
         <h2>Food eaten per creature per minute</h2>
         <p class="explain">In the live world. This mostly tracks how much food there is to go round, not skill: after the early feast it settles at about what a creature needs to stay alive.</p>
         <canvas class="chart" id="c-forage"></canvas>
       </div>
+      <div class="chart-block" data-tab="survival">
+        <h2>What creatures die of</h2>
+        <p class="explain">Deaths over the last simulated day, by cause. "Hunger, age or wounds" is everything not caught by a wolf, frozen, dried out or burned.</p>
+        <canvas class="chart" id="c-deaths"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="survival">
+        <h2>Wolves and grazers</h2>
+        <p class="explain">How many wolves and grazers are alive, how many creatures wolves catch and how many wolves creatures kill, each over the last simulated day. Grazer hunting is in the greyed-out pills.</p>
+        <canvas class="chart" id="c-wolves"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="survival">
+        <h2>Shelter from the cold</h2>
+        <p class="explain">Stones, branches, trees and higher ground block the wind on their downwind side, and things close around a body keep its heat in. Nothing builds shelter on purpose. Green is how sheltered the creatures feeling cold are; grey is the shelter at fixed scattered spots, what chance alone gives. Green above grey means creatures are finding (or making) shelter.</p>
+        <canvas class="chart" id="c-shelter"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="survival">
+        <h2>Growing young</h2>
+        <p class="explain">Newborns are small and lose heat fast. They survive cold nights by touching kin and grow by suckling a still parent; a parent can feed a hungry child by biting it gently.</p>
+        <canvas class="chart" id="c-young"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="social">
+        <h2>Calls</h2>
+        <p class="explain">How many creatures are calling, and how many of those sensing a wolf call. If calling near wolves pulls away from calling in general, calls have started to mean something about wolves.</p>
+        <canvas class="chart" id="c-calls"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="social">
+        <h2>How calls sound</h2>
+        <p class="explain">Mean pitch (0 deep and far-carrying, 100 shrill and local) and tone (0 smooth, 100 harsh) of calls, overall and near wolves. Tone costs nothing and changes nothing about range, so if calls near wolves drift away from the rest, that difference carries meaning.</p>
+        <canvas class="chart" id="c-sounds"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="social">
+        <h2>Family, mates and species</h2>
+        <p class="explain">How often a creature's nearest neighbour is family, the share of births with two parents (mate choice), and how many species there are. Species split when groups drift genetically.</p>
+        <canvas class="chart" id="c-kin"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="bodies">
+        <h2>How bodies and brains are changing</h2>
+        <p class="explain">Average of each gene, divided by its starting value. 1.0 means unchanged, 0.8 means 20% smaller. Each of these costs energy, so they only grow if they pay for themselves.</p>
+        <canvas class="chart" id="c-genes"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="bodies">
+        <h2>Water, fat, coat and diet</h2>
+        <p class="explain">Water and fat are how full the stores are. Coat (insulation) and meat in diet are genes that started at about 30 and 20.</p>
+        <canvas class="chart" id="c-body"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="bodies">
+        <h2>Lifetime learning</h2>
+        <p class="explain">The learning gene (started at 100) sets how much a creature changes its own brain during its life from what felt good (food, water, a child, warmth) or bad (getting hurt). "Learned so far" is how much they have changed. If learning does not pay, the gene drifts down.</p>
+        <canvas class="chart" id="c-learning"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="tools">
+        <h2>Tools and objects</h2>
+        <p class="explain">Stones, branches, fruit and nuts can be grabbed, carried and thrown. A held stone strengthens bites and cracks nuts; a held branch adds reach and knocks fruit out of trees. These uses only show up if creatures evolve or learn them.</p>
+        <canvas class="chart" id="c-objects"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="tools">
+        <h2>Land: soil, trees and wind</h2>
+        <p class="explain">Average soil moisture and fertility, and the number of trees.</p>
+        <canvas class="chart" id="c-land"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="fire">
+        <h2>Fire in the land</h2>
+        <p class="explain">Lightning in summer storms and sparks from a hard stone struck on another stone light dry ground; fire spreads downwind, eats its fuel and dies out, leaving ash that feeds the soil.</p>
+        <canvas class="chart" id="c-fire"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="fire">
+        <h2>Living with fire</h2>
+        <p class="explain">Sparks struck and food cooked. "Cold ones by a fire" above zero in winter would mean creatures seek out a fire's warmth; "carrying fire" counts creatures holding a burning branch.</p>
+        <canvas class="chart" id="c-fireuse"></canvas>
+        <div class="legend"></div>
+      </div>
+      <div class="chart-block" data-tab="fire">
+        <h2>Seeds carried and plants evolving</h2>
+        <p class="explain">A fruit eaten whole carries its seed in the gut and may grow into a fruit tree like its parent wherever it comes out. Richer fruit costs its tree more. If creatures prefer rich fruit and spread its seeds, fruit calories should rise: plant breeding without anyone meaning to. Nut trees evolve too: if creatures crack soft nuts, harder shells should spread.</p>
+        <canvas class="chart" id="c-seeds"></canvas>
+        <div class="legend"></div>
+      </div>
     </section>
   </div>
 </main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="veldt-view.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -217,6 +281,10 @@ let prev = null, curr = null, currAt = 0, interval = POLL_MS;
 let selected = null, zoomed = false, view = null, connected = false;
 let lastNotice = null, worldNumber = null, lastHighlightsCount = -1;
 let brainData = null, highlights = [], activeTab = 'overview';
+try { activeTab = localStorage.getItem('veldt.tab') || 'overview'; } catch (e) { /* private mode */ }
+// Target speeds the slider steps through; 0 is Max (as fast as possible).
+const SPEEDS = [1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 0];
+let speedPending = null, speedPendingAt = 0, toastTimer = null, firstNotice = true;
 const trail = [];   // recent positions of the selected creature
 const HL_COLORS = { wolf: '#c0492f', hunt: '#8a5a3c', tool: '#c07a3c', species: '#4f9a7d', weather: '#3d6b8f', gen: '#8a5fa8', pop: '#5f8f3a', warn: '#c9a227', extinct: '#c0492f', shelter: '#2f6b2f', fire: '#e0702a', plant: '#7aa83a' };
 
@@ -231,7 +299,9 @@ async function start() {
   meta = await getJSON('/api/meta');
   const s = await getJSON('/api/stats?from=0');
   stats = s.stats;
-  charts = VV.charts({ families: 'c-families', pop: 'c-pop', gen: 'c-gen', genes: 'c-genes', forage: 'c-forage', wolves: 'c-wolves', calls: 'c-calls', body: 'c-body', objects: 'c-objects', land: 'c-land', shelter: 'c-shelter', fire: 'c-fire', seeds: 'c-seeds', genesLegend: 'gene-legend' }, () => stats, { families: meta.families });
+  const ids = {};
+  for (const k of ["families", "pop", "births", "gen", "forage", "deaths", "wolves", "shelter", "young", "calls", "sounds", "kin", "genes", "body", "learning", "objects", "land", "fire", "fireuse", "seeds"]) ids[k] = 'c-' + k;
+  charts = VV.charts(ids, () => stats, { families: meta.families });
   setupFamilies();
   refreshWorlds();
   refreshHighlights();
@@ -293,22 +363,25 @@ function showStatus() {
   }
   const s = status;
   $('subtitle').textContent = `world seed ${meta.seed} · ${meta.control ? 'control world: offspring get random brains' : 'evolution'} · ${s.births.toLocaleString()} births so far`;
-  const speed = s.speed === 0 ? `max (${Math.round(s.achieved_speed)}×)` : `${s.speed}×`;
   const saved = s.save_error ? `save failed: ${s.save_error}` : s.saved_day >= 0 ? `saved at day ${s.saved_day.toFixed(1)}` : 'not saved yet';
   el.className = s.save_error ? 'status bad' : 'status';
-  el.innerHTML = `<span class="live-dot ${s.paused ? 'paused' : ''}"></span>${s.paused ? 'paused' : 'live at ' + speed} · ${saved}`;
+  el.innerHTML = `<span class="live-dot ${s.paused ? 'paused' : ''}"></span>${s.paused ? 'paused' : 'live'} · ${saved}`;
   $('play').textContent = s.paused ? 'Play' : 'Pause';
-  for (const b of $('speeds').children) b.classList.toggle('on', !s.paused && +b.dataset.x === s.speed);
+  showSpeed(s);
   $('extinction').checked = !s.reseed;
   if (s.learning != null) { $('learning').checked = s.learning; meta.learning = s.learning; }
   if (s.fire != null) { $('fire').checked = s.fire; meta.fire = s.fire; }
   if (s.multicore != null) {
     $('multicore').checked = s.multicore;
-    $('multicore').parentElement.title = `Think on up to ${s.cores} processor cores at once. Faster at 20× and Max, same world bit for bit, but the computer works harder and runs warmer. Off keeps a laptop cool at 1×–5×.`;
+    $('multicore').parentElement.title = `Think on up to ${s.cores} processor cores at once. Same world bit for bit, but the computer works harder and runs warmer. Only worth it when the speed you ask for is more than one core reaches.`;
   }
   $('extinct').hidden = !(s.extinct_day >= 0);
   if (s.extinct_day >= 0) $('extinct').textContent = `The creatures died out on day ${s.extinct_day.toFixed(1)}. Start a new world below, perhaps from a saved family.`;
-  if (s.notice !== lastNotice) { lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); refreshWorlds(); }
+  if (s.notice !== lastNotice) {
+    lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); refreshWorlds();
+    if (!firstNotice && s.notice) toast(s.notice);
+  }
+  firstNotice = false;
   if (s.highlights_count != null && s.highlights_count !== lastHighlightsCount) { lastHighlightsCount = s.highlights_count; refreshHighlights(); }
   if (worldNumber != null && s.world_number !== worldNumber) { location.reload(); return; }
   worldNumber = s.world_number;
@@ -319,7 +392,74 @@ function showStatus() {
     '<div class="explain">Not run yet for this session.</div>';
 }
 
-let lastDraw = 0;
+// ---- Speed: a target on a slider, and live feedback on the speed reached.
+const speedName = x => x === 0 ? 'Max' : `${x}×`;
+const fmtSpeed = v => v < 9.95 ? `${v.toFixed(1)}×` : `${Math.round(v)}×`;
+function speedIndex(x) {
+  let best = 0, bd = Infinity;
+  SPEEDS.forEach((v, i) => { const d = x === 0 || v === 0 ? (x === v ? 0 : Infinity) : Math.abs(Math.log(v / x)); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function dayLength(speed) {
+  if (!(speed > 0)) return '';
+  const sec = meta.seconds_per_day / speed;
+  return sec >= 90 ? `${(sec / 60).toFixed(sec >= 600 ? 0 : 1)} min` : sec >= 10 ? `${Math.round(sec)} s` : `${sec.toFixed(1)} s`;
+}
+function showSpeed(s) {
+  // Keep the slider where the user put it until the server has the new target.
+  const pending = speedPending != null && performance.now() - speedPendingAt < 2000 && s.speed !== speedPending;
+  if (!pending) speedPending = null;
+  const target = pending ? speedPending : s.speed;
+  if (document.activeElement !== $('speed') || !pending) $('speed').value = speedIndex(target);
+  $('speed-value').textContent = speedName(target);
+  const meter = $('speed-meter'), A = s.achieved_speed || 0, cap = s.capacity_speed || 0;
+  let text, frac = 0, cls = '';
+  if (s.paused) text = 'Paused. Press Play or the space bar to go on.';
+  else if (pending || A <= 0) text = 'Measuring the speed…';
+  else if (target === 0) {
+    frac = 1;
+    text = `Max: about ${fmtSpeed(A)} right now · a day takes ${dayLength(A)}. Max follows the work, so it slows as the population grows.`;
+  } else {
+    frac = Math.min(1, A / target);
+    cls = frac >= 0.9 ? '' : frac >= 0.6 ? 'behind' : 'far';
+    text = frac >= 0.95
+      ? `Keeping up: ${fmtSpeed(A)} · a day takes ${dayLength(A)}`
+      : `Reaching ${fmtSpeed(A)} of the ${target}× asked for · a day takes ${dayLength(A)}. This is as fast as the computer goes right now.`;
+  }
+  meter.style.width = `${Math.round(frac * 100)}%`;
+  meter.className = cls;
+  $('speed-text').textContent = text;
+  // When would Multi-core help? Only when the computer is the limit.
+  const hint = $('speed-hint');
+  let h = '';
+  if (!s.paused && !pending && A > 0 && s.cores > 1) {
+    const limited = target === 0 || cap < target * 0.95;
+    if (!s.multicore && limited)
+      h = `The computer is the limit at this speed. <b>Multi-core</b> would think on up to ${s.cores} cores: usually 1.3–2.5× faster (more with more creatures), but the Mac works harder and runs warmer.`;
+    else if (s.multicore && target > 0 && target <= 20 && cap > target * 4)
+      h = 'One core would most likely keep up at this speed. Turning <b>Multi-core</b> off keeps the Mac cooler.';
+  }
+  hint.hidden = !h;
+  if (h) hint.innerHTML = h;
+}
+function setSpeed(x) {
+  speedPending = x; speedPendingAt = performance.now();
+  $('speed').value = speedIndex(x); $('speed-value').textContent = speedName(x);
+  control('speed', `&x=${x}`);
+}
+function stepSpeed(dir) {
+  const cur = speedPending ?? (status ? status.speed : 1);
+  setSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, speedIndex(cur) + dir))]);
+}
+
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 6000);
+}
+
+let lastDraw = 0, lastTitle = '';
 function render(now) {
   requestAnimationFrame(render);
   if (!curr || now - lastDraw < 1000 / MAX_FPS - 2) return;
@@ -337,6 +477,8 @@ function render(now) {
   $('r-food').textContent = curr.food.length;
   $('r-gen').textContent = n ? (curr.creatures.reduce((s, c) => s + c.gen, 0) / n).toFixed(1) : '–';
   $('r-season').textContent = VV.seasonName(curr.season) + (curr.light != null && curr.light < 0.15 ? ' · night' : '');
+  const title = `Veldt · day ${Math.floor(curr.t / tpd)} · ${n} alive`;
+  if (title !== lastTitle) { lastTitle = title; document.title = title; }
   const selCreature = curr.creatures.find(c => c.id === selected);
   $('insp-body').innerHTML = VV.inspectorHTML(selCreature, meta, selected);
   $('brain-body').innerHTML = (selCreature && brainData && brainData.id === selected) ? VV.brainHTML(brainData) : '';
@@ -346,7 +488,9 @@ function render(now) {
 }
 
 function applyTab(tab) {
+  if (![...$('chart-tabs').children].some(b => b.dataset.tab === tab)) tab = 'overview';
   activeTab = tab;
+  try { localStorage.setItem('veldt.tab', tab); } catch (e) { /* private mode */ }
   for (const b of $('chart-tabs').children) b.classList.toggle('on', b.dataset.tab === tab);
   let first = true;
   for (const el of document.querySelectorAll('#charts-card .chart-block')) {
@@ -442,7 +586,18 @@ $('pick-random').onclick = () => { if (curr && curr.creatures.length) select(cur
 $('zoom').onclick = () => { if (selected == null) $('pick-best').onclick(); zoomed = !zoomed; };
 $('clear').onclick = () => select(null);
 $('play').onclick = () => control(status && status.paused ? 'play' : 'pause');
-for (const b of $('speeds').children) b.onclick = () => control('speed', `&x=${b.dataset.x}`);
+$('speed').oninput = e => { $('speed-value').textContent = speedName(SPEEDS[+e.target.value]); };
+$('speed').onchange = e => setSpeed(SPEEDS[+e.target.value]);
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = e.target && e.target.tagName;
+  if ((tag === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.key === ' ' && tag !== 'BUTTON') { e.preventDefault(); $('play').onclick(); }
+  else if (e.key === '[' || e.key === '-') stepSpeed(-1);
+  else if (e.key === ']' || e.key === '=' || e.key === '+') stepSpeed(1);
+  else if (e.key === 'z' || e.key === 'Z') $('zoom').onclick();
+  else if (e.key === 'Escape') select(null);
+});
 for (const b of $('chart-tabs').children) b.onclick = () => applyTab(b.dataset.tab);
 $('save').onclick = () => control('save');
 $('assay').onclick = () => control('assay');

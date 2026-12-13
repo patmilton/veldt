@@ -49,6 +49,7 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
 .leg-item:hover { border-color: var(--muted); }
 .leg-item.off { opacity: .38; text-decoration: line-through; }
 .leg-reset { padding: 2px 8px; border-radius: 999px; font-size: 11px; color: var(--accent); background: transparent; border: 1px dashed var(--line); cursor: pointer; }
+.leg-waiting { font-size: 11px; color: var(--muted); font-style: italic; margin-left: 4px; }
 .leg-hint { width: 100%; font-size: 11px; color: var(--muted); margin-top: 2px; }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
 .tabs button { padding: 4px 10px; font-size: 12px; border-radius: 999px; }

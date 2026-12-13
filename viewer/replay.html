@@ -82,7 +82,7 @@
         <h2>How many creatures are alive</h2>
         <p class="explain">Food starts plentiful, so the population booms, eats the food down, then settles at what the food supply can feed. The yellow line is how fast food grows: high in summer, low in winter, lower still in a drought or a hard winter. Hover a chart to read values.</p>
         <canvas class="chart" id="c-pop"></canvas>
-        <div class="legend"><span><i style="background:var(--accent)"></i>creatures</span><span><i style="background:var(--food)"></i>food pellets ÷ 10</span><span><i style="background:#c9a227"></i>food growing per second</span></div>
+        <div class="legend"></div>
       </div>
       <div class="chart-block">
         <h2>How many generations have passed</h2>
@@ -99,25 +99,25 @@
         <h2>Wolves and grazers</h2>
         <p class="explain">How many wolves are alive, how many creatures they catch, and how many wolves the creatures kill, each counted over the last simulated day. Wolves arrive on day 3 of a new world, and the world always keeps at least 4 so neither side wins for good.</p>
         <canvas class="chart" id="c-wolves"></canvas>
-        <div class="legend"><span><i style="background:#6b625a"></i>wolves alive</span><span><i style="background:#c0492f"></i>creatures caught</span><span><i style="background:var(--accent)"></i>wolves killed</span><span><i style="background:#c9955a"></i>grazers alive</span><span><i style="background:#8a5a3c"></i>grazers caught by wolves</span><span><i style="background:#4f9a7d"></i>grazers hunted by creatures</span></div>
+        <div class="legend"></div>
       </div>
       <div class="chart-block">
-        <h2>Calls, family and mates</h2>
-        <p class="explain">Purple is how many creatures are calling; red is calling among those sensing a wolf. Green is family closeness to the nearest neighbour; blue is the share of births with two parents. Amber is the mean pitch of calls (0 deep and far-carrying, 100 shrill and local), dark red the pitch of calls near wolves, and grey the share of wolves that can hear a call right now. Gold is the mean tone of calls (0 smooth, 100 harsh), brown the tone of calls near wolves: if the two drift apart, calls near wolves have started to sound different. Blue is how much of a sheltered creature's call its surroundings swallow (%).</p>
+        <h2>Calls</h2>
+        <p class="explain">How many creatures are calling, and how many of those sensing a wolf call. If calling near wolves pulls away from calling in general, calls have started to mean something about wolves.</p>
         <canvas class="chart" id="c-calls"></canvas>
-        <div class="legend"><span><i style="background:#8a5fa8"></i>calling</span><span><i style="background:#c0492f"></i>calling near a wolf</span><span><i style="background:#4f9a7d"></i>nearest neighbour is family</span><span><i style="background:#3d6b8f"></i>births with two parents</span></div>
+        <div class="legend"></div>
       </div>
       <div class="chart-block">
         <h2>Bodies: water, fat, coat and diet</h2>
         <p class="explain">Averages over all creatures. Water and fat are how full their stores are. Coat and diet are genes: a thicker coat keeps a body warm in winter but hot in summer, and a higher meat share makes meat worth more and plants less. Both started at about 30 and 20.</p>
         <canvas class="chart" id="c-body"></canvas>
-        <div class="legend"><span><i style="background:#3d6b8f"></i>water</span><span><i style="background:#c9a227"></i>fat store</span><span><i style="background:#8a5fa8"></i>coat</span><span><i style="background:#c0492f"></i>meat in diet</span></div>
+        <div class="legend"></div>
       </div>
       <div class="chart-block">
-        <h2>Objects, meat and species</h2>
+        <h2>Tools, objects and species</h2>
         <p class="explain">Stones, branches and fruit can be picked up (grab), carried and thrown (let go). A thrown stone hurts a wolf or grazer it hits; a held stone makes bites hurt more, a held branch reaches further. Species are groups of creatures whose genes are close; a new one appears when a group drifts far enough from the rest.</p>
         <canvas class="chart" id="c-objects"></canvas>
-        <div class="legend"><span><i style="background:#6b625a"></i>carrying something</span><span><i style="background:#c07a3c"></i>throws</span><span><i style="background:#c0492f"></i>thrown hits</span><span><i style="background:#8a3a3a"></i>meat eaten</span><span><i style="background:#4f9a7d"></i>species</span></div>
+        <div class="legend"></div>
       </div>
       <div class="chart-block">
         <h2>Food eaten per creature per minute</h2>

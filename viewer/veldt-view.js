@@ -679,7 +679,7 @@ const VV = (() => {
     const L = 42, R = 10, T = 8, B = 20;
     if (!series.length) {
       ctx.font = '12px -apple-system, sans-serif'; ctx.fillStyle = css('--muted'); ctx.textAlign = 'center';
-      ctx.fillText('All lines hidden — click a legend item below to show it.', w / 2, h / 2);
+      ctx.fillText(opts.emptyText || 'All lines hidden. Click a legend pill below to show one.', w / 2, h / 2);
       return null;
     }
     let lo = opts.min ?? Infinity, hi = -Infinity;
@@ -750,180 +750,224 @@ const VV = (() => {
 
   // Standard charts with hover read-outs and interactive legend toggles.
   // Click a legend pill to hide/show a line; double-click to solo it.
+  //
+  // One rule for every chart (Milestone 2.5):
+  //  - counts of things alive or standing (creatures, wolves, trees) are drawn
+  //    as they are;
+  //  - events (kills, births, throws) are drawn as "a day": the total over
+  //    the last simulated day;
+  //  - shares and averages (%, genes, stores) are smoothed over the same
+  //    window, which widens on long runs so a 300-day chart stays readable;
+  //  - lines marked `extra` start hidden (their legend pill is greyed out,
+  //    one click shows them), so each chart opens with a few main lines;
+  //  - lines with no data yet (all empty or zero) are left out, and the
+  //    legend names them under "nothing yet".
+  // Which lines are shown is remembered per chart in this browser.
   function charts(ids, getStats, opts = {}) {
-    const r1 = v => v.toFixed(1), r2 = v => v.toFixed(2);
-    const defs = {
-      [ids.pop]: s => [{ name: 'creatures', values: s.population, color: css('--accent'), fmt: Math.round },
-                       { name: 'food ÷ 10', values: s.food.map(v => v / 10), color: css('--food'), fmt: v => Math.round(v * 10) },
-                       ...(s.food_rate ? [{ name: 'food / sec', values: s.food_rate, color: '#c9a227', fmt: r1 }] : [])],
-      [ids.gen]: s => [{ name: 'avg generation', values: s.mean_generation, color: css('--accent'), fmt: r1 }],
-      [ids.genes]: s => [['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
-                         ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d'],
-                         ...(s.mean_fov ? [['sight cone', s.mean_fov, '#2f7f9a'], ['neuron memory', s.mean_memory_s, '#a8475f']] : [])]
-                         // Relative to the first sample that has a value (v16 genes are 0 in older samples).
-                         .map(([n, v, c]) => { const b = v.find(x => x > 0) || 1; return { name: n, values: v.map(x => x > 0 ? x / b : null), color: c, fmt: r2 }; }),
-      [ids.forage]: s => [{ name: 'pellets / min', values: smooth(s.food_per_min), color: css('--accent'), fmt: r1 }],
+    const r2 = v => v.toFixed(2);
+    const has = (s, ...keys) => keys.every(k => Array.isArray(s[k]) && s[k].length === s.day.length);
+    const line = (name, values, color, unit = '', o = {}) =>
+      ({ name, values, color, extra: !!o.extra, fmt: o.fmt || (v => `${Math.round(v)}${unit}`) });
+    let K = 6, SPD = 12;  // smoothing half-window and samples per day, set per draw
+    const avg = (v, scale = 1) => smooth(scale === 1 ? v : v.map(x => x == null ? null : x * scale), K);
+    const raw = (v, scale = 1) => scale === 1 ? v : v.map(x => x == null ? null : x * scale);
+    const perDay = v => {  // total over the last simulated day (trailing)
+      const out = new Array(v.length); let t = 0;
+      for (let i = 0; i < v.length; i++) { t += v[i] || 0; if (i >= SPD) t -= v[i - SPD] || 0; out[i] = t; }
+      return out;
     };
-    if (ids.wolves) {
-      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
-      defs[ids.wolves] = s => s.wolves ? [
-        { name: 'wolves alive', values: s.wolves, color: '#6b625a', fmt: Math.round },
-        { name: 'creatures caught / d', values: perDay(s.wolf_kills), color: '#c0492f', fmt: Math.round },
-        { name: 'wolves killed / d', values: perDay(s.wolves_killed), color: css('--accent'), fmt: Math.round },
-        ...(s.grazers ? [
-          { name: 'grazers alive', values: s.grazers, color: '#c9955a', fmt: Math.round },
-          { name: 'grazers caught / d', values: perDay(s.grazers_caught), color: '#8a5a3c', fmt: Math.round },
-          { name: 'grazers hunted / d', values: perDay(s.grazers_hunted), color: '#4f9a7d', fmt: Math.round },
-        ] : []),
-      ] : [];
-    }
-    if (ids.calls) {
-      defs[ids.calls] = s => s.calling ? [
-        { name: 'calling %', values: smooth(s.calling), color: '#8a5fa8', fmt: Math.round },
-        { name: 'near wolf %', values: smooth(s.calling_near_wolf), color: '#c0492f', fmt: Math.round },
-        { name: 'two-parent %', values: smooth(s.two_parent || s.calling.map(() => 0)), color: '#3d6b8f', fmt: Math.round },
-        { name: 'kinship ×100', values: smooth(s.neighbor_kinship.map(v => v * 100)), color: '#4f9a7d', fmt: Math.round },
-        ...(s.call_pitch ? [
-          { name: 'call pitch ×100', values: smooth(s.call_pitch), color: '#c07a3c', fmt: Math.round },
-          { name: 'pitch near wolf ×100', values: smooth(s.call_pitch_near_wolf), color: '#8a3a3a', fmt: Math.round },
-          { name: 'wolves hearing %', values: smooth(s.wolves_hearing), color: '#6b625a', fmt: Math.round },
-        ] : []),
-        ...(s.call_tone ? [
-          { name: 'call tone ×100', values: smooth(s.call_tone), color: '#c9a227', fmt: Math.round },
-          { name: 'tone near wolf ×100', values: smooth(s.call_tone_near_wolf), color: '#7a5a2e', fmt: Math.round },
-          { name: 'sheltered calls muffled %', values: smooth(s.muffled_sheltered), color: '#2a9bb5', fmt: Math.round },
-        ] : []),
-      ] : [];
-    }
-    if (ids.body) {
-      defs[ids.body] = s => s.hydration ? [
-        { name: 'water %', values: smooth(s.hydration.map(v => v * 100)), color: '#3d6b8f', fmt: Math.round },
-        { name: 'fat store %', values: smooth(s.fat.map(v => v * 100)), color: '#c9a227', fmt: Math.round },
-        { name: 'coat ×100', values: s.coat.map(v => v * 100), color: '#8a5fa8', fmt: Math.round },
-        { name: 'meat diet ×100', values: s.diet.map(v => v * 100), color: '#c0492f', fmt: Math.round },
-        ...(s.plasticity ? [
-          { name: 'learning gene ×100', values: s.plasticity.map(v => v * 100), color: '#4f9a7d', fmt: Math.round },
-          { name: 'learned so far ×10', values: smooth(s.learned.map(v => v * 10)), color: '#6b625a', fmt: Math.round },
-        ] : []),
-      ] : [];
-    }
-    if (ids.objects) {
-      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
-      defs[ids.objects] = s => s.holding ? [
-        { name: 'carrying', values: s.holding, color: '#6b625a', fmt: Math.round },
-        { name: 'throws / d', values: perDay(s.throws), color: '#c07a3c', fmt: Math.round },
-        { name: 'hits / d', values: perDay(s.stone_hits), color: '#c0492f', fmt: Math.round },
-        { name: 'meat / d', values: perDay(s.meat_eaten), color: '#8a3a3a', fmt: Math.round },
-        { name: 'species', values: s.species, color: '#4f9a7d', fmt: Math.round },
-        ...(s.young_species ? [{ name: 'young species (protected)', values: s.young_species, color: '#9ac46a', fmt: Math.round }] : []),
-        ...(s.drops ? [{ name: 'set down / d', values: perDay(s.drops), color: '#8a8fa8', fmt: Math.round }] : []),
-        ...(s.nuts_cracked ? [
-          { name: 'nuts cracked with a tool / d', values: perDay(s.nuts_cracked), color: '#7a5a2e', fmt: Math.round },
-          { name: 'nuts hit by a throw / d', values: perDay(s.nuts_smashed), color: '#b08a50', fmt: Math.round },
-          { name: 'fruit knocked down / d', values: perDay(s.fruit_knocked), color: '#d0603a', fmt: Math.round },
-        ] : []),
-      ] : [];
-    }
-    if (ids.land) {
-      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
-      defs[ids.land] = s => s.moisture ? [
-        { name: 'soil moisture %', values: s.moisture.map(v => v * 100), color: '#3d6b8f', fmt: Math.round },
-        { name: 'soil fertility %', values: s.fertility.map(v => v * 100), color: '#4f9a7d', fmt: Math.round },
-        { name: 'trees', values: s.trees, color: '#2f6b2f', fmt: Math.round },
-        { name: 'trees sprouted / d', values: perDay(s.sprouted), color: '#9ac46a', fmt: Math.round },
-        ...(s.trees_died ? [{ name: 'trees died / d', values: perDay(s.trees_died), color: '#8a5a3a', fmt: Math.round }] : []),
-        { name: 'nut shell hardness ×100', values: s.nut_hardness.map(v => v * 100), color: '#7a5a2e', fmt: Math.round },
-        { name: 'wind %', values: smooth(s.wind.map(v => v * 100)), color: '#8a8fa8', fmt: Math.round },
-      ] : [];
-    }
-    if (ids.shelter) {
-      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
-      defs[ids.shelter] = s => s.shelter ? [
-        { name: 'shelter of cold creatures %', values: smooth(s.shelter), color: '#2f6b2f', fmt: Math.round },
-        { name: 'shelter at random spots %', values: smooth(s.shelter_baseline), color: '#9aa08f', fmt: Math.round },
-        { name: 'felt temperature ×100', values: s.felt_temp.map(v => v * 100), color: '#3d6b8f', fmt: Math.round },
-        { name: 'feeling cold', values: s.cold_creatures, color: '#8a8fa8', fmt: Math.round },
-        { name: 'froze / d', values: perDay(s.cold_deaths), color: '#c0492f', fmt: Math.round },
-        ...(s.juveniles ? [
-          { name: 'growing young', values: s.juveniles, color: '#c9a227', fmt: Math.round },
-          { name: 'young died / d', values: perDay(s.juvenile_deaths), color: '#8a3a3a', fmt: Math.round },
-          { name: 'young touching kin %', values: smooth(s.juvenile_huddle), color: '#4f9a7d', fmt: Math.round },
-          { name: 'energy nursed / d', values: perDay(s.nursed), color: '#d0603a', fmt: Math.round },
-        ] : []),
-      ] : [];
-    }
-    if (ids.fire) {
-      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
-      defs[ids.fire] = s => s.burning_cells ? [
-        { name: 'ground burning ÷ 10', values: s.burning_cells.map(v => v / 10), color: '#e08a2a', fmt: v => Math.round(v * 10) },
-        { name: 'ground fuel %', values: s.fuel.map(v => v * 100), color: '#9ac46a', fmt: Math.round },
-        { name: 'fires by lightning / d', values: perDay(s.lightning_fires), color: '#8a8fa8', fmt: Math.round },
-        { name: 'fires by a spark / d', values: perDay(s.spark_fires), color: '#c0492f', fmt: Math.round },
-        { name: 'sparks struck / d', values: perDay(s.sparks), color: '#c9a227', fmt: Math.round },
-        { name: 'burned to death / d', values: perDay(s.burn_deaths), color: '#6b2a1a', fmt: Math.round },
-        { name: 'cooked meals / d', values: perDay(s.cooked_eaten), color: '#b0702a', fmt: Math.round },
-        { name: 'nuts roasted open / d', values: perDay(s.nuts_roasted), color: '#7a5a2e', fmt: Math.round },
-        { name: 'cold ones by a fire %', values: smooth(s.near_fire_cold), color: '#3d6b8f', fmt: Math.round },
-        { name: 'carrying fire', values: s.torches, color: '#d0603a', fmt: Math.round },
-      ] : [];
-    }
-    if (ids.seeds) {
-      const perDay = v => v.map((_, i) => { let t = 0; for (let j = Math.max(0, i - 11); j <= i; j++) t += v[j]; return t; });
-      defs[ids.seeds] = s => s.fruit_trees ? [
-        { name: 'fruit trees', values: s.fruit_trees, color: '#c0492f', fmt: Math.round },
-        { name: 'trees', values: s.trees, color: '#2f6b2f', fmt: Math.round },
-        { name: 'grown from carried seeds / d', values: perDay(s.seeds_carried), color: '#9ac46a', fmt: Math.round },
-        { name: 'fruit calories', values: s.fruit_calories, color: '#d0603a', fmt: Math.round },
-        { name: 'nut shell hardness ×100', values: s.nut_hardness.map(v => v * 100), color: '#7a5a2e', fmt: Math.round },
-        { name: 'tree hardiness ×100', values: s.tree_hardiness.map(v => v * 100), color: '#4f9a7d', fmt: Math.round },
-      ] : [];
-    }
-    if (ids.families) {
-      defs[ids.families] = s => (opts.families || []).map((name, k) => s['family' + (k + 1)] ?
-        { name, values: s['family' + (k + 1)], color: FAMILY_COLORS[k], fmt: Math.round } : null).filter(Boolean);
-    }
-    const minZero = new Set([ids.pop, ids.gen, ids.forage, ids.wolves, ids.calls, ids.body, ids.objects, ids.families, ids.land, ids.shelter, ids.fire, ids.seeds]);
-    const hover = {}, hidden = {}, legKey = {};
+    const defs = {};
+    const def = (id, fn, o = {}) => { if (id) defs[id] = Object.assign(fn, { min: o.min ?? 0 }); };
 
-    const syncLegend = (id, all) => {
+    // ---- Overview
+    def(ids.pop, s => [
+      line('creatures', s.population, css('--accent')),
+      line('food pellets ÷ 10', raw(s.food, 0.1), css('--food'), '', { fmt: v => `${Math.round(v * 10)} pellets` }),
+      ...(has(s, 'food_rate') ? [line('food growing / s', s.food_rate, '#c9a227', '', { fmt: v => `${v.toFixed(1)} / s` })] : []),
+    ]);
+    def(ids.births, s => [
+      line('births a day', perDay(s.births), '#4f9a7d'),
+      line('deaths a day', perDay(s.deaths), '#c0492f'),
+      ...(has(s, 'reseeds') ? [line('refilled a day', perDay(s.reseeds), '#9aa08f', '', { extra: true })] : []),
+    ]);
+    def(ids.gen, s => [line('average generation', s.mean_generation, css('--accent'), '', { fmt: v => v.toFixed(1) })]);
+    def(ids.forage, s => [line('pellets a minute', avg(s.food_per_min), css('--accent'), '', { fmt: v => v.toFixed(1) })]);
+
+    // ---- Survival
+    def(ids.wolves, s => has(s, 'wolves') ? [
+      line('wolves alive', s.wolves, '#6b625a'),
+      line('creatures caught a day', perDay(s.wolf_kills), '#c0492f'),
+      line('wolves killed a day', perDay(s.wolves_killed), css('--accent')),
+      ...(has(s, 'grazers') ? [
+        line('grazers alive', s.grazers, '#c9955a'),
+        line('grazers caught by wolves a day', perDay(s.grazers_caught), '#8a5a3c', '', { extra: true }),
+        line('grazers hunted by creatures a day', perDay(s.grazers_hunted), '#4f9a7d', '', { extra: true }),
+      ] : []),
+    ] : []);
+    def(ids.deaths, s => {
+      if (!has(s, 'deaths', 'wolf_kills')) return [];
+      const causes = [['wolves', s.wolf_kills, '#6b625a'], ['cold', s.cold_deaths, '#3d6b8f'],
+                      ['thirst', s.thirst_deaths, '#2a9bb5'], ['fire', s.burn_deaths, '#e0702a']].filter(c => c[1]);
+      const other = s.deaths.map((d, i) => Math.max(0, d - causes.reduce((t, c) => t + (c[1][i] || 0), 0)));
+      return [...causes.map(([n, v, c]) => line(n, perDay(v), c, ' a day')),
+              line('hunger, age or wounds', perDay(other), '#c9a227', ' a day')];
+    });
+    def(ids.shelter, s => has(s, 'shelter') ? [
+      line('shelter of cold creatures', avg(s.shelter), '#2f6b2f', '%'),
+      line('shelter at random spots', avg(s.shelter_baseline), '#9aa08f', '%'),
+      line('feeling cold', avg(s.cold_creatures.map((c, i) => s.population[i] ? 100 * c / s.population[i] : null)), '#8a8fa8', '%'),
+      line('felt temperature ×100', raw(s.felt_temp, 100), '#3d6b8f', '', { extra: true }),
+    ] : []);
+    def(ids.young, s => has(s, 'juveniles') ? [
+      line('growing young', s.juveniles, '#c9a227'),
+      line('young died a day', perDay(s.juvenile_deaths), '#8a3a3a'),
+      line('young touching kin', avg(s.juvenile_huddle), '#4f9a7d', '%'),
+      line('energy nursed a day', perDay(s.nursed), '#d0603a', '', { extra: true }),
+    ] : []);
+
+    // ---- Social
+    def(ids.calls, s => has(s, 'calling') ? [
+      line('calling', avg(s.calling), '#8a5fa8', '%'),
+      line('calling when near a wolf', avg(s.calling_near_wolf), '#c0492f', '%'),
+      ...(has(s, 'wolves_hearing') ? [line('wolves hearing a call', avg(s.wolves_hearing), '#6b625a', '%', { extra: true })] : []),
+      ...(has(s, 'muffled_sheltered') ? [line('sheltered calls muffled', avg(s.muffled_sheltered), '#2a9bb5', '%', { extra: true })] : []),
+    ] : []);
+    def(ids.sounds, s => has(s, 'call_pitch') ? [
+      line('pitch (0 deep, 100 shrill)', avg(s.call_pitch), '#c07a3c'),
+      line('pitch near wolves', avg(s.call_pitch_near_wolf), '#8a3a3a'),
+      ...(has(s, 'call_tone') ? [
+        line('tone (0 smooth, 100 harsh)', avg(s.call_tone), '#c9a227'),
+        line('tone near wolves', avg(s.call_tone_near_wolf), '#7a5a2e'),
+      ] : []),
+    ] : []);
+    def(ids.kin, s => has(s, 'neighbor_kinship') ? [
+      line('nearest neighbour is family', avg(s.neighbor_kinship, 100), '#4f9a7d', '%'),
+      ...(has(s, 'two_parent') ? [line('births with two parents', avg(s.two_parent), '#3d6b8f', '%')] : []),
+      ...(has(s, 'species') ? [line('species', s.species, '#8a5fa8')] : []),
+      ...(has(s, 'young_species') ? [line('young species (protected)', s.young_species, '#9ac46a', '', { extra: true })] : []),
+    ] : []);
+
+    // ---- Bodies
+    def(ids.genes, s => [['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
+                         ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d'],
+                         ...(has(s, 'mean_fov') ? [['sight cone', s.mean_fov, '#2f7f9a', true], ['neuron memory', s.mean_memory_s, '#a8475f', true]] : [])]
+                         // Relative to the first sample that has a value (v16 genes are 0 in older samples).
+                         .map(([n, v, c, extra]) => { const b = v.find(x => x > 0) || 1; return line(n, avg(v.map(x => x > 0 ? x / b : null)), c, '', { fmt: r2, extra }); }),
+        { min: null });
+    def(ids.body, s => has(s, 'hydration') ? [
+      line('water', avg(s.hydration, 100), '#3d6b8f', '%'),
+      line('fat store', avg(s.fat, 100), '#c9a227', '%'),
+      line('coat gene ×100', avg(s.coat, 100), '#8a5fa8'),
+      line('meat in diet gene ×100', avg(s.diet, 100), '#c0492f'),
+    ] : []);
+    def(ids.learning, s => has(s, 'plasticity') ? [
+      line('learning gene ×100', avg(s.plasticity, 100), '#4f9a7d'),
+      line('learned so far ×10', avg(s.learned, 10), '#6b625a'),
+      ...(has(s, 'slow_neurons') ? [line('slow (memory) neurons', avg(s.slow_neurons), '#a8475f', '%', { extra: true })] : []),
+    ] : []);
+
+    // ---- Tools & land
+    def(ids.objects, s => has(s, 'holding') ? [
+      line('carrying something', s.holding, '#6b625a'),
+      line('throws a day', perDay(s.throws), '#c07a3c'),
+      ...(has(s, 'nuts_cracked') ? [
+        line('nuts cracked with a tool a day', perDay(s.nuts_cracked), '#7a5a2e'),
+        line('fruit knocked down a day', perDay(s.fruit_knocked), '#d0603a'),
+        line('nuts hit by a throw a day', perDay(s.nuts_smashed), '#b08a50', '', { extra: true }),
+      ] : []),
+      line('thrown hits a day', perDay(s.stone_hits), '#c0492f', '', { extra: true }),
+      ...(has(s, 'drops') ? [line('set down a day', perDay(s.drops), '#8a8fa8', '', { extra: true })] : []),
+      line('meat eaten a day', perDay(s.meat_eaten), '#8a3a3a', '', { extra: true }),
+      // Old replays drew species here; live and new pages show it with family.
+      ...(!ids.kin && has(s, 'species') ? [line('species', s.species, '#4f9a7d')] : []),
+    ] : []);
+    def(ids.land, s => has(s, 'moisture') ? [
+      line('soil moisture', avg(s.moisture, 100), '#3d6b8f', '%'),
+      line('soil fertility', avg(s.fertility, 100), '#4f9a7d', '%'),
+      line('trees', s.trees, '#2f6b2f'),
+      line('trees sprouted a day', perDay(s.sprouted), '#9ac46a', '', { extra: true }),
+      ...(has(s, 'trees_died') ? [line('trees died a day', perDay(s.trees_died), '#8a5a3a', '', { extra: true })] : []),
+      line('wind', avg(s.wind, 100), '#8a8fa8', '%', { extra: true }),
+    ] : []);
+
+    // ---- Fire & plants
+    def(ids.fire, s => has(s, 'burning_cells') ? [
+      line('ground burning ÷ 10', raw(s.burning_cells, 0.1), '#e08a2a', '', { fmt: v => `${Math.round(v * 10)} cells` }),
+      line('ground fuel', avg(s.fuel, 100), '#9ac46a', '%'),
+      line('fires lit by lightning a day', perDay(s.lightning_fires), '#8a8fa8'),
+      line('fires lit by a spark a day', perDay(s.spark_fires), '#c0492f'),
+    ] : []);
+    def(ids.fireuse, s => has(s, 'sparks') ? [
+      line('sparks struck a day', perDay(s.sparks), '#c9a227'),
+      line('cooked meals a day', perDay(s.cooked_eaten), '#b0702a'),
+      line('cold ones by a fire', avg(s.near_fire_cold), '#3d6b8f', '%'),
+      line('carrying fire', s.torches, '#d0603a'),
+      line('nuts roasted open a day', perDay(s.nuts_roasted), '#7a5a2e', '', { extra: true }),
+    ] : []);
+    def(ids.seeds, s => has(s, 'fruit_trees') ? [
+      line('fruit trees', s.fruit_trees, '#c0492f'),
+      line('fruit calories', avg(s.fruit_calories), '#d0603a'),
+      line('grown from carried seeds a day', perDay(s.seeds_carried), '#9ac46a'),
+      line('nut shell hardness ×100', avg(s.nut_hardness, 100), '#7a5a2e'),
+      line('tree hardiness ×100', avg(s.tree_hardiness, 100), '#4f9a7d', '', { extra: true }),
+      line('all trees', s.trees, '#2f6b2f', '', { extra: true }),
+    ] : []);
+    def(ids.families, s => (opts.families || []).map((name, k) => s['family' + (k + 1)] ?
+      line(name, s['family' + (k + 1)], FAMILY_COLORS[k]) : null).filter(Boolean));
+
+    // Shown / hidden lines, by name, remembered per chart: true = hidden.
+    const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+    const choice = {};
+    const choices = id => {
+      if (!choice[id]) { try { choice[id] = JSON.parse(store && store.getItem('veldt.lines.' + id)) || {}; } catch (e) { choice[id] = {}; } }
+      return choice[id];
+    };
+    const remember = id => { try { store && store.setItem('veldt.lines.' + id, JSON.stringify(choice[id])); } catch (e) { /* private mode */ } };
+    const isHidden = (id, x) => { const c = choices(id); return x.name in c ? c[x.name] : x.extra; };
+    const empty = x => !x.values.some(v => v != null && v !== 0);
+    const hover = {}, legKey = {};
+
+    const syncLegend = (id, all, waiting) => {
       const cv = document.getElementById(id);
       const leg = cv && cv.parentElement ? cv.parentElement.querySelector('.legend') : null;
-      if (!leg || all.length <= 1) return;
-      const hid = hidden[id] || (hidden[id] = new Set());
-      const sig = all.map((x, idx) => `${idx}:${x.name}:${x.color}:${hid.has(idx) ? 0 : 1}`).join('|');
+      if (!leg) return;
+      const sig = all.map(x => `${x.name}:${x.color}:${isHidden(id, x) ? 0 : 1}`).join('|') + '#' + waiting.join('|');
       if (legKey[id] === sig) return;
       legKey[id] = sig;
-      leg.innerHTML = all.map((x, idx) =>
-        `<button type="button" class="leg-item ${hid.has(idx) ? 'off' : ''}" data-idx="${idx}" aria-pressed="${!hid.has(idx)}" title="Click to toggle · double-click to solo">` +
-        `<i style="background:${x.color}"></i>${esc(x.name)}</button>`).join('') +
-        (hid.size ? `<button type="button" class="leg-reset" data-reset="1">Show all</button>` : '');
+      const changed = all.some(x => x.name in choices(id) && choices(id)[x.name] !== x.extra);
+      leg.innerHTML = (all.length > 1 ? all.map((x, idx) =>
+        `<button type="button" class="leg-item ${isHidden(id, x) ? 'off' : ''}" data-idx="${idx}" aria-pressed="${!isHidden(id, x)}" title="Click to show or hide · double-click to show only this line">` +
+        `<i style="background:${x.color}"></i>${esc(x.name)}</button>`).join('') : '') +
+        (changed && all.length > 1 ? `<button type="button" class="leg-reset" data-reset="1" title="Back to this chart's main lines">Reset</button>` : '') +
+        (waiting.length ? `<span class="leg-waiting" title="These lines appear once there is something to count">Nothing yet: ${waiting.map(esc).join(', ')}</span>` : '');
+      const c = choices(id);
       for (const btn of leg.querySelectorAll('.leg-item')) {
-        btn.onclick = () => {
-          const idx = +btn.dataset.idx;
-          if (hid.has(idx)) hid.delete(idx); else hid.add(idx);
-          one(id);
-        };
+        const x = all[+btn.dataset.idx];
+        btn.onclick = () => { c[x.name] = !isHidden(id, x); remember(id); one(id); };
         btn.ondblclick = e => {
           e.preventDefault();
-          const idx = +btn.dataset.idx;
-          const soloed = hid.size === all.length - 1 && !hid.has(idx);
-          hid.clear();
-          if (!soloed) for (let k = 0; k < all.length; k++) if (k !== idx) hid.add(k);
-          one(id);
+          const soloed = all.every(y => (y === x) !== isHidden(id, y));
+          for (const y of all) { if (soloed) delete c[y.name]; else c[y.name] = y !== x; }
+          remember(id); one(id);
         };
       }
       const rst = leg.querySelector('.leg-reset');
-      if (rst) rst.onclick = () => { hid.clear(); one(id); };
+      if (rst) rst.onclick = () => { for (const y of all) delete c[y.name]; remember(id); one(id); };
     };
 
     const one = id => {
       const cv = document.getElementById(id);
       const s = getStats(); if (!cv || !s || !s.day.length) return;
-      const all = defs[id](s);
-      syncLegend(id, all);
-      const hid = hidden[id];
-      const vis = hid && hid.size ? all.filter((_, idx) => !hid.has(idx)) : all;
-      const r = lineChart(cv, s.day, vis, { min: minZero.has(id) ? 0 : undefined, hover: hover[id], shadeUntil: opts.shadeUntil });
+      if (cv.offsetParent === null) return;  // on a hidden tab: drawn when shown
+      K = Math.max(6, Math.round(s.day.length / 240));
+      SPD = s.day.length > 1 && s.day[1] > s.day[0] ? Math.max(1, Math.round(1 / (s.day[1] - s.day[0]))) : 12;
+      const every = defs[id](s);
+      const all = every.filter(x => !empty(x));
+      const waiting = every.filter(empty).map(x => x.name);
+      syncLegend(id, all, waiting);
+      const vis = all.filter(x => !isHidden(id, x));
+      const r = lineChart(cv, s.day, vis, { min: defs[id].min ?? undefined, hover: hover[id], shadeUntil: opts.shadeUntil,
+        emptyText: all.length ? null : 'Nothing to show yet: these lines appear once it happens in the world.' });
       defs[id]._X = r ? r.X : null;
     };
     for (const id of Object.keys(defs)) {
@@ -932,7 +976,11 @@ const VV = (() => {
       cv.addEventListener('mousemove', e => {
         const s = getStats(), X = defs[id]._X; if (!s || !X) return;
         const x = e.clientX - cv.getBoundingClientRect().left;
-        let best = 0, bd = Infinity; s.day.forEach((v, i) => { const d = Math.abs(X(v) - x); if (d < bd) { bd = d; best = i; } });
+        // Days are sorted: binary search for the nearest sample.
+        let a = 0, b = s.day.length - 1;
+        while (b - a > 1) { const m = (a + b) >> 1; if (X(s.day[m]) < x) a = m; else b = m; }
+        const best = Math.abs(X(s.day[a]) - x) <= Math.abs(X(s.day[b]) - x) ? a : b;
+        if (hover[id] === best) return;
         hover[id] = best; one(id);
       });
       cv.addEventListener('mouseleave', () => { hover[id] = null; one(id); });

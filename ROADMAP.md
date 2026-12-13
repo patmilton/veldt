@@ -68,13 +68,13 @@ Four sequential passes to unlock complex multi-step behaviors (deliberate shelte
 
 ---
 
-## Milestone 2.5 — Viewer, Charts & Speed UX Polish
+## Milestone 2.5 — Viewer, Charts & Speed UX Polish *(done Dec 13, still v19; see docs/CHANGELOG.md)*
 
 Viewer-only polish before the 3D milestone (no simulation changes):
 
-- **Charts:** declutter and simplify the live charts: fewer lines per chart, clearer default tabs, consistent smoothing and units, and hide series that have no data yet.
-- **Speed controls:** smoother, more intuitive speed choices with a target speed and live feedback on the speed actually reached, instead of jumpy *Max* swings; make clear when *Multi-core* would help.
-- **General viewer polish:** tidier controls and cards, clearer notices, and small quality-of-life fixes found while watching long runs.
+- [x] **Charts:** declutter and simplify the live charts: fewer lines per chart, clearer default tabs, consistent smoothing and units, and hide series that have no data yet.
+- [x] **Speed controls:** smoother, more intuitive speed choices with a target speed and live feedback on the speed actually reached, instead of jumpy *Max* swings; make clear when *Multi-core* would help.
+- [x] **General viewer polish:** tidier controls and cards, clearer notices, and small quality-of-life fixes found while watching long runs.
 
 ---
 

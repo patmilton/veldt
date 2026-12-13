@@ -1,8 +1,28 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.3c and the engine-speed pass (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.5 (newest first).
 
 ---
+
+## Viewer, charts and speed polish (Milestone 2.5, still save format v19)
+
+Viewer and live-server only. No change to physics, difficulty, determinism or the save format (151 tests pass unchanged; the sim thread still calls `World::step()` the same way, only how many ticks it runs per wall-clock slice changed).
+
+- **Speed: a target, and feedback on what is reached.**
+  - The 1× / 5× / 20× / Max buttons became a **speed slider** with steps 1, 2, 3, 5, 10, 20, 30, 50, 100, 200× and Max. Keys: `[` or `-` slower, `]` or `+` faster, space pauses.
+  - Under it, a small meter and one line say what is happening: *Keeping up: 20× · a day takes 6 s*, or *Reaching 45× of the 50× asked for*, or *Max: about 140× right now*.
+  - The server measures the speed reached over half-second windows and smooths it over a few seconds (`achieved_speed`), and also measures how fast the computer could go right now from the time spent stepping (`capacity_speed`, plus `ms_per_tick`). Both start afresh when the target changes or the world pauses, so Max no longer swings from frame to frame.
+  - **No lurching when the computer can't keep up.** A target-speed slice now runs at most ~50 ms of ticks before publishing a frame, owes at most a tenth of a second of backlog (older backlog is dropped, not raced through later) and skips its rest while ticks are still owed. Before, a target above what one core could do ran 0.25 s of ticks in one go and published 2–4 frames a second.
+  - **When Multi-core helps:** a hint appears only when the computer is the limit (Max, or the reached speed falls short of the target) and Multi-core is off, and suggests turning Multi-core off when one core would easily keep up (≤20× with 4× headroom). On a copy of a day-131 world (about 50–75 creatures) one core reached ~91× and four ~126×.
+- **Charts: fewer lines, clearer tabs.**
+  - Tabs are now *Overview*, *Survival*, *Social*, *Bodies*, *Tools & land*, *Fire & plants* and *All*. The chosen tab is remembered in the browser.
+  - Overloaded charts were split: calls into *Calls* and *How calls sound*; family, mates and species into their own chart; learning out of the body chart; growing young out of shelter; fire into *Fire in the land* and *Living with fire*.
+  - New: **Births and deaths** (Overview) and **What creatures die of** (Survival: wolves, cold, thirst, fire, and hunger/age/wounds as the remainder of all deaths).
+  - Each chart opens with at most 4–5 main lines. Lines marked extra start hidden (greyed-out pill, one click shows it); what you show or hide is remembered per chart, and *Reset* returns to the main lines.
+  - Lines with no data yet (all empty or zero) are left out and named under *Nothing yet*.
+  - One rule for units and smoothing: counts of things alive are drawn raw, events are totals over the last simulated day ("a day"), and shares and averages are smoothed over one window that widens on long runs (±6 samples, or about n/240 on longer histories). Labels say %, "a day" or "×100"; *feeling cold* is now a share of the population so it no longer squashes the shelter lines.
+  - Charts on hidden tabs are not redrawn every 2 s, and hover finds the nearest sample by binary search, which keeps long runs light.
+- **General viewer polish.** Controls grouped into *Watch* and *World* rows; notices (family saved, backup saved, world loaded) also pop up briefly at the bottom of the page instead of only in the Worlds card; the browser tab title shows the day and how many are alive; `Z` zooms on the selected creature and `Esc` clears it. The replay page uses the same charts.
 
 ## Engine speed and backup UX (Dec 13, still save format v19)
 

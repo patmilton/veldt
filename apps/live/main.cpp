@@ -109,7 +109,9 @@ struct Shared {
     int population = 0;
     int food = 0;
     uint64_t births = 0;
-    double achieved_speed = 0.0;
+    double achieved_speed = 0.0;  // smoothed speed actually reached (multiple of real time)
+    double capacity_speed = 0.0;  // smoothed speed this computer could reach right now
+    double ms_per_tick = 0.0;     // smoothed time one tick takes
     float saved_day = -1.0f;
     std::string save_error;
     bool assay_running = false;
@@ -592,6 +594,9 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
     auto last = Clock::now(), next_publish = last, last_save = last;
     auto speed_window_start = last;
     uint64_t speed_window_ticks = 0;
+    double speed_window_busy = 0.0;      // seconds spent stepping in the window
+    double ema_speed = -1.0, ema_capacity = -1.0, ema_ms = -1.0;
+    double last_target = -2.0;           // speed setting the averages belong to
     double budget = 0.0;
     uint64_t saved_tick = world.tick();
     std::thread assay_worker;
@@ -846,13 +851,23 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
         const double wall_dt = std::min(0.25, std::chrono::duration<double>(now - last).count());
         last = now;
         uint64_t ran = 0;
+        const auto busy_from = Clock::now();
         if (!paused) {
             if (speed > 0.0) {
+                // Target speed: run the ticks owed, but never more than about
+                // 50 ms at a time, so frames keep flowing smoothly when the
+                // computer cannot keep up. A backlog beyond a tenth of a
+                // second is dropped rather than raced through later, so the
+                // world never lurches ahead to catch up.
                 budget += wall_dt * tps * speed;
-                const auto n = static_cast<uint64_t>(budget);
-                budget -= static_cast<double>(n);
-                for (uint64_t i = 0; i < n; ++i) world.step();
-                ran = n;
+                budget = std::min(budget, std::max(1.0, 0.1 * tps * speed));
+                const auto until = now + std::chrono::milliseconds(50);
+                while (budget >= 1.0) {
+                    world.step();
+                    ++ran;
+                    budget -= 1.0;
+                    if ((ran & 7) == 0 && Clock::now() >= until) break;
+                }
             } else {
                 // Flat out on this one thread, coming up for air to publish.
                 const auto until = now + std::chrono::milliseconds(50);
@@ -863,6 +878,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
             budget = 0.0;
         }
         speed_window_ticks += ran;
+        if (ran) speed_window_busy += std::chrono::duration<double>(Clock::now() - busy_from).count();
 
         if (Clock::now() >= next_publish) {
             const double win = std::chrono::duration<double>(Clock::now() - speed_window_start).count();
@@ -896,17 +912,40 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.extinct_day = world.day();
                 sh.paused = true;  // nothing left to watch evolve
             }
-            if (win >= 1.0) {
-                sh.achieved_speed = static_cast<double>(speed_window_ticks) / win / tps;
+            // Speed feedback, measured over half-second windows and smoothed
+            // over a few seconds so Max does not swing from frame to frame.
+            // Changing the setting (or pausing) starts the averages afresh.
+            const double target = paused ? -1.0 : speed;
+            if (target != last_target) {
+                last_target = target;
+                ema_speed = -1.0;
                 speed_window_start = Clock::now();
                 speed_window_ticks = 0;
+                speed_window_busy = 0.0;
+                if (paused) sh.achieved_speed = 0.0;
+            } else if (win >= 0.5) {
+                auto ease = [](double& ema, double v) { ema = ema < 0.0 ? v : ema + 0.3 * (v - ema); };
+                ease(ema_speed, static_cast<double>(speed_window_ticks) / win / tps);
+                if (speed_window_ticks > 0 && speed_window_busy > 0.0) {
+                    ease(ema_capacity, static_cast<double>(speed_window_ticks) / speed_window_busy / tps);
+                    ease(ema_ms, 1000.0 * speed_window_busy / static_cast<double>(speed_window_ticks));
+                }
+                sh.achieved_speed = paused ? 0.0 : ema_speed;
+                sh.capacity_speed = std::max(0.0, ema_capacity);
+                sh.ms_per_tick = std::max(0.0, ema_ms);
+                speed_window_start = Clock::now();
+                speed_window_ticks = 0;
+                speed_window_busy = 0.0;
             }
             next_publish = Clock::now() + publish_every;
         }
 
         if (o.autosave_minutes > 0 && Clock::now() - last_save >= autosave_every && world.tick() != saved_tick) do_save();
 
-        if (paused || speed > 0.0) std::this_thread::sleep_for(std::chrono::milliseconds(paused ? 30 : 8));
+        // Rest between slices, unless the target speed is still owed ticks
+        // (then the computer is the limit and resting would only lose speed).
+        if (paused) std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        else if (speed > 0.0 && budget < 1.0) std::this_thread::sleep_for(std::chrono::milliseconds(8));
     }
     do_save();
     if (assay_worker.joinable()) assay_worker.join();
@@ -973,7 +1012,9 @@ std::string status_json(Shared& sh, const Options& o) {
     std::ostringstream s;
     s << "{\"tick\":" << sh.tick << ",\"day\":" << sh.day << ",\"population\":" << sh.population
       << ",\"food\":" << sh.food << ",\"births\":" << sh.births << ",\"paused\":" << (sh.paused ? "true" : "false")
-      << ",\"speed\":" << sh.speed << ",\"achieved_speed\":" << sh.achieved_speed << ",\"saved_day\":" << sh.saved_day
+      << ",\"speed\":" << sh.speed << ",\"achieved_speed\":" << sh.achieved_speed
+      << ",\"capacity_speed\":" << sh.capacity_speed << ",\"ms_per_tick\":" << sh.ms_per_tick
+      << ",\"saved_day\":" << sh.saved_day
       << ",\"save_error\":" << encode::json_string(sh.save_error) << ",\"world_path\":" << encode::json_string(o.world_path)
       << ",\"stats_count\":" << sh.stats.size() << ",\"assay_running\":" << (sh.assay_running ? "true" : "false")
       << ",\"assay_day\":" << sh.assay_day << ",\"assay\":" << sh.assay_json

@@ -1,4 +1,4 @@
-# Veldt handoff (Dec 13, 2026, v19)
+# Veldt handoff (Dec 13, 2026, v19, Milestone 2.5 done)
 
 Read this first if you are a new Claude picking up Veldt. Then read README.md
 (what the sim does, by feature) and ROADMAP.md (phases, done vs next).
@@ -243,6 +243,14 @@ Patrick skipped the slow Milestone 2.4 sweep (enough v19 data plus his own day 2
 - **Wedged flags:** `refresh_wedged()` (body.cpp) equals `wedged()` for every object. Trusted by `wedged_at(i)` only inside `wedged_window_` (the metabolism loop and `record_stats`) and rebuilt if the object or tree count changed; elsewhere `wedged_at` calls `wedged()`.
 - **Live page:** *Multi-core* checkbox (`cmd=multicore&on=1`, up to 4 cores, kept across new/loaded worlds, off at startup). *Worlds & backups*: **Save backup** (`cmd=save_backup&name=`; unique file next to `world.veldt`, never overwrites), **Delete** (`cmd=delete_backup&file=`; `is_safe_filename`, `.veldt`/`.veldt.bak` only, never the active world file), and *Start new world* / *Load* skip the `world-before-day-N` copy when the current world has 0 alive (dialog and notice say so).
 - **Docs:** ROADMAP gains Milestone 2.5 (viewer, charts and speed UX polish) before Milestone 3; 2.4 is deferred.
+
+## Viewer, charts and speed polish (Milestone 2.5, Dec 13, still v19)
+
+Viewer and `apps/live/main.cpp` only; worlds and hashes unchanged.
+
+- **Speed loop (`simulate()` in `apps/live/main.cpp`):** a target speed runs owed ticks in slices of at most ~50 ms, caps the backlog at 0.1 s of ticks, and sleeps 8 ms only when nothing is owed. Status JSON adds `capacity_speed` (ticks / time spent stepping, smoothed) and `ms_per_tick`; `achieved_speed` is now smoothed (0.5 s windows, ease 0.3) and both restart when the target changes or the world pauses. At low targets `capacity_speed` reads low (the CPU idles between slices), so the page only trusts it to say "computer is the limit" or "plenty of headroom".
+- **Page (`viewer/live.html`):** `SPEEDS` slider steps (0 = Max), `showSpeed()` writes the meter, text and Multi-core hint; `setSpeed()` keeps the slider where the user put it until the server reports the new target. Keyboard: space, `[`/`]` (or `-`/`+`), `Z`, `Esc`. `toast()` shows new notices.
+- **Charts (`charts()` in `viewer/veldt-view.js`):** declared with `def(id, s => [line(name, values, color, unit, {extra, fmt})])`. Helpers: `avg()` (smoothed, half-window `K` = max(6, n/240)), `perDay()` (trailing day total, samples per day from `s.day`), `raw()`. `extra` lines start hidden; choices persist in `localStorage` as `veldt.lines.<canvas id>`, the tab as `veldt.tab`. All-null/zero lines are dropped and listed as "Nothing yet". To add a chart: a `chart-block` with `data-tab` and a `.legend` in `live.html`, its key in the `ids` list in `start()`, and a `def`.
 
 ## Review fixes & Early Hominid plan (Dec 13, Gemini)
 
