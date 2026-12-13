@@ -41,7 +41,7 @@ Before narrowing genetic hair in 2.6b, understand why fresh random-brain worlds 
      - **Rocky highlands:** higher, windier, cooler ridges where stones cluster naturally in outcrops ("quarries").
      - **Valley ponds & fruit groves:** fertile low ground with water and hanging fruit.
      - **Upland nut groves & open grassland:** dry summer fuel, grazing herds, and hard-shelled nut trees.
-   - Scale `soil_cells` and `fire_n_` proportionally to preserve cell resolution.
+   - Scale `soil_cells`, `fire_n_`, and world resource/ecosystem counts (ponds, food patches, trees, initial food, and founding density) proportionally for `220 × 220` (~1.9× area) so encounter rates, mating, huddling, and water access don't silently thin out — while keeping valleys richer so populations naturally cluster into settlements.
 
 3. **Renewable wood (natural forest deadwood cycle)**
    - **Windfall:** Living mature trees occasionally shed dry branches (rate rises in strong wind), capped locally per tree so forests don't flood the ground.
@@ -51,8 +51,8 @@ Before narrowing genetic hair in 2.6b, understand why fresh random-brain worlds 
 4. **Richer stones & `insulation` material property**
    - Increase `stone_count` (e.g. `60 → 150–180` on `220 × 220`), biased toward rocky hillside clusters so gathering 6–8 stones for a shelter ring or hearth is physically viable.
    - Add **`insulation` (`0..1`)** to `PhysicalProps` (alongside `hardness`, `length`, `mass`, `edible`):
-     - **Pelts (`obj::kPelt`):** Dropped when a wolf or grazer is killed/carcassed — high insulation (`~0.85`), soft (`hardness 0.05`), medium weight, slowly wears/decays over several simulated days.
-     - **Plant fibers / dry bark (`obj::kFiber`):** Shed occasionally near trees/lush ground — moderate insulation (`~0.45`), very light, catches fire readily as tinder.
+     - **Pelts (`obj::kPelt`):** Dropped from **any** wolf or grazer carcass (killed by creatures, killed by wolves, or dying of old age) — avoiding a chicken-and-egg trap for early herbivores while still rewarding hunting with fresh pelts on demand. High insulation (`~0.85`), soft (`hardness 0.05`), medium weight, slowly wears/decays over several simulated days.
+     - **Plant fibers / dry bark (`obj::kFiber`):** Shed occasionally near trees/lush ground — moderate insulation (`~0.45`), very light, catches fire readily as tinder; gives an easy early baseline covering before scavenged/hunted pelts.
 
 ### 2.6b — Human-Like Temperature & Hand + Body Carrying
 
@@ -70,8 +70,9 @@ Before narrowing genetic hair in 2.6b, understand why fresh random-brain worlds 
      - High insulation reduces cold loss in winter *and* traps heat in midsummer (raising summer thirst), creating natural seasonal pressure to wear pelts in winter and drop them in summer.
      - Putting a stone on the body adds weight with zero warmth; wearing a pelt while holding a stone or burning torch works naturally.
 
-4. **Senses**
+4. **Senses & 2D viewer visibility**
    - Bilateral `insulation` sight sense (`in::kSoftLeft`, `in::kSoftRight`), own worn insulation (`in::kWornInsulation`), and nearest neighbour's worn insulation (`in::kNeighborWorn`).
+   - Draw pelts, plant fibers, rocky outcrops, and a clear visual cue on creatures currently wearing an item (e.g., a wrap/cloak ring) in the 2D viewer, alongside the winter-vs-summer wearing chart.
 
 **Pass 1 metrics & tests:**
 - **Watch metrics:** `branches_alive`, `pelts_alive`, `stones_in_piles`, **`winter_wear_share` vs. `summer_wear_share`** (the key emergence signal: wearing more in winter than in summer), `cold_deaths` with wearing on vs. off.
