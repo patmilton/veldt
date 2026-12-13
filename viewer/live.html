@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="veldt-view.css">
 <style>
   .speed-pick { display: inline-flex; align-items: center; gap: 8px; flex: 1; min-width: 220px; max-width: 360px; font-size: 13px; }
+  #play { min-width: 68px; text-align: center; }
   .speed-pick .speed-label { color: var(--muted); }
   .speed-pick b { min-width: 44px; font-variant-numeric: tabular-nums; }
   .speed-feedback { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--muted); }
@@ -299,7 +300,10 @@ let brainData = null, highlights = [], activeTab = 'overview';
 try { activeTab = localStorage.getItem('veldt.tab') || 'overview'; } catch (e) { /* private mode */ }
 // Target speeds the slider steps through; 0 is Max (as fast as possible).
 const SPEEDS = [1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 0];
-let speedPending = null, speedPendingAt = 0, toastTimer = null, firstNotice = true;
+let speedPending = null, speedPendingAt = 0, speedDragging = false, speedSendTimer = null;
+let controlSeq = 0, toastTimer = null, firstNotice = true;
+const setText = (el, v) => { const s = String(v); if (el.textContent !== s) el.textContent = s; };
+const setHTML = (el, v) => { if (el.innerHTML !== v) el.innerHTML = v; };
 const trail = [];   // recent positions of the selected creature
 const HL_COLORS = { wolf: '#c0492f', hunt: '#8a5a3c', tool: '#c07a3c', species: '#4f9a7d', weather: '#3d6b8f', gen: '#8a5fa8', pop: '#5f8f3a', warn: '#c9a227', extinct: '#c0492f', shelter: '#2f6b2f', fire: '#e0702a', plant: '#7aa83a' };
 
@@ -308,7 +312,12 @@ async function getJSON(url, opts) {
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   return r.json();
 }
-const control = (cmd, extra = '') => getJSON(`/api/control?cmd=${cmd}${extra}`, { method: 'POST' }).then(s => { status = s; showStatus(); }).catch(() => {});
+function control(cmd, extra = '') {
+  const seq = ++controlSeq;
+  return getJSON(`/api/control?cmd=${cmd}${extra}`, { method: 'POST' })
+    .then(s => { if (seq === controlSeq) { status = s; showStatus(); } })
+    .catch(() => {});
+}
 
 async function start() {
   meta = await getJSON('/api/meta');
@@ -336,9 +345,10 @@ async function pollBrain() {
 
 async function pollFrame() {
   const t0 = performance.now();
+  const seqBefore = controlSeq;
   try {
     const d = await getJSON('/api/frame');
-    status = d.status;
+    if (seqBefore === controlSeq) status = d.status;
     const fr = VV.decode(d.frame, meta);
     if (!curr || fr.t !== curr.t) {
       const now = performance.now();
@@ -350,7 +360,7 @@ async function pollFrame() {
       }
     }
     connected = true;
-    showStatus();
+    if (seqBefore === controlSeq) showStatus();
   } catch (e) {
     connected = false; showStatus();
   }
@@ -373,15 +383,16 @@ function showStatus() {
   const el = $('status');
   if (!connected) {
     el.className = 'status bad';
-    el.innerHTML = '<span class="live-dot down"></span>Not connected. Is <code>veldt_live</code> still running?';
+    setHTML(el, '<span class="live-dot down"></span>Not connected. Is <code>veldt_live</code> still running?');
     return;
   }
   const s = status;
-  $('subtitle').textContent = `world seed ${meta.seed} · ${meta.control ? 'control world: offspring get random brains' : 'evolution'} · ${s.births.toLocaleString()} births so far`;
+  setText($('subtitle'), `world seed ${meta.seed} · ${meta.control ? 'control world: offspring get random brains' : 'evolution'} · ${s.births.toLocaleString()} births so far`);
   const saved = s.save_error ? `save failed: ${s.save_error}` : s.saved_day >= 0 ? `saved at day ${s.saved_day.toFixed(1)}` : 'not saved yet';
-  el.className = s.save_error ? 'status bad' : 'status';
-  el.innerHTML = `<span class="live-dot ${s.paused ? 'paused' : ''}"></span>${s.paused ? 'paused' : 'live'} · ${saved}`;
-  $('play').textContent = s.paused ? 'Play' : 'Pause';
+  const statusCls = s.save_error ? 'status bad' : 'status';
+  if (el.className !== statusCls) el.className = statusCls;
+  setHTML(el, `<span class="live-dot ${s.paused ? 'paused' : ''}"></span>${s.paused ? 'paused' : 'live'} · ${saved}`);
+  setText($('play'), s.paused ? 'Play' : 'Pause');
   showSpeed(s);
   $('extinction').checked = !s.reseed;
   if (s.learning != null) { $('learning').checked = s.learning; meta.learning = s.learning; }
@@ -394,9 +405,9 @@ function showStatus() {
     $('multicore').parentElement.title = `Think on up to ${s.cores} processor cores at once. Same world bit for bit, but the computer works harder and runs warmer. Only worth it when the speed you ask for is more than one core reaches.`;
   }
   $('extinct').hidden = !(s.extinct_day >= 0);
-  if (s.extinct_day >= 0) $('extinct').textContent = `The creatures died out on day ${s.extinct_day.toFixed(1)}. Start a new world below, perhaps from a saved family.`;
+  if (s.extinct_day >= 0) setText($('extinct'), `The creatures died out on day ${s.extinct_day.toFixed(1)}. Start a new world below, perhaps from a saved family.`);
   if (s.notice !== lastNotice) {
-    lastNotice = s.notice; $('notice').textContent = s.notice; refreshFamilies(); refreshWorlds();
+    lastNotice = s.notice; setText($('notice'), s.notice); refreshFamilies(); refreshWorlds();
     if (!firstNotice && s.notice) toast(s.notice);
   }
   firstNotice = false;
@@ -405,9 +416,9 @@ function showStatus() {
   worldNumber = s.world_number;
   const a = s.assay;
   $('assay').disabled = s.assay_running;
-  $('assay').textContent = s.assay_running ? 'Testing…' : 'Run skill test now';
-  $('skill').innerHTML = a ? VV.skillHTML(a, meta.control, ` on day ${s.assay_day.toFixed(1)}`) :
-    '<div class="explain">Not run yet for this session.</div>';
+  setText($('assay'), s.assay_running ? 'Testing…' : 'Run skill test now');
+  setHTML($('skill'), a ? VV.skillHTML(a, meta.control, ` on day ${s.assay_day.toFixed(1)}`) :
+    '<div class="explain">Not run yet for this session.</div>');
 }
 
 // ---- Speed: a target on a slider, and live feedback on the speed reached.
@@ -424,12 +435,15 @@ function dayLength(speed) {
   return sec >= 90 ? `${(sec / 60).toFixed(sec >= 600 ? 0 : 1)} min` : sec >= 10 ? `${Math.round(sec)} s` : `${sec.toFixed(1)} s`;
 }
 function showSpeed(s) {
-  // Keep the slider where the user put it until the server has the new target.
+  // Keep the slider where the user put it while dragging or awaiting the server.
   const pending = speedPending != null && performance.now() - speedPendingAt < 2000 && s.speed !== speedPending;
-  if (!pending) speedPending = null;
-  const target = pending ? speedPending : s.speed;
-  if (document.activeElement !== $('speed') || !pending) $('speed').value = speedIndex(target);
-  $('speed-value').textContent = speedName(target);
+  if (!pending && !speedDragging) speedPending = null;
+  const target = (speedDragging || pending) && speedPending != null ? speedPending : s.speed;
+  if (!speedDragging && !pending) {
+    const want = String(speedIndex(target));
+    if ($('speed').value !== want) $('speed').value = want;
+  }
+  if (!speedDragging) setText($('speed-value'), speedName(target));
   const meter = $('speed-meter'), A = s.achieved_speed || 0, cap = s.capacity_speed || 0;
   let text, frac = 0, cls = '';
   if (s.paused) text = 'Paused. Press Play or the space bar to go on.';
@@ -445,8 +459,8 @@ function showSpeed(s) {
       : `Reaching ${fmtSpeed(A)} of the ${target}× asked for · a day takes ${dayLength(A)}. This is as fast as the computer goes right now.`;
   }
   meter.style.width = `${Math.round(frac * 100)}%`;
-  meter.className = cls;
-  $('speed-text').textContent = text;
+  if (meter.className !== cls) meter.className = cls;
+  setText($('speed-text'), text);
   // When would Multi-core help? Only when the computer is the limit.
   const hint = $('speed-hint');
   let h = '';
@@ -458,11 +472,15 @@ function showSpeed(s) {
       h = 'One core would most likely keep up at this speed. Turning <b>Multi-core</b> off keeps the Mac cooler.';
   }
   hint.hidden = !h;
-  if (h) hint.innerHTML = h;
+  if (h) setHTML(hint, h);
 }
 function setSpeed(x) {
+  clearTimeout(speedSendTimer);
+  speedSendTimer = null;
   speedPending = x; speedPendingAt = performance.now();
-  $('speed').value = speedIndex(x); $('speed-value').textContent = speedName(x);
+  const want = String(speedIndex(x));
+  if ($('speed').value !== want) $('speed').value = want;
+  setText($('speed-value'), speedName(x));
   control('speed', `&x=${x}`);
 }
 function stepSpeed(dir) {
@@ -498,11 +516,11 @@ function render(now) {
   const title = `Veldt · day ${Math.floor(curr.t / tpd)} · ${n} alive`;
   if (title !== lastTitle) { lastTitle = title; document.title = title; }
   const selCreature = curr.creatures.find(c => c.id === selected);
-  $('insp-body').innerHTML = VV.inspectorHTML(selCreature, meta, selected);
-  $('brain-body').innerHTML = (selCreature && brainData && brainData.id === selected) ? VV.brainHTML(brainData) : '';
+  setHTML($('insp-body'), VV.inspectorHTML(selCreature, meta, selected));
+  setHTML($('brain-body'), (selCreature && brainData && brainData.id === selected) ? VV.brainHTML(brainData) : '');
   $('fam-save').hidden = !selCreature;
   $('zoom').classList.toggle('on', zoomed);
-  $('zoom').textContent = zoomed ? 'Zoom out' : 'Zoom in';
+  setText($('zoom'), zoomed ? 'Zoom out' : 'Zoom in');
 }
 
 function applyTab(tab) {
@@ -603,9 +621,33 @@ $('pick-best').onclick = () => curr && select(VV.bestForager(curr));
 $('pick-random').onclick = () => { if (curr && curr.creatures.length) select(curr.creatures[Math.floor(Math.random() * curr.creatures.length)].id); };
 $('zoom').onclick = () => { if (selected == null) $('pick-best').onclick(); zoomed = !zoomed; };
 $('clear').onclick = () => select(null);
-$('play').onclick = () => control(status && status.paused ? 'play' : 'pause');
-$('speed').oninput = e => { $('speed-value').textContent = speedName(SPEEDS[+e.target.value]); };
-$('speed').onchange = e => setSpeed(SPEEDS[+e.target.value]);
+$('play').onclick = () => {
+  const nextPaused = !(status && status.paused);
+  if (status) status = { ...status, paused: nextPaused };
+  showStatus();
+  control(nextPaused ? 'pause' : 'play');
+};
+const startSpeedDrag = () => { speedDragging = true; };
+const endSpeedDrag = () => {
+  if (!speedDragging) return;
+  speedDragging = false;
+  setSpeed(SPEEDS[+$('speed').value]);
+};
+$('speed').addEventListener('pointerdown', startSpeedDrag);
+$('speed').addEventListener('mousedown', startSpeedDrag);
+$('speed').addEventListener('touchstart', startSpeedDrag, { passive: true });
+window.addEventListener('pointerup', endSpeedDrag);
+window.addEventListener('mouseup', endSpeedDrag);
+window.addEventListener('touchend', endSpeedDrag);
+window.addEventListener('pointercancel', endSpeedDrag);
+$('speed').oninput = e => {
+  const x = SPEEDS[+e.target.value];
+  speedPending = x; speedPendingAt = performance.now();
+  setText($('speed-value'), speedName(x));
+  clearTimeout(speedSendTimer);
+  speedSendTimer = setTimeout(() => { speedSendTimer = null; control('speed', `&x=${x}`); }, 45);
+};
+$('speed').onchange = e => { speedDragging = false; setSpeed(SPEEDS[+e.target.value]); };
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = e.target && e.target.tagName;
