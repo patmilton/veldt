@@ -268,7 +268,7 @@ Viewer and `apps/live/main.cpp` only; worlds and hashes unchanged.
 - **Materials:** `obj::kPelt` (4) and `obj::kFiber` (5), `kKinds` 6, `PhysicalProps::insulation`. Pelts drop only from kills (wolf killed by creatures; grazer killed by creatures or wolves). `age_soft_object()` handles cure and condition; a worn/held pelt cures, a cured one decays slowly even on the ground. Renewable wood (windfall + deadwood) and stone outcrops are in `body.cpp` (`update_trees`, `scatter_objects`).
 - **Wearing:** `Creature::worn` (object id; the object's `held_by` is the wearer too, so grab code must skip worn things), `act_body()`, `worn_insulation()`, `body_upkeep` uses it. `coat_band_now()` narrows the coat gene's warmth range over `coat_band_days` from `coat_band_from_day` (set to the load day for converted worlds).
 - **Format v20:** `snapshot_v19.hpp`, `convert_v19.hpp` (adds the wear row with bias −2, zeroes sense columns 81–84). Chain: v14 → … → v19 → v20.
-- **Quick survival check on the 220 map (v20, `reseed=0`, 40 days):** see CHANGELOG/the Pass 1 summary; fresh worlds still tend to die out in the first winter, mostly of starvation with food at its cap. This is the same Step 0 problem, not something Pass 1 introduced or fixed.
+- **Quick survival check on the 220 map (v20, `reseed=0`, 40 days):** seeds 101/202/303/404 died out on days 28, 8, alive at 40 (63–77 creatures), 15. Same 1-in-4 as v19. Deaths are mostly starvation with food near its cap, then wolves (~10–15%), fire small. Up to ~20 creatures wear something by chance in the first days; pelts 5–15 lie about. This is the same Step 0 problem, not something Pass 1 introduced or fixed.
 
 ## Open ideas (not started)
 
