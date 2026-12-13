@@ -33,6 +33,8 @@ const VV = (() => {
         pitch: F.pitch100 != null ? g('pitch100') / 100 : 0.5,
         tone: F.tone100 != null ? g('tone100') / 100 : 0,
         worn: F.worn_kind != null ? g('worn_kind') : -1,
+        wetness: F.wetness100 != null ? g('wetness100') / 100 : 0,
+        torpor: F.torpor100 != null ? g('torpor100') / 100 : 0,
       });
     }
     const wolves = [];
@@ -57,7 +59,7 @@ const VV = (() => {
       for (let i = 0; raw.tf && i < raw.tf.length; i += 3) fire.trees.push({ x: raw.tf[i] / 10, y: raw.tf[i + 1] / 10, r: raw.tf[i + 2] / 10 });
     }
     const objects = [];
-    for (let i = 0; raw.o && i < raw.o.length; i += 4) objects.push({ kind: raw.o[i], x: raw.o[i + 1] / 10, y: raw.o[i + 2] / 10, held: raw.o[i + 3] });
+    for (let i = 0; raw.o && i < raw.o.length; i += 5) objects.push({ kind: raw.o[i], x: raw.o[i + 1] / 10, y: raw.o[i + 2] / 10, held: raw.o[i + 3], style: raw.o[i + 4] || 0 });
     const trees = [];
     for (let i = 0; raw.tr && i < raw.tr.length; i += 5) trees.push({ kind: raw.tr[i], x: raw.tr[i + 1] / 10, y: raw.tr[i + 2] / 10, r: raw.tr[i + 3] / 10, hanging: raw.tr[i + 4] });
     const ponds = [];
@@ -78,7 +80,9 @@ const VV = (() => {
     }
     const soil = raw.sn ? { n: raw.sn, m: raw.sm, f: raw.sf } : null;
     const wind = raw.wd ? [raw.wd[0] / 100, raw.wd[1] / 100] : null;
-    return { t: raw.t, soil, wind, creatures, wolves, grazers, food, meat, cooked, fire, objects, trees, ponds, light, species, patches, season };
+    const rain = raw.rn != null ? raw.rn / 100 : 0;
+    const trampling = raw.tn ? { n: raw.tn, g: raw.tp } : null;
+    return { t: raw.t, soil, wind, rain, trampling, creatures, wolves, grazers, food, meat, cooked, fire, objects, trees, ponds, light, species, patches, season };
   }
 
   // Blend two decoded frames for smooth motion. Creatures present in both
@@ -154,6 +158,23 @@ const VV = (() => {
     return cv;
   }
 
+  // Desire paths (v22): warm worn dirt where creatures walk repeatedly.
+  let trailCache = { key: null, cv: null };
+  function trailImage(tr) {
+    if (trailCache.key === tr.g) return trailCache.cv;
+    const n = tr.n, cv = trailCache.cv || document.createElement('canvas');
+    cv.width = cv.height = n;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(n, n);
+    for (let i = 0; i < n * n; i++) {
+      const v = (tr.g.charCodeAt(i) - 48) / 9, k = i * 4;
+      img.data[k] = 158; img.data[k + 1] = 128; img.data[k + 2] = 92;
+      img.data[k + 3] = v > 0.05 ? Math.round(255 * Math.min(0.55, v * 0.6)) : 0;
+    }
+    ctx.putImageData(img, 0, 0);
+    trailCache = { key: tr.g, cv };
+    return cv;
+  }
+
   // Burnt ground: ash grey where fire has eaten the grass, fading as it
   // grows back.
   let ashCache = { key: null, cv: null };
@@ -211,16 +232,19 @@ const VV = (() => {
     ctx.restore();
   }
 
-  // Loose objects: grey stone, brown branch, red fruit, nut, pelt (v20: a
-  // brown hide), fibre (v20: a pale tuft).
-  function drawObject(ctx, x, y, kind, r, angle = 0) {
+  // Loose objects: 0 stone, 1 branch, 2 fruit, 3 nut, 4 pelt, 5 fibre,
+  // 6 carcass, 7 meat chunk, 8 tuber. style bits: 1 sharp, 2 cured, 4 cooked.
+  function drawObject(ctx, x, y, kind, r, angle = 0, style = 0) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
     if (kind === 0) {
       ctx.beginPath(); ctx.ellipse(0, 0, r * 1.1, r * 0.85, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'hsl(30, 6%, 62%)'; ctx.fill(); ctx.lineWidth = Math.max(1, r * 0.2); ctx.strokeStyle = 'hsl(30, 6%, 35%)'; ctx.stroke();
+      ctx.fillStyle = (style & 1) ? 'hsl(205, 14%, 68%)' : 'hsl(30, 6%, 62%)'; ctx.fill();
+      ctx.lineWidth = Math.max(1, r * 0.2); ctx.strokeStyle = 'hsl(30, 6%, 35%)'; ctx.stroke();
+      if (style & 1) { ctx.beginPath(); ctx.moveTo(r * 0.3, -r * 0.4); ctx.lineTo(r * 1.0, 0); ctx.lineTo(r * 0.3, r * 0.4); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = Math.max(1, r * 0.16); ctx.stroke(); }
     } else if (kind === 1) {
       ctx.beginPath(); ctx.moveTo(-r * 1.8, 0); ctx.lineTo(r * 1.8, 0); ctx.moveTo(r * 0.4, 0); ctx.lineTo(r * 1.1, -r * 0.8);
       ctx.strokeStyle = 'hsl(28, 45%, 30%)'; ctx.lineWidth = Math.max(2, r * 0.45); ctx.lineCap = 'round'; ctx.stroke();
+      if (style & 1) { ctx.beginPath(); ctx.moveTo(r * 1.3, -r * 0.25); ctx.lineTo(r * 2.1, 0); ctx.lineTo(r * 1.3, r * 0.25); ctx.fillStyle = 'hsl(42, 45%, 80%)'; ctx.fill(); }
     } else if (kind === 4) {
       ctx.beginPath();
       for (let k = 0; k < 7; ++k) {
@@ -232,12 +256,26 @@ const VV = (() => {
     } else if (kind === 5) {
       ctx.strokeStyle = 'hsl(48, 55%, 72%)'; ctx.lineWidth = Math.max(1, r * 0.2); ctx.lineCap = 'round';
       for (let k = -1; k <= 1; ++k) { ctx.beginPath(); ctx.moveTo(-r * 0.8, k * r * 0.35); ctx.quadraticCurveTo(0, k * r * 0.35 - r * 0.4, r * 0.8, k * r * 0.25); ctx.stroke(); }
+    } else if (kind === 6) {
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.65, r * 1.1, 0, 0, Math.PI * 2);
+      ctx.fillStyle = (style & 4) ? 'hsl(24, 55%, 36%)' : 'hsl(352, 52%, 34%)'; ctx.fill();
+      ctx.lineWidth = Math.max(1.2, r * 0.2); ctx.strokeStyle = 'hsl(350, 30%, 20%)'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-r * 0.7, -r * 0.3); ctx.lineTo(r * 0.7, r * 0.3);
+      ctx.strokeStyle = 'hsl(38, 35%, 82%)'; ctx.lineWidth = Math.max(1, r * 0.22); ctx.stroke();
+    } else if (kind === 7) {
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.95, r * 0.7, 0, 0, Math.PI * 2);
+      ctx.fillStyle = (style & 6) ? 'hsl(26, 65%, 38%)' : 'hsl(355, 65%, 44%)'; ctx.fill();
+      ctx.lineWidth = Math.max(1, r * 0.16); ctx.strokeStyle = (style & 2) ? 'hsl(38, 65%, 65%)' : 'hsl(350, 40%, 24%)'; ctx.stroke();
+    } else if (kind === 8) {
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.95, r * 0.62, 0.3, 0, Math.PI * 2);
+      ctx.fillStyle = (style & 4) ? 'hsl(34, 65%, 46%)' : 'hsl(32, 42%, 44%)'; ctx.fill();
+      ctx.lineWidth = Math.max(1, r * 0.15); ctx.strokeStyle = 'hsl(28, 35%, 24%)'; ctx.stroke();
     } else if (kind === 3) {
       ctx.beginPath(); ctx.ellipse(0, 0, r * 0.8, r * 0.65, 0, 0, Math.PI * 2); ctx.fillStyle = 'hsl(30, 45%, 38%)'; ctx.fill();
       ctx.lineWidth = Math.max(1, r * 0.18); ctx.strokeStyle = 'hsl(30, 40%, 22%)'; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(-r * 0.5, 0); ctx.lineTo(r * 0.5, 0); ctx.strokeStyle = 'hsl(35, 40%, 58%)'; ctx.lineWidth = Math.max(1, r * 0.12); ctx.stroke();
     } else {
-      ctx.beginPath(); ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2); ctx.fillStyle = 'hsl(12, 75%, 52%)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2); ctx.fillStyle = (style & 6) ? 'hsl(28, 72%, 46%)' : 'hsl(12, 75%, 52%)'; ctx.fill();
       ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.25, 0, Math.PI * 2); ctx.fillStyle = 'hsla(40, 90%, 85%, 0.8)'; ctx.fill();
     }
     ctx.restore();
@@ -358,9 +396,26 @@ const VV = (() => {
       ctx.fillStyle = g; ctx.fill();
     }
 
+    if (fr.trampling) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(trailImage(fr.trampling), X(0), Y(0), meta.world_size * S, meta.world_size * S);
+    }
     if (fr.fire && fr.fire.fuel) {
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(ashImage(fr.fire), X(0), Y(0), meta.world_size * S, meta.world_size * S);
+    }
+    // Natural rocky alcoves / hillside boulders (v22).
+    if (meta.boulders && meta.boulders.length) {
+      for (let i = 0; i < meta.boulders.length; i += 4) {
+        const bx = meta.boulders[i] / 10, by = meta.boulders[i + 1] / 10, br = meta.boulders[i + 2] / 10, ov = meta.boulders[i + 3];
+        if (ov) {
+          ctx.beginPath(); ctx.arc(X(bx), Y(by), (br + 1.8) * S, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(28, 26, 24, 0.16)'; ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(X(bx), Y(by), br * S, 0, Math.PI * 2);
+        ctx.fillStyle = ov ? 'hsl(28, 8%, 36%)' : 'hsl(28, 7%, 45%)'; ctx.fill();
+        ctx.lineWidth = Math.max(1.5, 0.18 * S); ctx.strokeStyle = 'hsl(28, 8%, 22%)'; ctx.stroke();
+      }
     }
 
     if (sel) {
@@ -387,7 +442,7 @@ const VV = (() => {
       ctx.lineWidth = 1; ctx.strokeStyle = 'hsl(25, 60%, 20%)'; ctx.stroke();
     }
     const os = Math.max(3, 0.5 * S * (Z > 1 ? 1 : 1.6));
-    for (const o of fr.objects || []) if (!o.held) drawObject(ctx, X(o.x), Y(o.y), o.kind, os, (o.x * 7 + o.y * 3) % 6.28);
+    for (const o of fr.objects || []) if (!o.held) drawObject(ctx, X(o.x), Y(o.y), o.kind, os, (o.x * 7 + o.y * 3) % 6.28, o.style);
     for (const t of fr.trees || []) drawTree(ctx, X(t.x), Y(t.y), t.r * S * (Z > 1 ? 1 : 1.5), t.kind, t.hanging, os * 1.4);
 
     const scale = Z > 1 ? 1 : DRAW_SCALE;
@@ -425,6 +480,13 @@ const VV = (() => {
       }
       drawBody(ctx, X(c.x), Y(c.y), c.h, bodyPx(c), c.hue,
         { energy: c.energy, biting: c.flags & 2, resting: c.flags & 4, ate: c.flags & 1 });
+      if (c.torpor >= 0.45) {
+        ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), bodyPx(c) * 1.45, 0, Math.PI * 2);
+        ctx.setLineDash([3, 3]); ctx.strokeStyle = 'hsla(215, 65%, 65%, 0.7)'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.setLineDash([]);
+      } else if (c.wetness >= 0.35) {
+        ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), bodyPx(c) * 1.25, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(202, 75%, 55%, ${0.45 * c.wetness})`; ctx.lineWidth = 1.8; ctx.stroke();
+      }
     }
     for (const z of fr.grazers || []) {
       drawGrazer(ctx, X(z.x), Y(z.y), z.h, Math.max(4, (meta.grazer_radius || 0.6) * S * scale), { hurt: z.flags & 2 });
@@ -447,6 +509,20 @@ const VV = (() => {
     // Night: the map darkens.
     if (fr.light != null && fr.light < 1) {
       ctx.fillStyle = `rgba(12, 18, 48, ${0.5 * (1 - fr.light)})`; ctx.fillRect(0, 0, cv.width, cv.height);
+    }
+    // Rainstorm overlay (v22).
+    if (fr.rain > 0.05) {
+      ctx.save();
+      ctx.fillStyle = `rgba(60, 95, 135, ${0.14 * fr.rain})`; ctx.fillRect(0, 0, cv.width, cv.height);
+      const t = performance.now() * 0.25;
+      const drops = Math.round(65 * fr.rain);
+      ctx.strokeStyle = `rgba(185, 215, 245, ${0.38 * fr.rain})`; ctx.lineWidth = 1.4;
+      for (let i = 0; i < drops; ++i) {
+        const rx = ((i * 197 + t * 0.4) % cv.width);
+        const ry = ((i * 311 + t * 2.2) % cv.height);
+        ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 5, ry + 14); ctx.stroke();
+      }
+      ctx.restore();
     }
     // Fire glows on top, by night as by day. A creature holding a burning
     // branch carries a little flame at its mouth.
@@ -511,9 +587,11 @@ const VV = (() => {
     if (c.flags & 128) parts.push('carrying a burning branch');
     if (c.flags & 32) parts.push('drinking');
     else if (c.flags & 64) parts.push('wading in water');
-    const KINDS = ['stone', 'branch', 'fruit', 'nut', 'pelt', 'tuft of fibre'];
-    if (c.body && c.body.held >= 0) parts.push(`carrying a ${KINDS[c.body.held]}`);
+    const KINDS = ['stone', 'branch', 'fruit', 'nut', 'pelt', 'tuft of fibre', 'carcass', 'meat chunk', 'tuber'];
+    if (c.body && c.body.held >= 0) parts.push(`carrying a ${KINDS[c.body.held] || 'thing'}`);
     if (c.worn >= 0) parts.push(c.worn === 4 || c.worn === 5 ? `wearing a ${KINDS[c.worn]}` : `with a ${KINDS[c.worn]} on its back`);
+    if (c.torpor >= 0.45) parts.push('in deep winter rest (torpor)');
+    else if (c.wetness >= 0.4) parts.push('soaked');
     if (c.flags & 1) parts.push('just ate a pellet');
     if (c.flags & 4) parts.push('resting to save energy');
     else if (c.speed > 0.5) parts.push(Math.abs(c.turn) > 0.3 ? `moving and turning ${c.turn > 0 ? 'right' : 'left'}` : 'moving straight ahead');
@@ -634,15 +712,20 @@ const VV = (() => {
     }
     if (v(72) > 0.5) push({ label: 'Neighbour eating', val: 0.9, color: '#5f8f3a' });
     if (v(73) > 0.5) push({ label: 'Neighbour resting', val: 0.6, color: '#8a5fa8' });
-    // Fire (v14): smoke by side, radiant heat, glow in sight, held object's heat.
+    // Fire (v14/v22): smoke by side, radiant heat, bilateral glow, held object's heat.
     push(bilateral(74, 75, 'Smoke', '#6b6b6b'));
     if (v(76) > 0.03) push({ label: 'Warmth of a fire', val: Math.min(1, v(76) * 2), color: '#d0603a' });
-    if (v(77) > 0.05) push({ label: 'Fire glow ahead', val: v(77), color: '#e08a2a' });
+    push(bilateral(77, 94, 'Fire glow', '#e08a2a'));
     if (v(78) > 0.05) push({ label: v(78) > 0.6 ? 'Holding something burning' : 'Holding something warm', val: v(78), color: '#c0492f' });
-    // Wearing (v20): soft things in sight, what it wears, what the neighbour wears.
+    // Wearing (v20) & v22 senses: wind on skin, held softness/sharpness, wetness, torpor.
     push(bilateral(81, 82, 'Soft, warm thing', '#8a5a3c'));
     if (v(83) > 0.05) push({ label: 'Wearing something warm', val: v(83), color: '#8a5a3c' });
     if (v(84) > 0.05) push({ label: 'Neighbour wears something warm', val: v(84), color: '#a07a5a' });
+    push(bilateral(95, 96, 'Wind on flank', '#6f8ea8'));
+    if (v(97) > 0.1) push({ label: 'Holding something soft', val: v(97), color: '#8a5a3c' });
+    if (v(98) > 0.25) push({ label: 'Holding something sharp', val: v(98), color: '#4f7a9a' });
+    if (v(99) > 0.15) push({ label: 'Wet / soaked', val: v(99), color: '#2a9bb5' });
+    if (v(100) > 0.15) push({ label: 'Deep rest (torpor)', val: v(100), color: '#5b72a8' });
     // Remembered places (v21): left/right bearing, then closeness, per slot.
     push(bilateral(85, 86, 'Remembered home', '#4f9a7d'));
     push(bilateral(88, 89, 'Remembered meal spot', '#5f8f3a'));
@@ -847,6 +930,9 @@ const VV = (() => {
       line('shelter of cold creatures', avg(s.shelter), '#2f6b2f', '%'),
       line('shelter at random spots', avg(s.shelter_baseline), '#9aa08f', '%'),
       line('feeling cold', avg(s.cold_creatures.map((c, i) => s.population[i] ? 100 * c / s.population[i] : null)), '#8a8fa8', '%'),
+      ...(has(s, 'alcove_share') ? [line('in rock alcoves', avg(s.alcove_share), '#6b625a', '%', { extra: true })] : []),
+      ...(has(s, 'torpor') ? [line('in deep rest (torpor)', avg(s.torpor), '#5b72a8', '%', { extra: true })] : []),
+      ...(has(s, 'wetness') ? [line('wetness', avg(s.wetness), '#2a9bb5', '%', { extra: true })] : []),
       line('felt temperature ×100', raw(s.felt_temp, 100), '#3d6b8f', '', { extra: true }),
     ] : []);
     def(ids.young, s => has(s, 'juveniles') ? [
@@ -876,6 +962,8 @@ const VV = (() => {
       ...(has(s, 'two_parent') ? [line('births with two parents', avg(s.two_parent), '#3d6b8f', '%')] : []),
       ...(has(s, 'species') ? [line('species', s.species, '#8a5fa8')] : []),
       ...(has(s, 'young_species') ? [line('young species (protected)', s.young_species, '#9ac46a', '', { extra: true })] : []),
+      ...(has(s, 'creature_fights') ? [line('non-kin fights a day', perDay(s.creature_fights), '#c0492f', '', { extra: true })] : []),
+      ...(has(s, 'creature_kills') ? [line('non-kin kills a day', perDay(s.creature_kills), '#8a2a2a', '', { extra: true })] : []),
     ] : []);
 
     // ---- Bodies
@@ -926,6 +1014,10 @@ const VV = (() => {
       ] : []),
       line('thrown hits a day', perDay(s.stone_hits), '#c0492f', '', { extra: true }),
       ...(has(s, 'drops') ? [line('set down a day', perDay(s.drops), '#8a8fa8', '', { extra: true })] : []),
+      ...(has(s, 'knaps') ? [line('tools sharpened a day', perDay(s.knaps), '#4f7a9a', '', { extra: true })] : []),
+      ...(has(s, 'butchered') ? [line('meat butchered a day', perDay(s.butchered), '#a83a3a', '', { extra: true })] : []),
+      ...(has(s, 'tubers_dug') ? [line('tubers dug a day', perDay(s.tubers_dug), '#8a6a3a', '', { extra: true })] : []),
+      ...(has(s, 'cured_food') ? [line('cured food stored', s.cured_food, '#c9a227', '', { extra: true })] : []),
       line('meat eaten a day', perDay(s.meat_eaten), '#8a3a3a', '', { extra: true }),
       // Old replays drew species here; live and new pages show it with family.
       ...(!ids.kin && has(s, 'species') ? [line('species', s.species, '#4f9a7d')] : []),
@@ -937,6 +1029,8 @@ const VV = (() => {
       line('trees sprouted a day', perDay(s.sprouted), '#9ac46a', '', { extra: true }),
       ...(has(s, 'trees_died') ? [line('trees died a day', perDay(s.trees_died), '#8a5a3a', '', { extra: true })] : []),
       line('wind', avg(s.wind, 100), '#8a8fa8', '%', { extra: true }),
+      ...(has(s, 'rain') ? [line('rain intensity', avg(s.rain), '#2a9bb5', '%', { extra: true })] : []),
+      ...(has(s, 'trampling') ? [line('worn trails', avg(s.trampling), '#b08a50', '%', { extra: true })] : []),
     ] : []);
 
     // ---- Fire & plants

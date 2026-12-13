@@ -21,7 +21,7 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
            "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\","
-           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\",\"pitch100\",\"tone100\",\"worn_kind\"]";
+           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\",\"pitch100\",\"tone100\",\"worn_kind\",\"wetness100\",\"torpor100\"]";
 }
 
 inline const char* wolf_fields() {
@@ -68,7 +68,8 @@ inline std::string frame(const World& w) {
         }
         const int nh = std::max(1, c.genome.hidden);
         s << ',' << q(c.genome.fov, 100) << ',' << q(w.sight_range(c.genome), 10) << ',' << q(mem / static_cast<float>(nh), 100)
-          << ',' << q(static_cast<float>(slow) / static_cast<float>(nh), 100) << ',' << q(c.act[out::kPitch], 100) << ',' << q(c.act[out::kTone], 100) << ',' << worn_kind;
+          << ',' << q(static_cast<float>(slow) / static_cast<float>(nh), 100) << ',' << q(c.act[out::kPitch], 100) << ',' << q(c.act[out::kTone], 100)
+          << ',' << worn_kind << ',' << q(c.wetness, 100) << ',' << q(c.torpor, 100);
     }
     s << "],\"f\":[";
     first = true;
@@ -94,12 +95,13 @@ inline std::string frame(const World& w) {
         first = false;
         s << q(f.pos.x, 10) << ',' << q(f.pos.y, 10);
     }
-    s << "],\"o\":[";  // loose objects: kind, x10, y10, held (0/1)
+    s << "],\"o\":[";  // loose objects: kind, x10, y10, held (0/1), style (1=sharp, 2=cured, 4=cooked)
     first = true;
     for (const auto& o : w.objects()) {
         if (!first) s << ',';
         first = false;
-        s << static_cast<int>(o.kind) << ',' << q(o.pos.x, 10) << ',' << q(o.pos.y, 10) << ',' << (o.held_by ? 1 : 0);
+        const int style = (o.sharpness >= 0.4f ? 1 : 0) | (o.cure >= 0.5f ? 2 : 0) | (o.cooked ? 4 : 0);
+        s << static_cast<int>(o.kind) << ',' << q(o.pos.x, 10) << ',' << q(o.pos.y, 10) << ',' << (o.held_by ? 1 : 0) << ',' << style;
     }
     s << "],\"tr\":[";  // trees: kind, x10, y10, r10, fruit hanging
     first = true;
@@ -155,7 +157,18 @@ inline std::string frame(const World& w) {
     }
     {
         const Vec2 wd = w.wind();
-        s << ",\"wd\":[" << q(wd.x, 100) << ',' << q(wd.y, 100) << ']';
+        s << ",\"wd\":[" << q(wd.x, 100) << ',' << q(wd.y, 100) << "],\"rn\":" << q(w.rain(), 100);
+    }
+    if (w.trail_cells() > 0 && !w.trampling_grid().empty()) {
+        const auto& tr = w.trampling_grid();
+        std::string d(tr.size(), '0');
+        bool any = false;
+        for (size_t i = 0; i < tr.size(); ++i) {
+            const int v = std::clamp(static_cast<int>(tr[i] * 10.0f), 0, 9);
+            d[i] = static_cast<char>('0' + v);
+            any |= v > 0;
+        }
+        if (any) s << ",\"tn\":" << w.trail_cells() << ",\"tp\":\"" << d << '"';
     }
     s << ",\"wp\":[";  // ponds: x10, y10, r10
     first = true;
@@ -353,7 +366,20 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
         o << std::round(x.juvenile_huddle_share * 1000) / 10;
         return o.str();
     });
-    series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
+    series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; });
+    // v22 overhaul metrics.
+    series("alcove_share", [](const StatsSample& x) { return std::round(x.alcove_share * 1000) / 10; });
+    series("rain", [](const StatsSample& x) { return std::round(x.rain * 100); });
+    series("wetness", [](const StatsSample& x) { return std::round(x.mean_wetness * 1000) / 10; });
+    series("trampling", [](const StatsSample& x) { return std::round(x.mean_trampling * 1000) / 10; });
+    series("sharpness", [](const StatsSample& x) { return std::round(x.mean_sharpness * 1000) / 10; });
+    series("knaps", [](const StatsSample& x) { return x.knaps; });
+    series("butchered", [](const StatsSample& x) { return x.butchered; });
+    series("tubers_dug", [](const StatsSample& x) { return x.tubers_dug; });
+    series("cured_food", [](const StatsSample& x) { return x.cured_food; });
+    series("torpor", [](const StatsSample& x) { return std::round(x.torpor_share * 1000) / 10; });
+    series("creature_fights", [](const StatsSample& x) { return x.creature_fights; });
+    series("creature_kills", [](const StatsSample& x) { return x.creature_kills; }, true);
     s << '}';
     return s.str();
 }
@@ -399,6 +425,15 @@ inline std::string world_meta(const World& w) {
         const auto g = w.altitude_grid(n);
         s << ",\"terrain_n\":" << n << ",\"terrain\":[";
         for (size_t i = 0; i < g.size(); ++i) s << (i ? "," : "") << q(g[i], 100);
+        s << ']';
+    }
+    if (!w.boulders().empty()) {
+        s << ",\"boulders\":[";
+        for (size_t i = 0; i < w.boulders().size(); ++i) {
+            const auto& b = w.boulders()[i];
+            if (i) s << ',';
+            s << q(b.pos.x, 10) << ',' << q(b.pos.y, 10) << ',' << q(b.radius, 10) << ',' << (b.overhang ? 1 : 0);
+        }
         s << ']';
     }
     return s.str();

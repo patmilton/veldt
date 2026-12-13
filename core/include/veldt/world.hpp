@@ -232,6 +232,7 @@ struct Creature {
     float imitated = 0.0f;                  // lifetime seconds of watching kin's habits pay off (social learning)
     // Save format v22.
     float wetness = 0.0f;                   // 0 dry .. 1 soaked (rain or wading)
+    float torpor = 0.0f;                    // 0 awake .. 1 deep sheltered rest
 };
 
 struct HallOfFameEntry {
@@ -384,6 +385,9 @@ struct StatsSample {
     int butchered = 0;                 // meat chunks carved from carcasses in the window
     int tubers_dug = 0;                // buried tubers unearthed in the window
     int cured_food = 0;                // cured meat/fruit/tubers currently on the map
+    float torpor_share = 0.0f;         // share of creatures in deep rest (torpor >= 0.5)
+    int creature_fights = 0;           // non-kin bite hits in the window
+    int creature_kills = 0;            // creatures killed by non-kin in the window
 };
 
 struct BrainSnapshot {
@@ -563,6 +567,8 @@ public:
     void set_wearing(bool on) { cfg_.wearing = on; }
     void set_place_memory(bool on) { cfg_.place_memory = on; }   // v21
     void set_social_learning(bool on) { cfg_.social_learning = on; }  // v21
+    void set_creature_combat(bool on) { cfg_.creature_combat = on; }  // v22
+    void set_torpor(bool on) { cfg_.torpor = on; if (!on) for (auto& c : creatures_) c.torpor = 0.0f; }
     // Threads for the think phase (runtime only, not saved in Config). With
     // n > 1 and at least 16 creatures, sensing and deciding run on a small
     // persistent thread pool; the result is bit-for-bit the same world as
@@ -606,9 +612,9 @@ private:
     // normals are the exploration draws (used only when learns).
     // seen is the index of the nearest creature in sight (-1 if none), for social learning.
     void decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learns, int seen);
-    // Social learning (v21): watching the nearest creature in sight. Reads
+    // Social learning (v21/v22): watching the nearest creature in sight. Reads
     // only state that is not written while creatures decide.
-    void imitate(Creature& c, const Creature& o);
+    void imitate(Creature& c, const Creature& o, size_t o_idx);
     // Place memory (v21): fade, drift and refresh the three remembered spots.
     void update_place(Creature& c, float dt);
     void imprint(Creature& c, int slot, float strength);
@@ -827,6 +833,7 @@ private:
     int win_thirst_deaths_ = 0, win_throws_ = 0, win_stone_hits_ = 0, win_meat_eaten_ = 0;
     int win_nuts_cracked_ = 0, win_nuts_smashed_ = 0, win_fruit_knocked_ = 0;
     int win_knaps_ = 0, win_butchered_ = 0, win_tubers_dug_ = 0;
+    int win_creature_fights_ = 0, win_creature_kills_ = 0;
 
     // Window accumulators for stats.
     uint64_t win_eaten_ = 0;

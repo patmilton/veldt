@@ -529,14 +529,15 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     // Range is the creature's vision. There are few wolves, so a plain loop.
     // Watch or eat: with its head down biting, a creature senses wolves
     // beside and behind it much less well.
-    const float behind = c.act[out::kBite] > 0.5f ? cfg_.head_down_hearing : 1.0f;
+    const float behind = (c.act[out::kBite] > 0.5f ? cfg_.head_down_hearing : 1.0f) * (1.0f - 0.65f * c.torpor);
+    const float front_alert = 1.0f - 0.35f * c.torpor;
     for (const auto& w : wolves_) {
         const Vec2 d = w.pos - c.pos;
         const float d2 = d.len2();
         if (d2 >= vision2) continue;
         const float ang = std::atan2(d.dot(left), d.dot(fwd));
         int s;
-        float k = 1.0f;
+        float k = front_alert;
         if (std::fabs(ang) < half_fov) s = std::min(kSectors - 1, static_cast<int>((ang + half_fov) / fov * kSectors));
         else { s = ang > 0.0f ? kSectors - 1 : 0; k = behind; }
         float& slot = x[static_cast<size_t>(in::kWolfSector0 + s)];
@@ -553,8 +554,8 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         l = std::max(l, v * 0.5f * (1.0f + side));
         r = std::max(r, v * 0.5f * (1.0f - side));
     };
-    // Only maxima are taken, so the order objects come in does not matter.
-    objects_near(c.pos, std::max(vision, cfg_.scent_range + drift.len()), false, [&](size_t i) {
+    // Sorted so floating-point meat-scent sums match plain scans bit for bit.
+    objects_near(c.pos, std::max(vision, cfg_.scent_range + drift.len()), true, [&](size_t i) {
         const Object& o = objects_[i];
         if (o.held_by != 0) return;
         const Vec2 d = o.pos - c.pos;
@@ -632,6 +633,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     x[in::kFat] = c.fat / std::max(1.0f, cfg_.fat_share * c.capacity);
     x[in::kStamina] = c.stamina;
     x[in::kWetness] = c.wetness;
+    x[in::kTorpor] = c.torpor;
     x[in::kMeatScentLeft] = std::tanh(meat_l * 0.25f);
     x[in::kMeatScentRight] = std::tanh(meat_r * 0.25f);
     if (c.held != 0)
@@ -731,7 +733,13 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
     // try lasts long enough to matter, and it fades with age.
     std::array<float, kOutputs> wobble{};
     if (learn) {
-        const float tau = cfg_.learn_explore_tau;
+        // Biological "play" (v22): safe, well-fed juveniles get sustained
+        // multi-second exploration drift so they can discover tool/pelt/fire
+        // chains; hungry or adult creatures keep crisp learn_explore_tau.
+        const bool playing = cfg_.play_explore_tau > 0.0f && c.parent_id != 0 &&
+                             c.age_s < cfg_.maturity_days * cfg_.seconds_per_day &&
+                             c.energy > 0.55f * c.capacity && c.pain <= 0.05f && c.body_temp > -0.35f;
+        const float tau = playing ? cfg_.play_explore_tau : cfg_.learn_explore_tau;
         const float a = tau > 0.0f ? std::exp(-cfg_.dt() / tau) : 0.0f;
         const float b = std::sqrt(1.0f - a * a);
         const float life = std::min(1.0f, c.age_s / (cfg_.lifespan_days * cfg_.seconds_per_day));
@@ -747,7 +755,7 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
             wobble[static_cast<size_t>(o)] = k * e;
             raw[static_cast<size_t>(o)] += amp * k * e;
         }
-        if (cfg_.social_learning && seen >= 0) imitate(c, creatures_[static_cast<size_t>(seen)]);
+        if (cfg_.social_learning && seen >= 0) imitate(c, creatures_[static_cast<size_t>(seen)], static_cast<size_t>(seen));
     }
     c.act[out::kThrust] = std::clamp(std::tanh(raw[out::kThrust]), -0.3f, 1.0f);
     c.act[out::kTurn] = std::tanh(raw[out::kTurn]);
@@ -773,7 +781,7 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
 // own present context (Brain::imitate). Children learn most. Reads only
 // what creatures do not write while deciding (held, worn, ate, body
 // temperature, genome, position), so threads see the same world.
-void World::imitate(Creature& c, const Creature& o) {
+void World::imitate(Creature& c, const Creature& o, size_t o_idx) {
     const Vec2 d = o.pos - c.pos;
     if (d.len2() > cfg_.social_range * cfg_.social_range) return;
     const float kin = c.genome.kinship(o.genome);
@@ -791,6 +799,23 @@ void World::imitate(Creature& c, const Creature& o) {
         const float t = o.ate ? 0.5f : cfg_.dt();
         c.brain.imitate(c.genome, out::kWear, cfg_.social_rate * t * w, cfg_);
         c.imitated += t;
+    }
+    // Sheltered / fireside rest imitation (v22): reads only non-decide fields
+    // (enclosure, fire_heat, speed, body_temp) so multi-core stays bit-exact.
+    if (c.body_temp < -0.1f && o.body_temp > c.body_temp + 0.12f &&
+        (o.enclosure >= 0.35f || o.fire_heat >= 0.15f) && std::fabs(o.speed) < 0.5f) {
+        const float t = cfg_.dt();
+        c.brain.imitate(c.genome, out::kRest, cfg_.social_rate * t * w, cfg_);
+        c.imitated += t;
+    }
+    // Vocal dialect imitation (v22): young listeners gently adopt kin pitch
+    // and tone from start-of-tick calls in the present context.
+    if (young > 0.1f && o_idx < call_loud_.size() && call_loud_[o_idx] > 0.5f) {
+        const float t = cfg_.dt();
+        const float pitch_dir = 2.0f * call_pitch_[o_idx] - 1.0f;
+        c.brain.imitate(c.genome, out::kPitch, cfg_.social_rate * 0.5f * t * w * young * pitch_dir, cfg_);
+        c.brain.imitate(c.genome, out::kTone, cfg_.social_rate * 0.5f * t * w * young * call_tone_[o_idx], cfg_);
+        c.imitated += 0.25f * t;
     }
 }
 
@@ -900,6 +925,7 @@ void World::act(Creature& c, float dt) {
         top *= drag;
     }
     if (c.act[out::kBite] > 0.5f) top *= kBitingSpeed;  // head down, chomping
+    if (c.torpor > 0.0f) top *= 1.0f - 0.5f * c.torpor; // groggy waking from deep rest
     if (const float gr = growth(c); gr < 1.0f) top *= cfg_.juvenile_speed + (1.0f - cfg_.juvenile_speed) * gr;  // short legs
     c.in_water = !ponds_.empty() && in_water(c.pos);
     if (c.in_water) top *= cfg_.wade_factor;
@@ -965,7 +991,7 @@ void World::act(Creature& c, float dt) {
                     tool_sharp = p.sharpness;
                 }
             const float bite_force = (cfg_.soft_shell + tool_force) * body_size(c);
-            const float r = reach + 0.55f;
+            const float r = reach + kMaxObjectRadius;
             bool done = false;  // the plain loop's break
             bool spawn_meat = false;
             Vec2 meat_pos{};
@@ -1175,8 +1201,8 @@ void World::act(Creature& c, float dt) {
 
     // Melee combat: held stones multiply bite damage, held branches add reach,
     // and a burning branch transfers contact burn damage — consistently across
-    // both wolves and grazers (v22).
-    if (c.act[out::kBite] > 0.5f && (!wolves_.empty() || !grazers_.empty())) {
+    // wolves, grazers, and (when enabled) non-kin rivals (v22).
+    if (c.act[out::kBite] > 0.5f && (!wolves_.empty() || !grazers_.empty() || cfg_.creature_combat)) {
         const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
         float mult = 1.0f, extra = 0.0f, torch_dps = 0.0f;
         if (c.held != 0)
@@ -1215,6 +1241,39 @@ void World::act(Creature& c, float dt) {
                 ++total_grazers_hunted_;
             }
         });
+        // Non-kin territorial conflict (v22, off by default): low-kinship
+        // biting deals damage + knockback; a kill leaves meat/carcass.
+        if (cfg_.creature_combat && !c.ate && !landed) {
+            bool hit_rival = false;
+            Vec2 kill_pos{};
+            bool killed = false;
+            creature_hash_.query(mouth, 0.5f * c.radius + extra + 2.0f * cfg_.base_radius, [&](uint32_t idx) {
+                if (hit_rival) return;
+                Creature& o = creatures_[idx];
+                if (!o.alive || o.id == c.id) return;
+                if (c.genome.kinship(o.genome) >= cfg_.combat_kinship) return;
+                const float r = o.radius + 0.5f * c.radius + extra;
+                if ((o.pos - mouth).len2() > r * r) return;
+                hit_rival = true;
+                o.health -= (cfg_.creature_bite_dps * 0.6f * body_size(c) * mult + torch_dps) * dt;
+                o.pain = 1.0f;
+                o.torpor = 0.0f;
+                const Vec2 push = o.pos - c.pos;
+                const float pd = push.len();
+                if (pd > 1e-4f) o.pos = clamp_to_world(o.pos + push * (2.5f * dt / pd), o.radius, nullptr);
+                ++win_creature_fights_;
+                if (o.health <= 0.0f) {
+                    o.alive = false;
+                    killed = true;
+                    kill_pos = o.pos;
+                    ++win_creature_kills_;
+                }
+            });
+            if (killed) {
+                if (cfg_.objects && cfg_.carcasses) spawn_carcass_obj(kill_pos, 8.0f);
+                else drop_meat(kill_pos, 6);
+            }
+        }
     }
 
     if (c.act[out::kReproduce] > 0.5f) try_reproduce(c);
@@ -1749,8 +1808,15 @@ void World::resolve_collisions() {
 void World::metabolize(Creature& c, float dt) {
     const Genome& g = c.genome;
     const bool resting = c.act[out::kRest] > 0.5f;
+    // Winter torpor / deep rest (v22): sustained rest while sheltered, warmed
+    // by fire, or wrapped in insulation drops metabolic burn sharply.
+    const bool sheltered_rest = cfg_.torpor && resting && c.pain <= 0.3f &&
+                                (c.enclosure >= 0.35f || c.fire_heat >= 0.15f || worn_insulation(c) >= 0.35f);
+    if (sheltered_rest) c.torpor = std::min(1.0f, c.torpor + dt / std::max(1.0f, cfg_.torpor_ramp_s));
+    else c.torpor = c.pain > 0.3f ? 0.0f : std::max(0.0f, c.torpor - dt / 3.0f);
     const float bs = body_size(c);
-    float cost = cfg_.base_metabolism * std::pow(bs, 1.5f) * (resting ? cfg_.rest_factor : 1.0f);
+    const float rest_mult = resting ? (cfg_.rest_factor + (cfg_.torpor_factor - cfg_.rest_factor) * c.torpor) : 1.0f;
+    float cost = cfg_.base_metabolism * std::pow(bs, 1.5f) * rest_mult;
     if (cfg_.seasons && !cfg_.temperature) {
         // Winter cold raises the cost of just being alive; a hard winter
         // bites twice as hard.
@@ -2189,6 +2255,14 @@ void World::record_stats() {
         s.tubers_dug = win_tubers_dug_;
         win_knaps_ = win_butchered_ = win_tubers_dug_ = 0;
     }
+    if (!creatures_.empty()) {
+        int torpid = 0;
+        for (const auto& c : creatures_) torpid += c.torpor >= 0.5f;
+        s.torpor_share = static_cast<float>(torpid) / static_cast<float>(creatures_.size());
+    }
+    s.creature_fights = win_creature_fights_;
+    s.creature_kills = win_creature_kills_;
+    win_creature_fights_ = win_creature_kills_ = 0;
     stats_.push_back(s);
     win_eaten_ = 0;
     win_creature_ticks_ = 0;
@@ -2254,7 +2328,7 @@ uint64_t World::hash() const {
         f.add(b.pos.y);
     }
     for (const auto& pd : ponds_) f.add(pd.radius);
-    for (const auto& c : creatures_) f.add(c.wetness);
+    for (const auto& c : creatures_) { f.add(c.wetness); f.add(c.torpor); }
     for (float v : trampling_) f.add(v);
     f.add(rain_);
     return f.h;

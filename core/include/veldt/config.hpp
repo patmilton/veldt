@@ -622,7 +622,7 @@ struct Config {
     // Desire paths (trampling): repeated footsteps clear grass fuel (camp
     // firebreaks) and give faster footing along worn trails.
     bool  trampling = true;
-    float trample_rate = 0.015f;      // wear added per unit walked
+    float trample_rate = 0.025f;      // wear added per unit walked
     float trample_regrow = 0.0025f;   // recovery per second on lush ground
     float trail_speed_bonus = 0.18f;  // top-speed boost on fully worn trails
     // Rain, storms and physical wetness: storms wet exposed creatures (raising
@@ -646,6 +646,13 @@ struct Config {
     float dig_rate = 0.35f;            // tubers unearthed per second with a digging tool on ideal soil
     float tuber_energy = 35.0f;        // raw tuber plant calories
     float tuber_cook_bonus = 0.7f;     // extra calorie share when roasted
+    // Biological play, winter torpor and non-kin conflict (v22).
+    float play_explore_tau = 2.0f;     // sustained exploration drift (s) for safe, well-fed juveniles (0 = off)
+    bool  torpor = true;               // deep rest when sheltered/warm: low burn, slow wake-up & dulled awareness
+    float torpor_factor = 0.18f;       // metabolism share at full torpor (vs rest_factor 0.5)
+    float torpor_ramp_s = 20.0f;       // seconds of sheltered rest to reach full torpor
+    bool  creature_combat = false;     // off by default: low-kinship biting deals damage & knockback
+    float combat_kinship = 0.35f;      // kinship below which biting hurts an unrelated creature
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

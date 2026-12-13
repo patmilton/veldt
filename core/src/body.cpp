@@ -1117,7 +1117,7 @@ void World::body_upkeep(Creature& c, float dt) {
             const float eased = stress_before - stress(c.body_temp);
             if (eased != 0.0f) c.brain.feel(cfg_.thermal_comfort_reward * eased);
         }
-        if (c.body_temp < -0.3f) extra_cost += cfg_.cold_cost * (-0.3f - c.body_temp) * fade;
+        if (c.body_temp < -0.3f) extra_cost += cfg_.cold_cost * (-0.3f - c.body_temp) * fade * (1.0f - 0.6f * c.torpor);
         // Too cold for too long hurts.
         if (cfg_.shelter && c.body_temp < cfg_.frost_temp) c.health -= cfg_.frost_dps * (cfg_.frost_temp - c.body_temp) * fade * winter_ramp() * dt;
     }
