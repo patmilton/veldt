@@ -112,6 +112,8 @@ Patrick preferred watching the world in real time over picking moments from a re
 
 **Emergence goals, honestly ranked:** resting behind rocks to keep warm (likely, early), simple tool use like cracking nuts (plausible), carrying objects to build shelter (hard), tending fire (hard), making tools (stretch).
 
+- **Structure, containment and effort pass (Dec 13, still v14):** stones smother grass and block fire spread (firebreaks, ring hearths); wolves collide with stones, branches and trunks and cannot pass gaps creatures can; wedged stones and branches (touching 2+ others or a trunk) resist shoving but can be grabbed; biting costs 0.55/s and slows to 0.75× speed; neuron cost 0.004. **Watch:** whether piles, rings and hearths start to appear, and whether hidden-neuron counts rise.
+
 ## Phase 3 — Analytics, fast-forward and god tools
 
 - Analytics view: population and wildlife curves, trait distributions, lineage and speciation tree.

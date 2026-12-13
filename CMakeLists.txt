@@ -59,6 +59,7 @@ add_executable(veldt_tests
   tests/test_body.cpp
   tests/test_family.cpp
   tests/test_fire.cpp
+  tests/test_solids.cpp
 )
 target_include_directories(veldt_tests PRIVATE core/src)  # for the frozen v1 structs
 target_compile_definitions(veldt_tests PRIVATE VELDT_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")

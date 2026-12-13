@@ -657,6 +657,7 @@ void World::act(Creature& c, float dt) {
     const float fat_cap = cfg_.fat_share * c.capacity;
     if (fat_cap > 0.0f) top *= 1.0f - 0.25f * c.fat / fat_cap;  // fat is heavy
     if (c.held != 0) top *= 0.9f;
+    if (c.act[out::kBite] > 0.5f) top *= kBitingSpeed;  // head down, chomping
     c.in_water = !ponds_.empty() && in_water(c.pos);
     if (c.in_water) top *= cfg_.wade_factor;
     top *= slope_factor(c.pos, Vec2::from_angle(c.heading));
@@ -1271,6 +1272,7 @@ void World::resolve_collisions() {
             o.pos = clamp_to_world(o.pos + n * push, cfg_.wolf_radius, nullptr);
         }
     }
+    bodies_meet_solids();
 }
 
 void World::metabolize(Creature& c, float dt) {

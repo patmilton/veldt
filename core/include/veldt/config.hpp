@@ -129,10 +129,10 @@ struct Config {
     float base_radius = 0.8f;         // at size gene 1
     float energy_capacity = 100.0f;   // at size gene 1 (scales with size^2)
     float base_metabolism = 1.0f;     // energy/s at size 1 (scales with size^1.5)
-    float neuron_cost = 0.015f;       // energy/s per active hidden neuron
+    float neuron_cost = 0.004f;       // energy/s per active hidden neuron (was 0.015)
     float vision_cost = 0.01f;        // energy/s per unit of vision range
     float move_cost = 0.8f;           // energy/s at full thrust, size 1, speed 1
-    float bite_cost = 0.1f;           // energy/s while biting
+    float bite_cost = 0.55f;          // energy/s while biting (was 0.1); biting also slows you
     float rest_factor = 0.5f;         // metabolism multiplier while resting
     float lifespan_days = 5.0f;
     float maturity_days = 0.5f;

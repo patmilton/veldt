@@ -25,7 +25,7 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 108 tests today
+cmake --build build && ./build/veldt_tests                 # 115 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
@@ -154,6 +154,15 @@ Done (see README, "Balance and physics pass"): trees shelter only by trunk (1–
 - Things that did not fix it alone (single runs, noisy): `food_rate_end` 22, `frost_dps` 0, `curriculum_days` 20 (bigger boom, worse crash), `food_rate_start` 24 (no boom, but the population dwindles), `season_strength` 0.25 (1 of 3 survived).
 - Patrick does NOT want refills, not even founding-day ones (tried and removed).
 - Next things to try: end the curriculum away from the first winter (e.g. at day 4–5, or ease food down over a whole year), soften the food drop (e.g. curriculum ending at 22 and easing to 19 over the first years like the winter ramp), and check reproduction economics (lifespan 5 days is shorter than a half-year of 5 days, so each summer cohort meets winter starving). `veldt_bench` now accepts `curriculum_days`, `frost_dps`, `frost_temp`, `season_strength`, `winter_cold`, `night_cold`, `winter_wind_chill`.
+
+## Structure, containment and effort pass (Dec 13, still v14)
+
+No Config layout or format change. Tests: 115 (`tests/test_solids.cpp`).
+
+- **Fire (`fire.cpp`):** `stone_cover()` smothers 15% of a fire cell's fuel per loose stone (fuel is capped, including regrowth). Spread from cell to cell is refused when a stone lies within `kStoneBlock` (0.6) of the line between the two cell centres, so a row of touching stones is a firebreak. A burning object lights the ground under it with chance × `hearth_open(p)`², the share of 16 rays from it not hitting a stone within 2.5, so a stone ring is a hearth. `light_object(id)` is a test/god helper.
+- **Solids (`body.cpp`, constants in `world.hpp`):** `wedged(o)`: an unheld, not-flying stone or branch touching 2+ stones/branches (gap < `kTouching` 0.1) or a trunk (`kTrunkRadius` 0.5, moved here from shelter.cpp). Wedged objects count as `kWedgedResist` (400) times heavier and take no shove velocity (friction). `bodies_meet_solids()` runs at the end of `resolve_collisions()`: wolves vs stones/branches by mass (wolf `kWolfMass` 2), then wolves and creatures off trunks. Creatures walking into a wedged object are held back in `act_hands` (and feel a bump); lone objects still get kicked aside as before. `separate_objects()` uses the wedged mass too, so a newcomer moves, not the pile. Grazers are not blocked by anything yet.
+- **Effort:** `bite_cost` 0.55 (was 0.1), `kBitingSpeed` 0.75 on top speed, `neuron_cost` 0.004 (was 0.015). `World::load` moves a world still on the exact old values to the new ones (like the learn_trace migration).
+- Not benchmarked (only a 3-day smoke run). Things to watch: whether bite use drops to eating moments, hidden counts rise, and whether wolves now get stuck on trees or piles.
 
 ## Open ideas (not started)
 

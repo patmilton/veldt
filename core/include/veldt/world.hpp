@@ -108,6 +108,14 @@ constexpr float kStrikesPerSecond = 4.0f;      // how often a biting mouth strik
 constexpr float kSkid = 2.5f;                  // speed a nut skids away after a failed strike
 constexpr float kThrowForce = 1.35f;           // a full-speed thrown stone strikes like a held one
 
+// Solid things (see body.cpp). No rule builds a wall or a hearth; these are
+// just how bodies, stones, branches and trunks push on each other.
+constexpr float kTrunkRadius = 0.5f;     // the solid part of a tree
+constexpr float kTouching = 0.1f;        // gap that still counts as touching
+constexpr float kWedgedResist = 400.0f;  // a wedged stone or branch is this much harder to shove (friction in the pile)
+constexpr float kWolfMass = 2.0f;        // a wolf's body, against size^2 for creatures
+constexpr float kBitingSpeed = 0.75f;    // top speed with the head down biting
+
 struct Species {
     uint32_t id = 0;
     uint32_t members = 0;
@@ -412,6 +420,8 @@ public:
                           uint32_t generation = 0, uint64_t parent_id = 0);
     void add_food(Vec2 pos, uint8_t kind = 0);
     uint64_t add_object(uint8_t kind, Vec2 pos);
+    // Set a branch alight, as a spark would (false if it cannot burn).
+    bool light_object(uint64_t id);
     void add_pond(Vec2 center, float radius) { ponds_.push_back({center, radius}); }
     void clear_ponds() { ponds_.clear(); }
     uint64_t add_wolf(const WolfGenome& g, Vec2 pos, float heading, uint32_t generation = 0, uint64_t parent_id = 0);
@@ -465,6 +475,8 @@ private:
     float dryness(Vec2 p) const;        // 0 too wet to burn .. 1 tinder-dry
     bool spark(Vec2 p);                 // a spark at p: may light tinder or a branch
     float flames_at(Vec2 p, float r) const;  // flame a body of radius r at p is touching, 0..1
+    std::vector<float> stone_cover() const;  // per fire cell, 0..1 of its grass smothered by stones
+    float hearth_open(Vec2 p) const;         // share of directions from p not walled off by stones
     Tree seedling(Vec2 at, uint8_t kind, const std::array<float, 4>& seed);  // a young tree from a seed, genes slightly changed
     void sprout_gut_seed(Creature& c);
     void fire_senses(const Creature& c, std::array<float, kInputs>& x) const;
@@ -480,6 +492,12 @@ private:
     Object* find_object(uint64_t id);
     Creature* find_creature(uint64_t id);
     void separate_objects();
+    // An unheld stone or branch touching two others, or a tree trunk:
+    // wedged into a pile, and much harder to shove (it can still be picked up).
+    bool wedged(const Object& o) const;
+    float shove_mass(const Object& o) const;  // its mass, or far more when wedged
+    // Bodies against trunks and loose objects (after they push each other).
+    void bodies_meet_solids();
     void stagger_tree_ages(bool random);  // spread tree ages over 0..60% of the lifespan
     // Arrives in an old world: ponds, objects, fresh body state.
     void add_new_features();

@@ -1586,6 +1586,10 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     // Learning traces were lengthened in v12; keep a world's own setting
     // unless it is the old default.
     if (version >= 9 && version <= 11 && cfg.learn_trace == 0.95f) cfg.learn_trace = 0.985f;
+    // Biting got dearer and hidden neurons cheaper (Dec 13, still v14):
+    // likewise, a world still on the old defaults moves to the new ones.
+    if (cfg.bite_cost == 0.1f) cfg.bite_cost = 0.55f;
+    if (cfg.neuron_cost == 0.015f) cfg.neuron_cost = 0.004f;
     World w(cfg, NoInit{});
     uint64_t rng_state = 0, rng_inc = 0;
     bool ok = r.value(rng_state) && r.value(rng_inc) && r.value(w.tick_) && r.value(w.next_id_) &&

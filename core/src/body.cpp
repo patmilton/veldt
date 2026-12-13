@@ -454,13 +454,80 @@ void World::separate_objects() {
             const float dist = std::sqrt(d2);
             const Vec2 nrm = d * (1.0f / dist);
             const float overlap = min_d - dist;
-            const float ma = kObjectMass[a.kind], mb = kObjectMass[b.kind];
+            // A stone wedged into a pile barely gives; the newcomer moves.
+            const float ma = shove_mass(a), mb = shove_mass(b);
             a.pos = clamp_to_world(a.pos - nrm * (overlap * mb / (ma + mb)), kObjectRadius[a.kind], nullptr);
             b.pos = clamp_to_world(b.pos + nrm * (overlap * ma / (ma + mb)), kObjectRadius[b.kind], nullptr);
             a.vel = a.vel * 0.9f;
             b.vel = b.vel * 0.9f;
         }
     }
+}
+
+bool World::wedged(const Object& o) const {
+    if (o.held_by != 0 || o.thrown_by != 0 || (o.kind != obj::kStone && o.kind != obj::kBranch)) return false;
+    const float r = kObjectRadius[o.kind];
+    for (const auto& t : trees_) {
+        const float d = r + kTrunkRadius + kTouching;
+        if ((t.pos - o.pos).len2() < d * d) return true;
+    }
+    int touching = 0;
+    for (const auto& p : objects_) {
+        if (&p == &o || !p.alive || p.held_by != 0 || (p.kind != obj::kStone && p.kind != obj::kBranch)) continue;
+        const float d = r + kObjectRadius[p.kind] + kTouching;
+        if ((p.pos - o.pos).len2() < d * d && ++touching >= 2) return true;
+    }
+    return false;
+}
+
+float World::shove_mass(const Object& o) const {
+    return kObjectMass[o.kind] * (wedged(o) ? kWedgedResist : 1.0f);
+}
+
+// Wolves and creatures against the solid things on the ground. Trunks never
+// move. A loose stone or branch gives way to a wolf by weight; one wedged
+// into a pile hardly gives at all, so the wolf is the one held back. A wolf
+// is wider than a creature, so a gap a creature slips through can stop it.
+// (Fruit and nuts are underfoot: wolves step over them.)
+void World::bodies_meet_solids() {
+    auto off_trunks = [&](Vec2& pos, float r) {
+        bool hit = false;
+        for (const auto& t : trees_) {
+            const float min_d = r + kTrunkRadius;
+            const Vec2 d = pos - t.pos;
+            const float d2 = d.len2();
+            if (d2 >= min_d * min_d) continue;
+            const float dist = std::sqrt(d2);
+            const Vec2 n = dist > 1e-6f ? d * (1.0f / dist) : Vec2{1.0f, 0.0f};
+            pos = clamp_to_world(t.pos + n * min_d, r, nullptr);
+            hit = true;
+        }
+        return hit;
+    };
+    for (auto& w : wolves_) {
+        if (!w.alive) continue;
+        if (cfg_.objects)
+            for (auto& o : objects_) {
+                if (o.held_by != 0 || !o.alive || (o.kind != obj::kStone && o.kind != obj::kBranch)) continue;
+                const float min_d = cfg_.wolf_radius + kObjectRadius[o.kind];
+                const Vec2 d = o.pos - w.pos;
+                const float d2 = d.len2();
+                if (d2 >= min_d * min_d) continue;
+                const float dist = std::sqrt(d2);
+                const Vec2 n = dist > 1e-6f ? d * (1.0f / dist) : Vec2{1.0f, 0.0f};
+                const float overlap = min_d - dist;
+                const bool stuck = wedged(o);
+                const float m = kObjectMass[o.kind] * (stuck ? kWedgedResist : 1.0f);
+                const float give = kWolfMass / (kWolfMass + m);  // share the object moves
+                o.pos = clamp_to_world(o.pos + n * (overlap * give), kObjectRadius[o.kind], nullptr);
+                if (!stuck) o.vel = o.vel + n * (std::max(0.0f, w.speed) * give);  // a pile holds by friction
+                w.pos = clamp_to_world(w.pos - n * (overlap * (1.0f - give)), cfg_.wolf_radius, nullptr);
+                w.speed *= 1.0f - 0.5f * (1.0f - give);
+            }
+        if (off_trunks(w.pos, cfg_.wolf_radius)) w.speed *= 0.5f;
+    }
+    for (auto& c : creatures_)
+        if (c.alive && off_trunks(c.pos, c.radius)) c.bumped = true;
 }
 
 Creature* World::find_creature(uint64_t id) {
@@ -523,6 +590,15 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
         const float dist = std::sqrt(d2);
         const Vec2 n = d * (1.0f / dist);
         const float body = c.genome.size * c.genome.size;
+        if (wedged(o)) {
+            // Wedged into a pile: it hardly gives, and the body is held back.
+            const float m = kObjectMass[o.kind] * kWedgedResist;
+            const float give = body / (body + m);
+            o.pos = clamp_to_world(o.pos + n * ((min_d - dist) * give), kObjectRadius[o.kind], nullptr);
+            c.pos = clamp_to_world(c.pos - n * ((min_d - dist) * (1.0f - give)), c.radius, nullptr);
+            c.bumped = true;
+            continue;
+        }
         o.pos = clamp_to_world(o.pos + n * (min_d - dist), kObjectRadius[o.kind], nullptr);
         o.vel = o.vel + n * (std::max(0.0f, c.speed) * body / (body + kObjectMass[o.kind]));
     }

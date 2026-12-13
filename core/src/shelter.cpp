@@ -12,7 +12,6 @@ namespace veldt {
 namespace {
 constexpr float kPi = 3.14159265358979f;
 constexpr int kEnclosureSides = 8;
-constexpr float kTrunkRadius = 0.5f;  // the solid part of a tree
 constexpr float kCanopyBreak = 0.4f;  // wind a canopy takes out
 
 // How much an object of these properties blocks wind and closes a side:

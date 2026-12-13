@@ -69,6 +69,15 @@ Each creature's brain now changes during its life. A learner adds small random v
 - **Fire in the cold season.** Burning wood smoulders slowly in cold air (a branch glows about five minutes in midwinter, two in summer), a burnt-out tree drops two burning limbs, dry autumn storms and the odd cold-spell storm bring lightning, and a spark beside a dead branch lights it more readily in any season. So a cold creature can now meet a fire when its warmth pays.
 - **Shells can evolve.** Cracking is a matter of chance per strike that falls steeply as the shell gets harder: a held stone cracks an average shell (0.7) about 60% of the time, a hard one (0.9) about 15%, the hardest under 10%. A failed strike sends the nut skidding off. Bigger bodies bite harder, and a thrown stone strikes like a held one at full speed. Hard shells keep water out, so they sprout a little less often. So hardness pays only where creatures crack nuts: an arms race can start.
 
+## Structure, containment and effort (still save format v14)
+
+- **Stones are firebreaks and hearths.** Grass is thinner under stones, and flames cannot creep from one patch of ground to the next across a stone, so a row of touching stones stops a grass fire. A burning branch ringed by stones can't reach the grass at all: it burns on as a hearth, still warming and cooking what's beside it.
+- **Wolves are solid against things.** Wolves push loose stones and branches aside by weight, but they are stopped by tree trunks and by stones or branches wedged into a pile. A wolf (2.2 wide) cannot squeeze through a gap a creature (1.6 wide) slips through. Trunks are solid for creatures too. Fruit and nuts are underfoot.
+- **Piles stay put.** A stone or branch touching two others, or a tree trunk, is wedged: walking into it barely shifts it and the body is held back, so walls, rings and windbreaks last. It can still be picked up.
+- **Biting is effort.** Biting costs 0.55 energy/s (was 0.1) and slows you to 75% of top speed (head down, chomping), so an always-open mouth is expensive.
+- **Room for brains.** Each hidden neuron costs 0.004 energy/s (was 0.015), so new neurons survive long enough for evolution to wire them up.
+- Saved worlds still on the old bite and neuron costs move to the new ones when loaded.
+
 ## Fire, cooking and seeds that travel (save format v14)
 
 - **Fire comes from physics, not rules.** The ground carries fuel (grass and litter) that regrows slowly. Fire starts two ways: lightning in dry, warm weather (summer droughts most), and sparks when a creature strikes a hard object against another stone (a thrown stone landing on a stone, or a bite with a held stone at a stone). Sparks only catch on dry fuel.

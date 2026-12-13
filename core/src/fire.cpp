@@ -21,8 +21,46 @@ constexpr float kTwoPi = 6.28318530718f;
 constexpr float kAutumnStorms = 0.4f;  // dry autumn storms, relative to midsummer
 constexpr float kColdStorms = 0.1f;    // a rare dry storm in a cold spell
 constexpr int kFallingLimbs = 2;
-constexpr float kDeadWoodSpark = 0.3f; // chance a spark beside a dead branch lights it (any season)       // burning limbs a burnt-out tree drops
+constexpr float kDeadWoodSpark = 0.3f; // chance a spark beside a dead branch lights it (any season)
+constexpr float kStoneCover = 0.15f;   // share of a fire cell's grass one stone lying in it smothers
+constexpr float kStoneBlock = 0.6f;    // flames do not pass this close to a stone (radius 0.45)
+constexpr int kHearthRays = 16;        // directions a burning branch's flames can lick out along
+constexpr float kHearthReach = 2.5f;   // how far they reach
+
+// Is the way from p along direction a blocked by a loose stone?
+bool stone_on_ray(const std::vector<Object>& objects, Vec2 p, Vec2 dir) {
+    for (const auto& o : objects) {
+        if (o.kind != obj::kStone || o.held_by != 0 || !o.alive) continue;
+        const Vec2 d = o.pos - p;
+        const float along = d.dot(dir);
+        if (along <= 0.0f || along > kHearthReach) continue;
+        const float off = d.x * dir.y - d.y * dir.x;
+        if (std::fabs(off) < 0.45f + 0.1f) return true;  // stone radius plus a little
+    }
+    return false;
+}
 }  // namespace
+
+// Grass cannot grow under stones: each stone lying loose in a fire cell
+// smothers part of its fuel, so a row of stones is a firebreak.
+std::vector<float> World::stone_cover() const {
+    std::vector<float> cover(static_cast<size_t>(fire_n_ * fire_n_), 0.0f);
+    for (const auto& o : objects_)
+        if (o.kind == obj::kStone && o.held_by == 0 && o.alive) {
+            float& c = cover[static_cast<size_t>(fire_cell_of(o.pos))];
+            c = std::min(1.0f, c + kStoneCover);
+        }
+    return cover;
+}
+
+// Share of the ground around a burning thing its flames can reach: stones
+// all round (a hearth) keep them off the grass.
+float World::hearth_open(Vec2 p) const {
+    int open = 0;
+    for (int k = 0; k < kHearthRays; ++k)
+        open += !stone_on_ray(objects_, p, Vec2::from_angle(kTwoPi * (static_cast<float>(k) + 0.5f) / kHearthRays));
+    return static_cast<float>(open) / kHearthRays;
+}
 
 // Wood burns fast in warm, dry air and smoulders slowly in the cold: a
 // branch that burns two minutes in summer glows for about five in winter.
@@ -137,10 +175,44 @@ bool World::spark(Vec2 p) {
     return false;
 }
 
+bool World::light_object(uint64_t id) {
+    Object* o = find_object(id);
+    if (!fire_n_ || !o || o->fuel_s <= 0.0f || in_water(o->pos)) return false;
+    o->heat = 1.0f;
+    return true;
+}
+
 void World::update_fire(float dt) {
     if (!fire_n_) return;
     const float cell = cfg_.world_size / static_cast<float>(fire_n_);
     auto centre = [&](int i, int j) { return Vec2{(static_cast<float>(i) + 0.5f) * cell, (static_cast<float>(j) + 0.5f) * cell}; };
+    // 0. Grass under stones is smothered, and flames cannot creep across a
+    //    stone: they spread from cell to cell only where nothing lies
+    //    between, so a row of touching stones is a firebreak.
+    const std::vector<float> cover = stone_cover();
+    for (size_t k = 0; k < fuel_.size(); ++k) fuel_[k] = std::min(fuel_[k], 1.0f - cover[k]);
+    std::vector<int> first(fuel_.size(), -1), next_stone;
+    std::vector<Vec2> stones;
+    for (const auto& o : objects_)
+        if (o.kind == obj::kStone && o.held_by == 0 && o.alive) {
+            const size_t k = static_cast<size_t>(fire_cell_of(o.pos));
+            stones.push_back(o.pos);
+            next_stone.push_back(first[k]);
+            first[k] = static_cast<int>(stones.size()) - 1;
+        }
+    auto stone_between = [&](int i, int j, Vec2 a, Vec2 b) {
+        if (stones.empty()) return false;
+        const Vec2 ab = b - a;
+        const float len2 = ab.len2();
+        for (int cj = std::max(0, j - 1); cj <= std::min(fire_n_ - 1, j + 1); ++cj)
+            for (int ci = std::max(0, i - 1); ci <= std::min(fire_n_ - 1, i + 1); ++ci)
+                for (int s = first[static_cast<size_t>(cj * fire_n_ + ci)]; s >= 0; s = next_stone[static_cast<size_t>(s)]) {
+                    const Vec2 p = stones[static_cast<size_t>(s)];
+                    const float t = std::clamp((p - a).dot(ab) / len2, 0.0f, 1.0f);
+                    if ((a + ab * t - p).len2() < kStoneBlock * kStoneBlock) return true;
+                }
+        return false;
+    };
 
     // 1. Lightning: mostly summer storms, more in a drought, and some dry
     //    autumn storms as the year turns cold. Now and then even a dry cold
@@ -176,7 +248,9 @@ void World::update_fire(float dt) {
         const int k = fire_cell_of(o.pos);
         if (flame_[static_cast<size_t>(k)] > 0.0f || in_water(o.pos)) continue;
         const float tinder = fuel_[static_cast<size_t>(k)] * dryness(o.pos);
-        if (tinder > 0.02f && rng_.chance(std::min(1.0f, 0.3f * tinder * dt))) {
+        if (tinder <= 0.02f) continue;
+        const float open = hearth_open(o.pos);
+        if (open > 0.0f && rng_.chance(std::min(1.0f, 0.3f * tinder * open * open * dt))) {
             flame_[static_cast<size_t>(k)] = kNewFlame;
             ++win_cells_ignited_;
         }
@@ -202,7 +276,7 @@ void World::update_fire(float dt) {
             const Vec2 c = centre(i, j);
             if (f <= 0.0f) {
                 // Grass grows back, fastest on lush ground.
-                fuel_[k] = std::min(1.0f, fuel_[k] + cfg_.fuel_regrow * lushness(c) * (1.0f - fuel_[k]) * dt);
+                fuel_[k] = std::min(1.0f - cover[k], fuel_[k] + cfg_.fuel_regrow * lushness(c) * (1.0f - fuel_[k]) * dt);
                 if (in_water(c)) fuel_[k] = 0.0f;
                 continue;
             }
@@ -222,7 +296,7 @@ void World::update_fire(float dt) {
                     if (flame_[nk] > 0.0f || next[nk] > 0.0f) continue;
                     const Vec2 nc = centre(ni, nj);
                     const float tinder = fuel_[nk] * dryness(nc);
-                    if (tinder < 0.05f) continue;
+                    if (tinder < 0.05f || stone_between(i, j, c, nc)) continue;
                     const float diag = (di && dj) ? 0.7f : 1.0f;
                     const Vec2 dir = Vec2{static_cast<float>(di), static_cast<float>(dj)} * (diag < 1.0f ? 0.70710678f : 1.0f);
                     const float along = dir.dot(wv);
