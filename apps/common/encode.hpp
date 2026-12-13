@@ -293,6 +293,16 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("fruit_trees", [](const StatsSample& x) { return x.fruit_trees; });
     series("nuts_roasted", [](const StatsSample& x) { return x.nuts_roasted; });
     series("tree_hardiness", [](const StatsSample& x) { return std::round(x.mean_tree_hardiness * 1000) / 1000; });
+    series("juveniles", [](const StatsSample& x) { return x.juveniles; });
+    series("juvenile_deaths", [](const StatsSample& x) { return x.juvenile_deaths; });
+    series("nursed", [](const StatsSample& x) { return std::round(x.nursed); });
+    series("young_species", [](const StatsSample& x) { return x.young_species; });
+    series("juvenile_huddle", [](const StatsSample& x) {
+        if (x.juvenile_huddle_share < 0.0f) return std::string("null");
+        std::ostringstream o;
+        o << std::round(x.juvenile_huddle_share * 1000) / 10;
+        return o.str();
+    });
     series("wolf_mean_generation", [](const StatsSample& x) { return std::round(x.wolf_mean_generation * 10) / 10; }, true);
     s << '}';
     return s.str();

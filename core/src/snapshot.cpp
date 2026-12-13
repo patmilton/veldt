@@ -1,4 +1,4 @@
-// World save and load (format v14).
+// World save and load (format v15; v14 files are converted on load).
 //
 // Straight binary dump of trivially copyable structs with a header, version,
 // and layout fingerprint. Legacy v1-v13 converters were removed once all active
@@ -11,13 +11,14 @@
 #include <type_traits>
 
 #include "veldt/world.hpp"
+#include "snapshot_v14.hpp"
 
 namespace veldt {
 
 namespace {
 
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
-constexpr uint32_t kVersion = 14;
+constexpr uint32_t kVersion = 15;
 
 static_assert(std::is_trivially_copyable_v<Config>);
 static_assert(std::is_trivially_copyable_v<Creature>);
@@ -71,10 +72,40 @@ void set_error(std::string* error, const std::string& msg) {
 // Layout fingerprint: guards against loading a file written by a build whose
 // structs differ without a version bump.
 uint32_t layout_v14() {
+    return static_cast<uint32_t>(sizeof(v14::Config) * 31u + sizeof(v14::Creature) * 7u + sizeof(v14::Wolf) * 3u +
+                                 sizeof(v14::StatsSample) + sizeof(v14::Grazer) * 5u + sizeof(v14::Object) * 11u +
+                                 sizeof(v14::Species) * 13u + sizeof(v14::Food) * 17u + sizeof(v14::Tree) * 19u);
+}
+uint32_t layout_v15() {
     return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample) +
                                  sizeof(Grazer) * 5u + sizeof(Object) * 11u + sizeof(Species) * 13u + sizeof(Food) * 17u +
                                  sizeof(Tree) * 19u);
 }
+
+// ---- v14 -> v15: childhood, young-species protection, founding food fade.
+// Only Config and StatsSample gained fields, at the end: copy the old bytes up
+// to the first new field and keep the new defaults.
+template <class New, class Old>
+void prefix_copy(New& n, const Old& o, size_t first_new) {
+    std::memcpy(static_cast<void*>(&n), &o, std::min(sizeof(Old), first_new));
+}
+Config convert(const v14::Config& o) {
+    Config c;
+    prefix_copy(c, o, offsetof(Config, juvenile_size));
+    // A running world keeps its founding food on the curriculum clock it began with.
+    c.food_fade_days = 0.0f;
+    return c;
+}
+StatsSample convert(const v14::StatsSample& o) {
+    StatsSample s;
+    prefix_copy(s, o, offsetof(StatsSample, juveniles));
+    return s;
+}
+// Every other saved struct is unchanged since v14.
+static_assert(sizeof(v14::Creature) == sizeof(Creature) && sizeof(v14::Wolf) == sizeof(Wolf) &&
+              sizeof(v14::Grazer) == sizeof(Grazer) && sizeof(v14::Object) == sizeof(Object) &&
+              sizeof(v14::Species) == sizeof(Species) && sizeof(v14::Food) == sizeof(Food) &&
+              sizeof(v14::Tree) == sizeof(Tree) && sizeof(v14::HallOfFameEntry) == sizeof(HallOfFameEntry));
 
 }  // namespace
 
@@ -90,7 +121,7 @@ bool World::save(const std::string& path, std::string* error) const {
     Writer w(f);
     f.write(kMagic, sizeof kMagic);
     w.value(kVersion);
-    w.value(layout_v14());
+    w.value(layout_v15());
     w.value(cfg_);
     w.value(rng_.state());
     w.value(rng_.increment());
@@ -162,6 +193,8 @@ bool World::save(const std::string& path, std::string* error) const {
     w.value(win_cooked_eaten_);
     w.value(win_seeds_carried_);
     w.value(win_nuts_roasted_);
+    w.value(win_juvenile_deaths_);
+    w.value(win_nursed_);
     if (!f) { set_error(error, "write failed for " + path); return false; }
     return true;
 }
@@ -174,14 +207,21 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
     f.read(magic, sizeof magic);
     if (!f || std::memcmp(magic, kMagic, sizeof kMagic) != 0) { set_error(error, path + " is not a Veldt snapshot"); return std::nullopt; }
     uint32_t version = 0, layout = 0;
-    if (!r.value(version) || version != kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
-    if (!r.value(layout) || layout != layout_v14()) {
+    if (!r.value(version) || version < 14 || version > kVersion) { set_error(error, "unsupported snapshot version"); return std::nullopt; }
+    if (!r.value(layout) || layout != (version == 14 ? layout_v14() : layout_v15())) {
         set_error(error, "snapshot was written by a different build of Veldt");
         return std::nullopt;
     }
 
     Config cfg;
-    if (!r.value(cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+    if (version == 14) {
+        v14::Config old;
+        if (!r.value(old)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+        cfg = convert(old);
+    } else if (!r.value(cfg)) {
+        set_error(error, "truncated snapshot");
+        return std::nullopt;
+    }
     // Biting got dearer and hidden neurons cheaper (Dec 13, still v14):
     // a world still on the old defaults moves to the new ones.
     if (cfg.bite_cost == 0.1f) cfg.bite_cost = 0.55f;
@@ -196,8 +236,17 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
               r.value(w.win_deaths_) && r.value(w.win_reseeds_) && r.value(w.total_births_) &&
               r.value(w.total_reseeds_) && r.value(w.wolf_reseed_timer_) && r.value(w.win_wolf_kills_) &&
               r.value(w.win_wolves_killed_) && r.value(w.total_wolf_kills_) && r.value(w.total_wolves_killed_) &&
-              r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) && r.vec(w.hall_of_fame_) &&
-              r.vec(w.stats_) && r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_) &&
+              r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) && r.vec(w.hall_of_fame_);
+    if (ok && version == 14) {
+        std::vector<v14::StatsSample> old;
+        ok = r.vec(old);
+        w.stats_.clear();
+        w.stats_.reserve(old.size());
+        for (const auto& o : old) w.stats_.push_back(convert(o));
+    } else if (ok) {
+        ok = r.vec(w.stats_);
+    }
+    ok = ok && r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_) &&
               r.value(w.grazer_reseed_timer_) && r.value(w.win_grazers_caught_) && r.value(w.win_grazers_hunted_) &&
               r.value(w.total_grazers_caught_) && r.value(w.total_grazers_hunted_) && r.vec(w.grazers_) &&
               r.vec(w.grazer_hall_of_fame_) && r.vec(w.ponds_) && r.vec(w.objects_) && r.vec(w.species_) &&
@@ -212,6 +261,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
               r.value(w.win_cells_ignited_) && r.value(w.win_lightning_fires_) && r.value(w.win_spark_fires_) &&
               r.value(w.win_sparks_) && r.value(w.win_burn_deaths_) && r.value(w.win_cooked_eaten_) &&
               r.value(w.win_seeds_carried_) && r.value(w.win_nuts_roasted_);
+    if (ok && version >= 15) ok = r.value(w.win_juvenile_deaths_) && r.value(w.win_nursed_);
     const size_t soil_cells = static_cast<size_t>(std::max(0, w.soil_n_) * std::max(0, w.soil_n_));
     const size_t fire_cells = static_cast<size_t>(std::max(0, w.fire_n_) * std::max(0, w.fire_n_));
     if (ok && (w.moisture_.size() != soil_cells || w.fertility_.size() != soil_cells ||

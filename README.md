@@ -41,6 +41,17 @@ tools/mac/build_app.sh
 
 builds `Veldt.app` and puts it in `~/Applications`, so you can open Veldt from Launchpad or Spotlight. It needs only the Command Line Tools (`swiftc`), not Xcode. The app runs `veldt_live` on your world (`out/world.veldt` in this folder) in its own window, and quitting the app saves the world. If `veldt_live` is already running from Terminal, the app shows that one instead. Run the script again after pulling changes.
 
+## Childhood and young species (Milestone 2.1, save format v15)
+
+- **Children are born small.** A newborn has 55% of its adult size and grows smoothly to full size over `maturity_days` (half a day). A small body has less reach, a weaker bite, 70% of the top speed, a smaller energy store and much less health (a wolf bite kills it). The map draws children at their real size. Creatures a world starts with are born grown.
+- **Children feel the cold.** A small body runs colder and follows the weather faster, so a lone child chills quickly. A touching body warms it as before, and a touching relative (close family scent) counts up to twice as much.
+- **Nursing is physical.** A child biting at a still, well-fed relative suckles from it; a well-fed adult biting at a hungry child of its kin feeds it. Energy moves from one body to the other with 20% lost, and only from what the adult has above half full. No rule makes anyone do it: it pays only where kin who do it leave more grandchildren.
+- **Young species get breathing room.** A species that has just split off (after the world's first census) and is still small (15 or fewer) burns up to 12% less energy, fading to nothing over its first 10 days.
+- **Founding food fades slower.** In new worlds the founding food eases from 40 to 19 pellets a second over 15 days instead of 8, and the effort of biting eases in over the curriculum (a random brain chomps at nothing much of the time, and the full price starved new worlds before their first winter). Running worlds keep their own food clock.
+- **Charts:** *Shelter from the cold* shows growing young, young deaths, how many touch kin and the energy nursed; *Tools, objects, meat and species* shows young (protected) species.
+- **Still open:** fresh worlds with *Allow extinction* now last much longer (four test worlds died on days 8, 28, 29 and 45; with childhood alone, three died by day 6), but none of four reached day 60. Details in docs/HANDOFF.md.
+- Save format is now v15. v14 worlds load unchanged.
+
 ## Lifetime learning (Phase 2, step 1)
 
 Each creature's brain now changes during its life. A learner adds small random variations to its actions. Eating, drinking and having a child feel good; losing health (a bite, thirst, cold) hurts. Links that were active when a variation was followed by something better than usual get stronger; those followed by something worse get weaker. This is reward-modulated Hebbian learning with eligibility traces, on the links into the actions. What a creature learns dies with it; only the **learning gene** (plasticity, starting at 1.0) is inherited, so evolution decides how much learning is worth.

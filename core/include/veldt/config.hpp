@@ -392,6 +392,38 @@ struct Config {
     int   max_fruit_trees = 24;
     float rich_fruit_cost = 0.5f;     // ripening slows by (calories/30)^this
 
+    // --- Childhood (save format v15) ---------------------------------------------
+    // A child is born small and grows to its adult body over maturity_days. A
+    // small body has less reach, less bite, less speed and less to lose, and
+    // it cools and warms faster, so a cold child chills quickly unless it is
+    // pressed against others; a relative's warmth counts double for it. A
+    // child that bites at a resting or still, well-fed relative suckles, and
+    // a well-fed adult that bites at a hungry child of its kin feeds it: the
+    // energy passes from body to body with some lost on the way. Nothing
+    // makes either of them do it. Creatures a world starts with (and
+    // refills) are born grown.
+    float juvenile_size = 0.55f;      // newborn body size as a share of the adult's
+    float juvenile_speed = 0.7f;      // newborn top speed as a share
+    float juvenile_cold = 0.15f;      // a newborn's body runs this much colder
+    float juvenile_heat_loss = 1.0f;  // a newborn's temperature follows the weather this much faster (share)
+    float kin_huddle = 1.0f;          // extra warmth share a child gets from each touching relative
+    float nurse_rate = 3.0f;          // energy per second drawn by a suckling child
+    float nurse_efficiency = 0.8f;    // share that reaches the child
+    float nurse_keep = 0.5f;          // an adult gives only energy above this share of its capacity
+    float nurse_kinship = 0.5f;       // family scent closeness needed (milk only flows for kin)
+    // A newborn species (a census split, still small) gets breathing room: its
+    // members burn a little less energy, fading out over its first days, so
+    // a new lineage has a few generations to settle before it competes head
+    // on with established ones.
+    float species_protect_days = 10.0f;
+    int   species_protect_members = 15;
+    float species_protect_margin = 0.12f;  // metabolism discount for a brand-new species
+    // Founding food eases down to food_rate_end over this many days (linear),
+    // separately from the curriculum, so a new world's founding boom does not
+    // crash into its first winter. 0: follow the curriculum (worlds made
+    // before v15 keep the curriculum).
+    float food_fade_days = 15.0f;
+
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
 };

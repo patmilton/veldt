@@ -291,6 +291,12 @@ struct StatsSample {
     int fruit_trees = 0;
     int nuts_roasted = 0;           // nuts opened by fire, in the window
     float mean_tree_hardiness = 0.0f;
+    // Save format v15.
+    int juveniles = 0;              // creatures still growing, now
+    int juvenile_deaths = 0;        // in the window
+    float nursed = 0.0f;            // energy passed adult to child, in the window
+    int young_species = 0;          // species still under young-species protection, now
+    float juvenile_huddle_share = -1.0f;  // share of juveniles touching a relative now, -1 if none
 };
 
 struct BrainSnapshot {
@@ -373,6 +379,10 @@ public:
     // For tests and tools: plant a tree (it starts full of fruit or nuts).
     void add_tree(Vec2 pos, uint8_t kind);
     const std::vector<Species>& species() const { return species_; }
+    // 0 for a newborn .. 1 once grown (creatures without parents are born grown).
+    float growth_of(const Creature& c) const { return growth(c); }
+    // Metabolism discount a creature of this species gets now (young species).
+    float species_margin_of(uint32_t species) const { return species_margin(species); }
 
     const std::vector<Creature>& creatures() const { return creatures_; }
     const std::vector<Food>& food() const { return food_; }
@@ -487,6 +497,12 @@ private:
     void update_objects(float dt);
     void act_hands(Creature& c, const Vec2& fwd);
     void body_upkeep(Creature& c, float dt);
+    // Childhood (v15): 0 at birth .. 1 grown; creatures without parents are born grown.
+    float growth(const Creature& c) const;
+    void grow(Creature& c);
+    float body_size(const Creature& c) const;  // the size gene, scaled down while growing              // sets radius, capacity and max health for the age
+    void nurse(Creature& c, const Vec2& fwd, float dt);
+    float species_margin(uint32_t species) const;  // young-species metabolism discount, 0..margin
     void census();
     float food_energy_for(const Creature& c, uint8_t food_kind) const;
     Object* find_object(uint64_t id);
@@ -548,6 +564,9 @@ private:
     int win_trees_died_ = 0;
     int win_drops_ = 0;
     int win_cold_deaths_ = 0;
+    // Childhood (v15).
+    int win_juvenile_deaths_ = 0;
+    float win_nursed_ = 0.0f;
     // Fire (v14). fire_src_ is derived: every flame and hot thing, rebuilt
     // at each fire update and on load.
     struct FireSource { Vec2 pos; float heat; };

@@ -589,7 +589,7 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
         if (d2 >= min_d * min_d || d2 < 1e-8f) continue;
         const float dist = std::sqrt(d2);
         const Vec2 n = d * (1.0f / dist);
-        const float body = c.genome.size * c.genome.size;
+        const float body = body_size(c) * body_size(c);
         if (wedged(o)) {
             // Wedged into a pile: it hardly gives, and the body is held back.
             const float m = kObjectMass[o.kind] * kWedgedResist;
@@ -635,13 +635,21 @@ void World::body_upkeep(Creature& c, float dt) {
     // the bodies huddled against it.
     float extra_cost = 0.0f;
     if (cfg_.temperature) {
+        // A growing child loses and gains heat faster (a small body) and
+        // runs colder; a relative pressed against it warms it more.
+        const float young = 1.0f - growth(c);
         int touching = 0;
+        float huddle = 0.0f;
         creature_hash_.query(c.pos, c.radius + 2.0f * cfg_.base_radius + 0.3f, [&](uint32_t idx) {
             const Creature& o = creatures_[idx];
             if (o.id == c.id) return;
             const float r = c.radius + o.radius + 0.3f;
-            if ((o.pos - c.pos).len2() < r * r) ++touching;
+            if ((o.pos - c.pos).len2() >= r * r) return;
+            ++touching;
+            huddle += young > 0.0f ? 1.0f + cfg_.kin_huddle * young * g.kinship(o.genome) : 1.0f;
         });
+        if (young <= 0.0f) huddle = static_cast<float>(std::min(touching, 3));
+        else if (touching > 3) huddle *= 3.0f / static_cast<float>(touching);
         const float fat_frac = fat_cap > 0.0f ? c.fat / fat_cap : 0.0f;
         const ShelterHere sh = shelter_at(c.pos);
         c.windbreak = sh.windbreak;
@@ -653,8 +661,8 @@ void World::body_upkeep(Creature& c, float dt) {
             c.felt_temp += cfg_.fire_warmth * c.fire_heat;
         }
         const float target = c.felt_temp + (g.coat - 0.3f) + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
-                             cfg_.huddle_warmth * static_cast<float>(std::min(touching, 3));
-        float rate = cfg_.body_heat_rate;
+                             cfg_.huddle_warmth * huddle - cfg_.juvenile_cold * young;
+        float rate = cfg_.body_heat_rate * (1.0f + cfg_.juvenile_heat_loss * young);
         // Enclosed, a body loses its heat more slowly.
         if (target < c.body_temp) rate *= 1.0f - cfg_.heat_trap * sh.enclosure;
         c.body_temp += (target - c.body_temp) * std::min(1.0f, rate * dt);
@@ -694,7 +702,7 @@ void World::body_upkeep(Creature& c, float dt) {
     // Carrying is work.
     if (c.held != 0) extra_cost += cfg_.carry_cost / std::max(0.1f, cfg_.base_metabolism);
     // Returned as a share of base metabolism.
-    c.energy -= extra_cost * cfg_.base_metabolism * std::pow(g.size, 1.5f) * dt;
+    c.energy -= extra_cost * cfg_.base_metabolism * std::pow(body_size(c), 1.5f) * dt;
 }
 
 // ---------------------------------------------------------------------------

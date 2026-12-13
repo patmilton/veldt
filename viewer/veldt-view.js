@@ -374,11 +374,14 @@ const VV = (() => {
     for (const t of fr.trees || []) drawTree(ctx, X(t.x), Y(t.y), t.r * S * (Z > 1 ? 1 : 1.5), t.kind, t.hanging, os * 1.4);
 
     const scale = Z > 1 ? 1 : DRAW_SCALE;
+    // Bodies are drawn at least 5 px for a grown size-1 body; smaller bodies
+    // (growing young, small-gened adults) keep their true proportion.
+    const bodyPx = c => Math.max(5 * Math.min(1.25, c.r / 0.8), c.r * S * scale);
     // Calls: two thin rings that pulse outward from the caller.
     const pulse = (performance.now() / 600) % 1;
     for (const c of fr.creatures) {
       if (!(c.flags & 16)) continue;
-      const r0 = Math.max(5, c.r * S * scale);
+      const r0 = bodyPx(c);
       for (const k of [pulse, (pulse + 0.5) % 1]) {
         ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), r0 * (1.4 + 2.2 * k), 0, Math.PI * 2);
         ctx.strokeStyle = `hsla(${c.hue}, 70%, 45%, ${0.7 * (1 - k)})`; ctx.lineWidth = 1.5; ctx.stroke();
@@ -387,10 +390,10 @@ const VV = (() => {
     const fams = meta.families && meta.families.length > 1;
     for (const c of fr.creatures) {
       if (fams && c.family) {  // ring in the founding family's colour
-        ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), Math.max(5, c.r * S * scale) * 1.35, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), bodyPx(c) * 1.35, 0, Math.PI * 2);
         ctx.strokeStyle = FAMILY_COLORS[c.family - 1]; ctx.lineWidth = 2; ctx.stroke();
       }
-      drawBody(ctx, X(c.x), Y(c.y), c.h, Math.max(5, c.r * S * scale), c.hue,
+      drawBody(ctx, X(c.x), Y(c.y), c.h, bodyPx(c), c.hue,
         { energy: c.energy, biting: c.flags & 2, resting: c.flags & 4, ate: c.flags & 1 });
     }
     for (const z of fr.grazers || []) {
@@ -401,7 +404,7 @@ const VV = (() => {
     }
     for (const c of fr.creatures) {
       if (!c.body || c.body.held < 0) continue;
-      const r = Math.max(5, c.r * S * scale);
+      const r = bodyPx(c);
       drawObject(ctx, X(c.x) + Math.cos(c.h) * r * 1.7, Y(c.y) + Math.sin(c.h) * r * 1.7, c.body.held, os, c.h);
     }
     // Night: the map darkens.
@@ -415,7 +418,7 @@ const VV = (() => {
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       for (const c of fr.creatures) {
         if (!(c.flags & 128)) continue;
-        const r = Math.max(5, c.r * S * scale), mx = X(c.x) + Math.cos(c.h) * r * 2.2, my = Y(c.y) + Math.sin(c.h) * r * 2.2;
+        const r = bodyPx(c), mx = X(c.x) + Math.cos(c.h) * r * 2.2, my = Y(c.y) + Math.sin(c.h) * r * 2.2;
         const g = ctx.createRadialGradient(mx, my, 0, mx, my, r * 1.3);
         g.addColorStop(0, 'hsla(45, 100%, 70%, 0.95)'); g.addColorStop(1, 'hsla(15, 95%, 50%, 0)');
         ctx.fillStyle = g; ctx.fillRect(mx - r * 1.3, my - r * 1.3, r * 2.6, r * 2.6);
@@ -442,12 +445,12 @@ const VV = (() => {
     // Creatures that are hurt get a small red health bar.
     for (const c of fr.creatures) {
       if (c.health >= 0.98) continue;
-      const r = Math.max(5, c.r * S * scale), bx = X(c.x) - r, by = Y(c.y) - r * 1.6;
+      const r = bodyPx(c), bx = X(c.x) - r, by = Y(c.y) - r * 1.6;
       ctx.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; ctx.fillRect(bx, by, 2 * r, Math.max(2, r * 0.25));
       ctx.fillStyle = 'hsl(5, 75%, 48%)'; ctx.fillRect(bx, by, 2 * r * Math.max(0, c.health), Math.max(2, r * 0.25));
     }
     if (sel) {
-      ctx.beginPath(); ctx.arc(X(sel.x), Y(sel.y), Math.max(5, sel.r * S * scale) * 2.4, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(X(sel.x), Y(sel.y), bodyPx(sel) * 2.4, 0, Math.PI * 2);
       ctx.strokeStyle = css('--ink'); ctx.lineWidth = 3; ctx.stroke();
     }
     return { S, ox, oy, Z, sel };
@@ -502,7 +505,7 @@ const VV = (() => {
         <span>Children</span><span>${c.children}</span>
         <span>Brain</span><span>${c.hidden} neurons</span>
         <span>Sight range</span><span>${c.vision.toFixed(1)} units</span>
-        <span>Body size</span><span>${(c.r / 0.8).toFixed(2)}× the original</span>
+        <span>Body size</span><span>${(c.r / 0.8).toFixed(2)}× the original${c.parent && c.age < (meta.maturity_days ?? 0.5) ? ' (still growing)' : ''}</span>
         <span>Parents</span><span>${!c.parent ? 'none (started the world)' : c.parent2 ? '#' + c.parent + ' and #' + c.parent2 : '#' + c.parent + ' (bred alone)'}</span>
         <span>Children with a mate</span><span>${c.mates}</span>
         ${c.body ? `
@@ -772,6 +775,7 @@ const VV = (() => {
         { name: 'hits / d', values: perDay(s.stone_hits), color: '#c0492f', fmt: Math.round },
         { name: 'meat / d', values: perDay(s.meat_eaten), color: '#8a3a3a', fmt: Math.round },
         { name: 'species', values: s.species, color: '#4f9a7d', fmt: Math.round },
+        ...(s.young_species ? [{ name: 'young species (protected)', values: s.young_species, color: '#9ac46a', fmt: Math.round }] : []),
         ...(s.drops ? [{ name: 'set down / d', values: perDay(s.drops), color: '#8a8fa8', fmt: Math.round }] : []),
         ...(s.nuts_cracked ? [
           { name: 'nuts cracked with a tool / d', values: perDay(s.nuts_cracked), color: '#7a5a2e', fmt: Math.round },
@@ -800,6 +804,12 @@ const VV = (() => {
         { name: 'felt temperature ×100', values: s.felt_temp.map(v => v * 100), color: '#3d6b8f', fmt: Math.round },
         { name: 'feeling cold', values: s.cold_creatures, color: '#8a8fa8', fmt: Math.round },
         { name: 'froze / d', values: perDay(s.cold_deaths), color: '#c0492f', fmt: Math.round },
+        ...(s.juveniles ? [
+          { name: 'growing young', values: s.juveniles, color: '#c9a227', fmt: Math.round },
+          { name: 'young died / d', values: perDay(s.juvenile_deaths), color: '#8a3a3a', fmt: Math.round },
+          { name: 'young touching kin %', values: smooth(s.juvenile_huddle), color: '#4f9a7d', fmt: Math.round },
+          { name: 'energy nursed / d', values: perDay(s.nursed), color: '#d0603a', fmt: Math.round },
+        ] : []),
       ] : [];
     }
     if (ids.fire) {

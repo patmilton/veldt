@@ -18,7 +18,9 @@ namespace {
     X(learn_explore) X(learn_rate) X(learn_gain) X(learn_trace) X(learn_forget) X(learn_max)              \
     X(learn_explore_tau) X(learn_explore_old) X(spark_ignite) X(fire_dry_moisture) X(food_rate_end) X(food_rate_start) X(fruit_energy) X(nut_energy)                 \
     X(lightning_rate) X(strike_spark_chance) X(fire_spread) X(cooked_bonus) X(seed_gut_chance) X(seed_sprout_chance)             \
-    X(tool_reward) X(curriculum_days) X(frost_dps) X(frost_temp) X(season_strength) X(winter_cold) X(night_cold) X(winter_wind_chill)
+    X(tool_reward) X(curriculum_days) X(frost_dps) X(frost_temp) X(season_strength) X(winter_cold) X(night_cold) X(winter_wind_chill) \
+    X(food_fade_days) X(juvenile_size) X(juvenile_speed) X(juvenile_cold) X(juvenile_heat_loss) X(kin_huddle)              \
+    X(nurse_rate) X(nurse_efficiency) X(nurse_keep) X(nurse_kinship) X(species_protect_days) X(species_protect_margin) X(maturity_days) X(bite_cost) X(neuron_cost) X(repro_energy_fraction)
 #define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying)
 
 bool apply_override(Config& c, const std::string& kv) {
@@ -55,7 +57,11 @@ int main(int argc, char** argv) {
     }
     World w(c);
     const int tpd = static_cast<int>(c.ticks_per_day());
-    for (int d = 0; d < days; ++d) w.run_ticks(tpd);
+    int extinct_day = -1;
+    for (int d = 0; d < days; ++d) {
+        w.run_ticks(tpd);
+        if (w.creatures().empty()) { extinct_day = d + 1; break; }  // nothing left to measure
+    }
     const auto& st = w.stats();
     const size_t n = st.size();
     std::printf("seed %s learning %s shelter %d%s | pop_end %zu births %llu reseeds %llu\n", argv[2], argv[3], c.shelter ? 1 : 0,
@@ -90,4 +96,15 @@ int main(int argc, char** argv) {
                     st[b - 1].mean_nut_hardness, le / k, pl / k, fires / k, burnt, cooked, nearfire / k, seeds, fpm / k,
                     lf, sf, spk, torch / k, cfn ? coldfire / cfn : 0.0, cfn ? nfall / cfn : 0.0, st[b - 1].mean_fruit_calories, (int)st[b - 1].fruit_trees);
     }
+    // Childhood and survival (v15).
+    int min_pop = 1 << 30; float min_day = 0; double juv = 0, jd = 0, nursed = 0, hud = 0, ysp = 0, deaths = 0; int hn = 0;
+    for (const auto& s : st) {
+        if (s.population < min_pop) { min_pop = s.population; min_day = s.day; }
+        juv += s.juveniles; jd += s.juvenile_deaths; deaths += s.deaths; nursed += s.nursed; ysp += s.young_species;
+        if (s.juvenile_huddle_share >= 0) { hud += s.juvenile_huddle_share; ++hn; }
+    }
+    std::printf("  survival: %s | min pop %d (day %.1f) | young: mean %.1f, deaths %.0f of %.0f (%.0f%%), touching kin %.0f%%, nursed %.0f energy | young species mean %.1f\n",
+                extinct_day > 0 ? ("EXTINCT day " + std::to_string(extinct_day)).c_str() : ("alive day " + std::to_string(days)).c_str(),
+                n ? min_pop : 0, min_day, n ? juv / n : 0.0, jd, deaths, deaths > 0 ? 100 * jd / deaths : 0.0, hn ? 100 * hud / hn : 0.0, nursed,
+                n ? ysp / n : 0.0);
 }

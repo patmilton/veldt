@@ -43,10 +43,10 @@ Repository: https://github.com/patmilton/veldt
 
 Four sequential passes to unlock complex multi-step behaviors (deliberate sheltering, stone rings/hearths, fire warming, alarm calls) without adding a single scripted rule:
 
-- [ ] **2.1 — Childhood, nesting & speciation survival**
+- [~] **2.1 — Childhood, nesting & speciation survival** *(v15: childhood, nursing and young-species protection done; fresh `reseed=0` survival still open)*
   - Offspring are born physically small and cold-sensitive, growing to adult size over `maturity_days`; staying near a parent or sheltered nook/hearth keeps them alive and warm, giving families a genuine evolutionary reason to anchor to a spot and invest in shelter.
   - Young-species protection so novel lineages (e.g. early tool/shelter experimenters) aren't wiped out before stabilizing.
-  - Smooth the founding-food-to-first-winter transition so fresh random-brain worlds with *Allow extinction* (`reseed=0`) survive reliably past Day 60.
+  - Smooth the founding-food-to-first-winter transition so fresh random-brain worlds with *Allow extinction* (`reseed=0`) survive reliably past Day 60. *(Done: 15-day food fade, bite effort eased in over the curriculum. Worlds now last to day 28–45, but 0 of 4 reach day 60; see docs/HANDOFF.md.)*
 - [ ] **2.2 — Longer-horizon brain hardware *(still zero hardcoding)***
   - Multi-timescale (leaky) recurrent neurons with evolvable time constants so brains can hold working memory for 10–120 s instead of overwriting state every tick.
   - A simple learned value / dopamine predictor (TD error on raw hidden state) so multi-step chains (pick up stone → crack nut; gather stones → warm night) get immediate credit assignment.

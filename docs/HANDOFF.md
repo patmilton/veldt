@@ -16,16 +16,16 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
   - Strictly emergent: no scripted behaviours, local senses only, a deterministic core.
   - No forced balancing: extinction must be possible.
   - Cooking: he first said "raw meat stays raw"; the agreed fire plan (Dec 13 night) added cooking as a physical effect of fire, behind `cooking` (default on). Turn it off if he objects.
-  - Childhood was skipped for now.
+  - Childhood is in (Milestone 2.1, v15), as physics only: small newborns, cold, kin warmth, suckling/feeding by biting.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
-- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. Every format so far still loads, and it's cheap to keep that up with the freeze/converter routine below.
+- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14 and v15 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
 
 ## Build, test, run
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 115 tests today
+cmake --build build && ./build/veldt_tests                 # 117 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
@@ -51,7 +51,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `terrain.cpp`: hills.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load (format v14 only; older v1–v13 converters were removed once all saves moved to v14 and remain in git history).
+  - `snapshot.cpp`: save/load (format v15; v14 converted via `snapshot_v14.hpp`; v1–v13 converters were removed and remain in git history).
 - `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker.
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
@@ -67,8 +67,9 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 - `out/`: Patrick's data. Never delete or overwrite anything here.
   - `world.veldt`: his live v14 world (seed 1111).
   - `world-before-day-258.veldt`: v14 backup (seed 1234).
+  - Both are still v14 files on disk; they load as v15 and are saved as v15 the next time the app autosaves.
 
-## Save format and versioning (current: v14)
+## Save format and versioning (current: v15)
 
 - Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
 - **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
@@ -159,6 +160,29 @@ No Config layout or format change. Tests: 115 (`tests/test_solids.cpp`).
 - **Solids (`body.cpp`, constants in `world.hpp`):** `wedged(o)`: an unheld, not-flying stone or branch touching 2+ stones/branches (gap < `kTouching` 0.1) or a trunk (`kTrunkRadius` 0.5, moved here from shelter.cpp). Wedged objects count as `kWedgedResist` (400) times heavier and take no shove velocity (friction). `bodies_meet_solids()` runs at the end of `resolve_collisions()`: wolves vs stones/branches by mass (wolf `kWolfMass` 2), then wolves and creatures off trunks. Creatures walking into a wedged object are held back in `act_hands` (and feel a bump); lone objects still get kicked aside as before. `separate_objects()` uses the wedged mass too, so a newcomer moves, not the pile. Grazers are not blocked by anything yet.
 - **Effort:** `bite_cost` 0.55 (was 0.1), `kBitingSpeed` 0.75 on top speed, `neuron_cost` 0.004 (was 0.015). `World::load` moves a world still on the exact old values to the new ones (like the learn_trace migration).
 - Not benchmarked (only a 3-day smoke run). Things to watch: whether bite use drops to eating moments, hidden counts rise, and whether wolves now get stuck on trees or piles.
+
+## Milestone 2.1: childhood and young species (v15)
+
+Config fields (end of Config): `juvenile_size` 0.55, `juvenile_speed` 0.7, `juvenile_cold` 0.15, `juvenile_heat_loss` 1.0, `kin_huddle` 1.0, `nurse_rate` 3, `nurse_efficiency` 0.8, `nurse_keep` 0.5, `nurse_kinship` 0.5, `species_protect_days` 10, `species_protect_members` 15, `species_protect_margin` 0.12, `food_fade_days` 15 (converted v14 worlds get 0 = follow the curriculum). StatsSample: `juveniles`, `juvenile_deaths`, `nursed`, `young_species`, `juvenile_huddle_share`. Tests in `tests/test_childhood.cpp`, fixture `tests/data/world_v14.veldt` (24 creatures, small hall of fame, made with commit 063078a).
+
+- **Growth (`world.cpp`):** `growth(c)` is 0 at birth to 1 at `maturity_days`, only for creatures with a parent (founders and refills are grown), and fades in with `curriculum()`. `body_size(c)` (size gene × 0.55..1) replaces `genome.size` for metabolism, move cost, bite and crack force, collision mass, shove and wolf kill energy; for grown creatures it is exactly `genome.size`, so adults behave bit-for-bit as before. `grow(c)` sets radius, capacity (∝ scale, so the birth gift fits) and max health (∝ scale², health keeps its share: growing is not an injury; an earlier version charged regrowth and starved children).
+- **Cold (`body.cpp`):** heat rate × (1 + `juvenile_heat_loss` × youth), target − `juvenile_cold` × youth, each touching neighbour warms × (1 + `kin_huddle` × youth × kinship).
+- **Nursing (`World::nurse`):** a biting mouth on a relative's body (kinship ≥ 0.5). Child → still (speed < 1) grown adult: suckles; grown adult → child under 80% full: feeds. Rate 3/s, 80% arrives, adult keeps half its capacity. The taker's brain feels the energy as food.
+- **Young species:** `species_margin()` discounts metabolism for species born after the world's first census with ≤ 15 members, fading over 10 days.
+- **Founding:** food fades over `food_fade_days` linearly (its own clock); bite cost × (0.2 + 0.8 × curriculum). Neither affects running worlds (curriculum long over).
+
+**reseed=0 survival is still open.** `veldt_bench 60 SEED on reseed=0`, seeds 101/202/303/404:
+
+| Run | 101 | 202 | 303 | 404 |
+|---|---|---|---|---|
+| HEAD before 2.1 (8 days, seed 101 only) | died day ~6 | | | |
+| Try 1: childhood + food fade | died day 5 | died day 6 | alive day 60 (min pop 1) | died day 5 |
+| Try 2: + childhood fades in, bite effort eased in, health grows with body | died day 45 | died day 29 | died day 28 | died day 8 |
+
+- The bite-cost rise to 0.55 (structure pass, 8d5818b) is what broke founding: random brains bite much of the time. With `bite_cost=0.1` all three tested seeds lived to day 8; with 0.55 two of three died before day 8.
+- Children die a lot: 16–30% of all deaths are children; only 10–16% of children touch kin at a sample (42% in the dwindling world), so parental huddling hasn't evolved in 60 days. Nursing moves ~2,000–2,900 energy per run (about 100–150 pellets' worth): mostly accidental.
+- Deaths now come in years 3–4, when the winter ramp reaches full strength (day 30), and from slow dwindling after the founding food ends.
+- Not tried (Patrick asked for no long tuning rounds): no-childhood control at 60 days, a longer `curriculum_days` now that food has its own clock, a gentler winter ramp, lower `juvenile_cold`, `bite_cost` lower for good.
 
 ## Open ideas (not started)
 

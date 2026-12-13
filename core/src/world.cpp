@@ -86,8 +86,9 @@ uint64_t World::add_creature(const Genome& g, Vec2 pos, float heading, float ene
     c.genome = g;
     c.radius = cfg_.base_radius * g.size;
     c.capacity = cfg_.energy_capacity * g.size * g.size;
-    c.energy = c.capacity * std::clamp(energy_fraction, 0.0f, 1.0f);
     c.max_health = cfg_.health_capacity * g.size * g.size;
+    if (parent_id != 0) grow(c);  // a child: born small
+    c.energy = c.capacity * std::clamp(energy_fraction, 0.0f, 1.0f);
     c.health = c.max_health;
     c.pos = clamp_to_world(pos, c.radius, nullptr);
     c.heading = wrap_angle(heading);
@@ -171,6 +172,7 @@ void World::step() {
         if (!c.alive) {
             consider_hall_of_fame(c);
             ++win_deaths_;
+            if (growth(c) < 1.0f) ++win_juvenile_deaths_;
             if (c.in_fire && !c.killed_by_wolf) ++win_burn_deaths_;
             else if (c.hydration <= 0.0f && !c.killed_by_wolf) ++win_thirst_deaths_;
             else if (cfg_.shelter && !c.killed_by_wolf && c.body_temp < cfg_.frost_temp) ++win_cold_deaths_;
@@ -308,7 +310,11 @@ float World::curriculum() const {
 
 float World::food_rate() const {
     const float t = curriculum();
-    float rate = cfg_.food_rate_start + (cfg_.food_rate_end - cfg_.food_rate_start) * t;
+    // Founding food eases down on its own clock (v15), so the founding boom
+    // is past before it ends and it does not end right as the first winter
+    // starts.
+    const float tf = cfg_.food_fade_days > 0.0f ? std::clamp(day() / cfg_.food_fade_days, 0.0f, 1.0f) : t;
+    float rate = cfg_.food_rate_start + (cfg_.food_rate_end - cfg_.food_rate_start) * tf;
     if (!cfg_.seasons) return rate;
     // Seasons fade in over the curriculum, so a new world's first random
     // brains are not hit by a winter before anything has evolved.
@@ -658,6 +664,7 @@ void World::act(Creature& c, float dt) {
     if (fat_cap > 0.0f) top *= 1.0f - 0.25f * c.fat / fat_cap;  // fat is heavy
     if (c.held != 0) top *= 0.9f;
     if (c.act[out::kBite] > 0.5f) top *= kBitingSpeed;  // head down, chomping
+    if (const float gr = growth(c); gr < 1.0f) top *= cfg_.juvenile_speed + (1.0f - cfg_.juvenile_speed) * gr;  // short legs
     c.in_water = !ponds_.empty() && in_water(c.pos);
     if (c.in_water) top *= cfg_.wade_factor;
     top *= slope_factor(c.pos, Vec2::from_angle(c.heading));
@@ -719,7 +726,7 @@ void World::act(Creature& c, float dt) {
                     const PhysicalProps p = object_props(*h);
                     tool_force = p.hardness * (0.4f + 0.6f * p.mass);
                 }
-            const float bite_force = (cfg_.soft_shell + tool_force) * c.genome.size;
+            const float bite_force = (cfg_.soft_shell + tool_force) * body_size(c);
             for (auto& o : objects_) {
                 if ((o.kind != obj::kFruit && o.kind != obj::kNut) || o.held_by != 0 || !o.alive) continue;
                 const float r = reach + 0.4f;
@@ -735,7 +742,7 @@ void World::act(Creature& c, float dt) {
                         o.vel += Vec2::from_angle(a) * kSkid;
                         break;
                     }
-                    const bool with_stone = tool_force > 0.0f && cfg_.soft_shell * c.genome.size <= shell;  // the tool made the difference
+                    const bool with_stone = tool_force > 0.0f && cfg_.soft_shell * body_size(c) <= shell;  // the tool made the difference
                     o.alive = false;
                     const float before = c.energy;
                     c.energy = std::min(c.capacity, c.energy + o.plant[plant::kCalories] * (1.1f - 0.5f * c.genome.diet));
@@ -811,6 +818,8 @@ void World::act(Creature& c, float dt) {
         }
     }
 
+    if (!c.ate) nurse(c, fwd, dt);
+
     // A bite also lands on any wolf at the mouth. Bites from several
     // creatures add up, which is what makes mobbing a wolf possible.
     if (c.act[out::kBite] > 0.5f && !wolves_.empty()) {
@@ -827,7 +836,7 @@ void World::act(Creature& c, float dt) {
             if (!w.alive) continue;
             const float reach = cfg_.wolf_radius + 0.5f * c.radius + extra;
             if ((w.pos - mouth).len2() > reach * reach) continue;
-            w.health -= cfg_.creature_bite_dps * c.genome.size * mult * dt;
+            w.health -= cfg_.creature_bite_dps * body_size(c) * mult * dt;
             w.pain = 1.0f;
             if (w.health <= 0.0f) {
                 w.alive = false;
@@ -847,7 +856,7 @@ void World::act(Creature& c, float dt) {
             Grazer& z = grazers_[idx];
             if (landed || !z.alive || (z.pos - mouth).len2() > reach * reach) return;
             landed = true;
-            z.health -= cfg_.creature_bite_dps * c.genome.size * dt;
+            z.health -= cfg_.creature_bite_dps * body_size(c) * dt;
             z.pain = 1.0f;
             if (z.health <= 0.0f) {
                 z.alive = false;
@@ -1016,7 +1025,7 @@ void World::act_wolf(Wolf& w, float dt) {
                 best->alive = false;
                 best->killed_by_wolf = true;
                 w.energy = std::min(cfg_.wolf_capacity,
-                                    w.energy + cfg_.wolf_kill_energy * best->genome.size * best->genome.size);
+                                    w.energy + cfg_.wolf_kill_energy * body_size(*best) * body_size(*best));
                 ++w.kills;
                 ++win_wolf_kills_;
                 ++total_wolf_kills_;
@@ -1136,6 +1145,81 @@ void World::drop_carcass(Vec2 at) {
 // Early in a new world, breeding needs less energy (half full, rising to
 // the full requirement over the curriculum), so the first lucky foragers can
 // found families before the slow, well-fed breeding of a settled world.
+// ---------------------------------------------------------------------------
+// Childhood (v15)
+// ---------------------------------------------------------------------------
+
+float World::growth(const Creature& c) const {
+    const float mat = cfg_.maturity_days * cfg_.seconds_per_day;
+    if (c.parent_id == 0 || mat <= 0.0f || cfg_.juvenile_size >= 1.0f) return 1.0f;
+    // Childhood fades in over the curriculum, like the seasons: a new world's
+    // first random brains have children born nearly grown.
+    return 1.0f - (1.0f - std::clamp(c.age_s / mat, 0.0f, 1.0f)) * curriculum();
+}
+
+float World::body_size(const Creature& c) const {
+    const float gr = growth(c);
+    if (gr >= 1.0f) return c.genome.size;
+    return c.genome.size * (cfg_.juvenile_size + (1.0f - cfg_.juvenile_size) * gr);
+}
+
+// A growing body: radius and health scale with its size, its energy store
+// with the square root of its mass (so a newborn can still hold its parent's gift).
+void World::grow(Creature& c) {
+    const float g = c.genome.size, bs = body_size(c), s = bs / g;
+    c.radius = cfg_.base_radius * bs;
+    c.capacity = cfg_.energy_capacity * g * g * s;
+    // Health grows with the body (a healthy child stays healthy; growing is
+    // not an injury to be healed at the energy cost of regrowth).
+    const float max_health = cfg_.health_capacity * bs * bs;
+    c.health = c.max_health > 0.0f ? std::min(max_health, c.health * max_health / c.max_health) : max_health;
+    c.max_health = max_health;
+}
+
+// Suckling and feeding: a biting mouth against a relative's body. A child
+// draws from a still, well-fed adult; a well-fed adult feeds a hungry child.
+// Energy moves from one body to the other, with some lost on the way.
+void World::nurse(Creature& c, const Vec2& fwd, float dt) {
+    if (cfg_.nurse_rate <= 0.0f || c.act[out::kBite] <= 0.5f) return;
+    const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
+    Creature* other = nullptr;
+    float best = 1e30f;
+    creature_hash_.query(mouth, 2.0f * cfg_.base_radius + 0.5f, [&](uint32_t idx) {
+        Creature& o = creatures_[idx];
+        if (o.id == c.id || !o.alive) return;
+        const float d2 = (o.pos - mouth).len2(), r = o.radius + 0.3f;
+        if (d2 < r * r && d2 < best) { best = d2; other = &o; }
+    });
+    if (!other) return;
+    const float gc = growth(c), go = growth(*other);
+    Creature* giver = nullptr;
+    Creature* taker = nullptr;
+    if (gc < 1.0f && go >= 1.0f && other->speed < 1.0f) { giver = other; taker = &c; }        // suckling
+    else if (gc >= 1.0f && go < 1.0f && other->energy < 0.8f * other->capacity) { giver = &c; taker = other; }  // feeding
+    if (!giver || c.genome.kinship(other->genome) < cfg_.nurse_kinship) return;
+    const float eff = std::max(0.01f, cfg_.nurse_efficiency);
+    const float amt = std::min({cfg_.nurse_rate * dt, giver->energy - cfg_.nurse_keep * giver->capacity,
+                                (taker->capacity - taker->energy) / eff});
+    if (amt <= 0.0f) return;
+    giver->energy -= amt;
+    taker->energy += amt * eff;
+    win_nursed_ += amt * eff;
+    taker->brain.feel(amt * eff / taker->capacity);
+}
+
+float World::species_margin(uint32_t id) const {
+    if (cfg_.species_protect_margin <= 0.0f || cfg_.species_protect_days <= 0.0f) return 0.0f;
+    for (const auto& s : species_) {
+        if (s.id != id) continue;
+        // Founding species (the world's first census) are not newborn lineages.
+        if (s.born_day <= 0.0f || static_cast<int>(s.members) > cfg_.species_protect_members) return 0.0f;
+        const float age = day() - s.born_day;
+        if (age >= cfg_.species_protect_days) return 0.0f;
+        return cfg_.species_protect_margin * (1.0f - age / cfg_.species_protect_days);
+    }
+    return 0.0f;
+}
+
 bool World::ready_to_breed(const Creature& c) const {
     const float need = std::min(cfg_.repro_energy_fraction,
                                 0.5f + (cfg_.repro_energy_fraction - 0.5f) * curriculum());
@@ -1199,11 +1283,13 @@ void World::try_reproduce(Creature& c) {
     child.parent_id = c.id;
     child.parent2_id = mate ? mate->id : 0;
     child.generation = (mate ? std::max(c.generation, mate->generation) : c.generation) + 1;
-    child.radius = cfg_.base_radius * child_genome.size;
-    child.capacity = cfg_.energy_capacity * child_genome.size * child_genome.size;
-    child.energy = std::min(child.capacity, gift * cfg_.repro_efficiency);
-    child.max_health = cfg_.health_capacity * child_genome.size * child_genome.size;
+    child.genome = child_genome;
+    grow(child);  // born small (v15)
     child.health = child.max_health;
+    // What does not fit in the small body's energy store is laid down as fat.
+    const float given = gift * cfg_.repro_efficiency;
+    child.energy = std::min(child.capacity, given);
+    child.fat = std::min(cfg_.fat_share * child.capacity, given - child.energy);
     const Vec2 back = Vec2::from_angle(c.heading) * -(c.radius + child.radius);
     child.pos = clamp_to_world(c.pos + back + Vec2{rng_.range(-0.3f, 0.3f), rng_.range(-0.3f, 0.3f)},
                                child.radius, nullptr);
@@ -1234,7 +1320,7 @@ void World::resolve_collisions() {
             const Vec2 n = dist > 1e-6f ? d * (1.0f / dist) : Vec2{1.0f, 0.0f};
             const float push = (min_d - dist) * 0.5f;
             // Heavier bodies get pushed less.
-            const float ma = a.genome.size * a.genome.size, mb = b.genome.size * b.genome.size;
+            const float ma = body_size(a) * body_size(a), mb = body_size(b) * body_size(b);
             const float wa = mb / (ma + mb), wb = ma / (ma + mb);
             a.pos = clamp_to_world(a.pos - n * (2.0f * push * wa), a.radius, nullptr);
             b.pos = clamp_to_world(b.pos + n * (2.0f * push * wb), b.radius, nullptr);
@@ -1254,7 +1340,7 @@ void World::resolve_collisions() {
             const float dist = std::sqrt(d2);
             const Vec2 n = dist > 1e-6f ? d * (1.0f / dist) : Vec2{1.0f, 0.0f};
             const float overlap = min_d - dist;
-            const float mc = c.genome.size * c.genome.size, mw = 2.0f;
+            const float mc = body_size(c) * body_size(c), mw = 2.0f;
             w.pos = clamp_to_world(w.pos - n * (overlap * mc / (mc + mw)), cfg_.wolf_radius, nullptr);
             c.pos = clamp_to_world(c.pos + n * (overlap * mw / (mc + mw)), c.radius, nullptr);
             c.bumped = true;
@@ -1278,7 +1364,8 @@ void World::resolve_collisions() {
 void World::metabolize(Creature& c, float dt) {
     const Genome& g = c.genome;
     const bool resting = c.act[out::kRest] > 0.5f;
-    float cost = cfg_.base_metabolism * std::pow(g.size, 1.5f) * (resting ? cfg_.rest_factor : 1.0f);
+    const float bs = body_size(c);
+    float cost = cfg_.base_metabolism * std::pow(bs, 1.5f) * (resting ? cfg_.rest_factor : 1.0f);
     if (cfg_.seasons && !cfg_.temperature) {
         // Winter cold raises the cost of just being alive; a hard winter
         // bites twice as hard.
@@ -1287,8 +1374,10 @@ void World::metabolize(Creature& c, float dt) {
     }
     cost += cfg_.neuron_cost * static_cast<float>(g.hidden);
     cost += cfg_.vision_cost * g.vision;
-    cost += cfg_.move_cost * std::fabs(c.act[out::kThrust]) * g.speed * g.speed * g.size;
-    if (c.act[out::kBite] > 0.5f) cost += cfg_.bite_cost;
+    cost += cfg_.move_cost * std::fabs(c.act[out::kThrust]) * g.speed * g.speed * bs;
+    // Biting's effort eases in over the curriculum (v15): a new world's random
+    // brains chomp at nothing much of the time, and the full price starved them.
+    if (c.act[out::kBite] > 0.5f) cost += cfg_.bite_cost * (0.2f + 0.8f * curriculum());
     if (c.act[out::kSignal] > 0.5f) cost += cfg_.call_cost * c.act[out::kSignal];
     if (c.health < c.max_health && c.hydration > 0.0f) {  // no healing while parched
         const float regen = std::min(c.max_health - c.health, cfg_.health_regen * (resting ? 2.0f : 1.0f) * dt);
@@ -1296,9 +1385,12 @@ void World::metabolize(Creature& c, float dt) {
         c.energy -= regen * cfg_.regen_energy_cost;
     }
     c.pain = std::max(0.0f, c.pain - 2.0f * dt);
+    // A young species burns a little less while it finds its feet.
+    if (const float m = species_margin(c.species); m > 0.0f) cost *= 1.0f - m;
     c.energy -= cost * dt;
     body_upkeep(c, dt);
     c.age_s += dt;
+    if (c.parent_id != 0 && c.age_s <= cfg_.maturity_days * cfg_.seconds_per_day + dt) grow(c);
     c.repro_cooldown_s = std::max(0.0f, c.repro_cooldown_s - dt);
     if (c.energy <= 0.0f || c.health <= 0.0f || c.age_s > cfg_.lifespan_days * cfg_.seconds_per_day) c.alive = false;
 }
@@ -1366,6 +1458,30 @@ void World::record_stats() {
     s.drops = win_drops_;
     s.cold_deaths = win_cold_deaths_;
     win_drops_ = win_cold_deaths_ = 0;
+    // Childhood (v15).
+    s.juvenile_deaths = win_juvenile_deaths_;
+    s.nursed = win_nursed_;
+    win_juvenile_deaths_ = 0;
+    win_nursed_ = 0.0f;
+    {
+        int juv = 0, huddled = 0;
+        for (const auto& c : creatures_) {
+            if (growth(c) >= 1.0f) continue;
+            ++juv;
+            bool kin = false;
+            for (const auto& o : creatures_) {
+                if (o.id == c.id) continue;
+                const float r = c.radius + o.radius + 0.3f;
+                if ((o.pos - c.pos).len2() < r * r && c.genome.kinship(o.genome) >= cfg_.nurse_kinship) { kin = true; break; }
+            }
+            if (kin) ++huddled;
+        }
+        s.juveniles = juv;
+        s.juvenile_huddle_share = juv ? static_cast<float>(huddled) / static_cast<float>(juv) : -1.0f;
+        int young = 0;
+        for (const auto& sp : species_) young += species_margin(sp.id) > 0.0f ? 1 : 0;
+        s.young_species = young;
+    }
     if (cfg_.shelter) {
         // Shelter of creatures feeling the cold, against the shelter found at
         // fixed scattered spots (what chance alone would give).
