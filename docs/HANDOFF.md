@@ -20,13 +20,13 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
   - Childhood is in (Milestone 2.1, v15), as physics only: small newborns, cold, kin warmth, suckling/feeding by biting.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
-- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14 through v19 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
+- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14 through v20 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
 
 ## Build, test, run
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 151 tests today
+cmake --build build && ./build/veldt_tests                 # 165 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
@@ -51,10 +51,11 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `shelter.cpp`: windbreak, enclosure (smooth per-side curve since v19), shade (v19), felt temperature.
   - `terrain.cpp`: hills.
   - `parallel.cpp/.hpp`: the process-wide thread pool behind `World::set_threads` (`parallel_for`).
+  - `object_index.cpp/.hpp`: exact 4-unit loose-object spatial grid (v20).
   - `acoustics.cpp`: sound through obstacles (v18): the per-tick obstacle grid, `sound_transmission()`, `heard_loudness_at()`.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load (format v19; v18, v17, v16, v15 and v14 converted via `snapshot_v18.hpp` … `snapshot_v14.hpp`. Older files chain: v14 → v15 → v16 → v17 → v18 → v19 (v18 → v19 is a Config prefix copy only). `convert_v15.hpp` re-lays out 24-neuron genomes and brains into the frozen v16 types; `convert_v16.hpp` widens v16 genomes and brains into the frozen v17 types (8 outputs, 96 sense columns); `convert_v17.hpp` adds the 9th output row (tone). v1–v13 converters were removed and remain in git history).
+  - `snapshot.cpp`: save/load (format v20; v19 down to v14 converted via `snapshot_v19.hpp` … `snapshot_v14.hpp`. Older files chain: v14 → v15 → v16 → v17 → v18 → v19 → v20 (`convert_v15.hpp` re-lays out 24-neuron genomes/brains into v16; `convert_v16.hpp` widens into v17's 8 outputs and 96 sense columns; `convert_v17.hpp` adds tone; v18 → v19 is a Config prefix copy; `convert_v19.hpp` adds the 10th wear output row and zeroes sense columns 81–84). v1–v13 converters were removed and remain in git history).
 - `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker.
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
@@ -67,10 +68,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `mac/`: the app wrapper.
 - `tests/`:
   - `test_*.cpp` (a tiny `TEST`/`CHECK` framework in `test.hpp`).
-- `out/`: Patrick's data. Never delete or overwrite anything here.
-  - `world.veldt`: his live v14 world (seed 1111).
-  - `world-before-day-258.veldt`: v14 backup (seed 1234).
-  - Patrick swaps live worlds in and out (e.g. `world-before-day-NN.veldt` snapshots of recent runs); never delete any of them. Older files load and are saved as v19 the next time the app autosaves.
+- `out/`: Patrick's live world and named backups. Never delete or overwrite anything here. Older files load and are saved as v20 the next time the app autosaves.
 
 ## Save format and versioning (current: v20)
 

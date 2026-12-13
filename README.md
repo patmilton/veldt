@@ -1,6 +1,6 @@
 # Veldt
 
-An emergent artificial-life sandbox in C++20. Creatures have bodies, local physical senses and seven continuous muscles — everything else has to evolve.
+An emergent artificial-life sandbox in C++20. Creatures have bodies, local physical senses and ten continuous actuators — everything else has to evolve.
 
 ![Veldt live view](docs/live-view.jpg)
 
@@ -33,7 +33,7 @@ Nothing in Veldt is scripted for the main creatures. There are no `forage()`, `f
 Requires CMake 3.20+, Ninja, and a C++20 compiler (macOS Command Line Tools is enough).
 
 ```bash
-# Build and run unit tests (151 tests)
+# Build and run unit tests (165 tests)
 cmake -S . -B build -G Ninja
 cmake --build build
 ./build/veldt_tests

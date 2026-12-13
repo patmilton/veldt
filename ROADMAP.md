@@ -8,7 +8,7 @@ Repository: https://github.com/patmilton/veldt
 
 ## Guiding principles
 
-1. **No named behaviors.** Creatures only get continuous actuators (`thrust`, `turn`, `bite`, `grab`, `signal`, `rest`, `reproduce`, call `pitch`). Anything interesting must be a physical consequence.
+1. **No named behaviors.** Creatures only get continuous actuators (`thrust`, `turn`, `bite`, `grab`, `signal`, `rest`, `reproduce`, call `pitch` and `tone`, `wear`). Anything interesting must be a physical consequence.
 2. **Local senses only.** No creature reads world truth. Everything it knows comes from vision, scent, sound, touch, temperature and its own body.
 3. **Problems before solutions.** A behavior only evolves if the world poses a problem that the behavior solves. Every emergence goal below is paired with the pressure that makes it pay off.
 4. **Deterministic core.** Fixed timestep and seeded random streams. The same seed and settings give the same world, tick for tick — enabling replays, reproducible tests and compact save/load.
@@ -78,7 +78,7 @@ Viewer-only polish before the 3D milestone (no simulation changes):
 
 ---
 
-## Milestone 2.6 — Early Hominid Hardware & Living Resources *(planned — see [docs/hominid-emergence-plan.md](docs/hominid-emergence-plan.md))*
+## Milestone 2.6 — Early Hominid Hardware & Living Resources *(in progress — Pass 1 done in v20; see [docs/hominid-emergence-plan.md](docs/hominid-emergence-plan.md))*
 
 Strictly biological cognitive & physical upgrades to unlock camp-anchoring, clothing, toolmaking, and cultural continuity over 50–300+ days — still zero scripted rules, menus, or pathfinders. Each major part gets an on/off toggle and clear emergence metrics:
 
