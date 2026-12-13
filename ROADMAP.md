@@ -28,66 +28,54 @@ Repository: https://github.com/patmilton/veldt
 
 ---
 
-## Phase 0 & 0.5 — Headless core, replay & live 2D view (done)
+## Milestone 1 — The Living Physics Sandbox (100% done, v14)
 
-- Deterministic C++20 core (`veldt_core`), headless runner (`veldt_headless`), multi-seed benchmark tool (`veldt_bench`), unit test suite (`veldt_tests`, 108+ tests), and self-contained HTML replays.
-- Live 2D viewer (`veldt_live` + `viewer/`) with Play/Pause, 1×/5×/20×/Max speed, creature inspector, live brain view, tabbed charts, metric-based Highlights, on-demand foraging skill test, world backups, *Allow extinction* switch, *Lifetime learning* and *Fire* toggles, and founding families.
-- Native Mac app wrapper (`Veldt.app`, built via `tools/mac/build_app.sh` with `WKWebView`, no Xcode required).
-
----
-
-## Phase 1 — Living world and playable v1 (mostly done)
-
-**Done:**
-- **Environment:** Terrain heightmap hills, valley ponds, day/night cycle, seasons with droughts and hard winters, 32×32 soil moisture & fertility grid, wandering wind carrying scent downwind and chilling hilltops.
-- **Bodies & genes:** Full homeostasis (energy, fat, hydration, body temperature, health, stamina, age), evolvable body genes (`size`, `speed`, `vision`, `coat`, `diet`, `plasticity`, `hidden` neuron count), huddling warmth, watch-or-eat tradeoff, costly biting with head-down speed penalty.
-- **Ecosystem & social:** Neural wolves and grazers with guardrails, group defense & meat carcasses, sexual reproduction with mate choice, directional calls, kin scent, species census.
-
-**Still left in Phase 1:**
-- **3D Three.js diorama viewer** (with 2D/3D toggle in the live view and Mac app, built on the existing heightmap, trees, ponds, objects, fire and frames).
-- **Protection for young species** so innovative lineages aren't immediately wiped out before stabilizing.
-- **Evolvable sensory cone (FOV)** gene.
-- **Optional:** Diffused bilinear scent grids (currently direct distance + wind drift) and embedding `veldt_core` directly in the Swift app instead of running `veldt_live` as a child process.
+- **Core & tooling:** Deterministic C++20 core (`veldt_core`), headless runner (`veldt_headless`), multi-seed benchmark (`veldt_bench`), 109 unit tests (`veldt_tests`), live 2D viewer (`veldt_live` + `viewer/`), and native Mac app (`Veldt.app` via `tools/mac/build_app.sh`).
+- **World & climate:** 160×160 continuous arena with heightmap hills, valley ponds, day/night cycle, seasons with droughts and hard winters, 32×32 soil moisture & fertility grid, wandering wind (carrying scent downwind and chilling hilltops).
+- **Bodies, genetics & social:** Full homeostasis (energy, fat, hydration, body temperature, health, stamina, age), evolvable body genes (`size`, `speed`, `vision`, `coat`, `diet`, `plasticity`, `hidden`), costly biting with speed penalty, sexual reproduction with mate choice, directional calls, kin scent, species census, social senses of nearest neighbour's held properties/eating/resting, lifetime Hebbian plasticity (~2 s eligibility traces, cheaper neurons).
+- **Ecosystem & living plants:** Neural wolves and grazers with guardrails, group defense & carcasses, aging nut & fruit trees (old age, drought, fire), steeper nut-shell hardness selection, and gut-dispersed fruit seeds with a dedicated fruit-tree cap.
+- **Property-based tools, shelter & fire:** Shared physical properties (`hardness`, `length`, `mass`, `edibility`) with bilateral L/R vision and held-object touch; gentle drops vs. throws; wedged piles that resist accidental shoving; solid stone/branch/trunk barriers for wolves (with creature-only narrow gaps); windbreak & enclosure shelter physics; wildfire/lightning/sparks/torches/cooking and stone firebreaks/hearths.
+- **UI & controls:** Tabbed live charts, live brain inspector, metric-based Highlights, on-demand foraging skill test, *Allow extinction*, *Lifetime learning*, *Fire* and *Lightning* controls, world backup loader, and founding families.
 
 ---
 
-## Phase 2 — Shelter, fire, tools and learning (physics built; tuning & deeper emergence next)
+## Milestone 2 — Deeper Emergence *(current — closes out the simulation core)*
 
-**Done (through save format v14):**
-- **Property-based objects & directional senses (v12):** Shared physical properties (`hardness`, `length`, `mass`, `edibility`) drive nut cracking, fruit knocking, thrown impact and held-object combat — no object-kind rules. Bilateral L/R property senses + held-object feel (`kInputs = 80`, 79 used).
-- **Gentle drops, wedged piles & solid barriers (v12–v14):** Letting go while slow sets an object down gently instead of throwing; loose objects separate into piles; stones/branches wedged against 2+ objects or trunks resist accidental shoving; wolves collide with stones, branches and trunks (so narrow gaps admit creatures while keeping wolves out).
-- **Shelter physics (v13–v14):** Upwind stones, branches, hills and tree trunks block wind chill; clustered objects/hills trap body heat; harsher winter nights and frost make cold a real pressure; felt-temperature and felt-wind senses; shelter & drops metrics.
-- **Fire, stone firebreaks & cooking (v14):** Fuel/flame/heat grid, summer/autumn/cold-spell lightning, stone-on-stone sparks, wind-driven spread, burning branches (torches), smoldering wood in winter, ash enriching soil, cooked meat & roasted nuts, wolves avoiding heat, stones smothering grass and acting as firebreaks/hearths, lightning god-button.
-- **Living, evolving plants (v11–v14):** Nut trees and fruit trees age and die (old age, drought, fire); uneaten nuts sprout mutated nut trees with steeper shell-hardness selection; eaten fruit passes seeds through creature guts to sprout mutated fruit trees under a dedicated fruit-tree cap.
-- **Lifetime learning & social senses (v9, v12–v13):** Reward-modulated Hebbian plasticity with ~2 s eligibility traces (`learn_trace = 0.985`), small tool-use reward, lower `neuron_cost` (`0.004`), and social senses of the nearest neighbour's held properties, eating and resting.
+Four sequential passes to unlock complex multi-step behaviors (deliberate sheltering, stone rings/hearths, fire warming, alarm calls) without adding a single scripted rule:
 
-**Still left in Phase 2:**
-- **First-winter survival for fresh no-reseed worlds:** Smooth the founding-food cliff into the first winter so random-brain worlds with *Allow extinction* survive reliably without refills.
-- **Childhood & parental care:** Offspring born small and cold-sensitive near parents, giving families a genuine evolutionary reason to anchor to one spot and build shelters or tend fires.
-- **Longer-horizon brain hardware (still zero hardcoding):** Multi-timescale (leaky) recurrent neurons for 10–120 s working memory, a simple learned value/dopamine predictor (TD error on hidden state) for multi-step credit assignment, and a higher hidden-neuron cap.
-- **Tool sharpness & flaking (stretch):** Sharpness speeds up carcass eating; stone-on-stone strikes can chip a sharp flake.
-- **Longer benchmarks (300–500 days):** Measure whether nut-shell arms races, fruit-calorie evolution, deliberate sheltering, stone rings/firebreaks and winter fire-warming emerge over many plant and creature generations.
+- [ ] **2.1 — Childhood, nesting & speciation survival**
+  - Offspring are born physically small and cold-sensitive, growing to adult size over `maturity_days`; staying near a parent or sheltered nook/hearth keeps them alive and warm, giving families a genuine evolutionary reason to anchor to a spot and invest in shelter.
+  - Young-species protection so novel lineages (e.g. early tool/shelter experimenters) aren't wiped out before stabilizing.
+  - Smooth the founding-food-to-first-winter transition so fresh random-brain worlds with *Allow extinction* (`reseed=0`) survive reliably past Day 60.
+- [ ] **2.2 — Longer-horizon brain hardware *(still zero hardcoding)***
+  - Multi-timescale (leaky) recurrent neurons with evolvable time constants so brains can hold working memory for 10–120 s instead of overwriting state every tick.
+  - A simple learned value / dopamine predictor (TD error on raw hidden state) so multi-step chains (pick up stone → crack nut; gather stones → warm night) get immediate credit assignment.
+  - Higher hidden-neuron cap (e.g. `24 → 48`) and evolvable sensory cone (FOV) gene.
+- [ ] **2.3 — Acoustics & communication**
+  - Call pitch / loudness physics paired with **wolf hearing** — low loud calls travel far (reaching distant mates and kin, but alerting wolves), while high soft calls stay local.
+- [ ] **2.4 — Long-run emergence benchmark (300–500 days)**
+  - Run multi-seed 300–500 day benchmarks to measure nut-shell arms races, fruit-calorie evolution, deliberate sheltering/piling, winter fire warming/torches, and alarm calls.
 
 **Emergence scorecard:**
-- *Achieved:* 48× foraging skill, wolf-fighting & body-size arms races, 25–30% mate choice, diet specialization, upward evolution of lifetime learning (`plasticity`), living plant hardiness evolution, held-tool nut cracking.
-- *In progress / hard:* deliberate shelter-seeking & wedged piles, fruit knocking, winter fire warming & torches, alarm calls, tool making.
+- *Achieved:* 48× foraging skill, wolf-fighting & body-size arms races, 25–30% mate choice, herbivore diet optimization, upward evolution of lifetime learning (`plasticity`), living plant hardiness evolution, held-tool nut cracking.
+- *Target for Milestone 2:* deliberate shelter-seeking & wedged piles/stone rings, fruit knocking, winter fire warming & torches, meaningful alarm/mate calls.
 
 ---
 
-## Phase 3 — Analytics, fast-forward and god tools (partly done)
+## Milestone 3 — 3D Diorama World *(the showcase milestone)*
 
-**Done:** Tabbed live charts (Overview, Predators & social, Bodies & genes, Tools & species, Shelter, Fire & plants), Hall-of-fame recovery & *Allow extinction*, world backup loader, founding families, lightning god-button.
-
-**Still left:**
-- **Analytics view:** Trait-distribution histograms and lineage / speciation tree.
-- **100× headless fast-forward** (explicit multi-core mode for long evolutionary runs).
-- **Full god tools:** Drop food, stones or branches, trigger cold snap / warm front / drought, sculpt terrain.
+- **Three.js 3D diorama viewer** inside `live.html` and `Veldt.app` with a clean **2D / 3D toggle** (zero simulation changes — driven by the existing heightmap and live frame stream):
+  - Rolling terrain heightmap, ponds, soil moisture/ash tint, winter frost and drought ground.
+  - Fruit trees (with visible hanging fruit) and nut trees, loose stones/branches/nuts/wedged piles.
+  - Live flames, glowing torches, smoke, cooked food, day/night sun/moon lighting.
+  - Creatures scaled by size/coat/fat/age (including small juveniles), wolves and grazers, with smooth orbit and follow-creature camera.
+- **Visual & Mac polish:** Smooth animation, water & fire overlays, M4 Air thermal tuning.
 
 ---
 
-## Phase 4 — Acoustics, polish and tuning
+## Milestone 4 — Lab, God Tools & Stretch Goals *(optional extras)*
 
-- **Acoustics & communication:** Call pitch / loudness physics paired with **wolf hearing** — low loud calls carry far (reaching distant mates/kin, but alerting wolves), while high soft calls stay local.
-- **Pheromone / scent polish.**
-- **Visual polish:** 3D animation, water reflections, fire/smoke particles, data overlays.
-- **M4 Air thermal tuning.**
+- **Full god tools:** Drop food, stones or branches, trigger cold snap / warm front / drought, raise or lower terrain (expanding on the existing Lightning button).
+- **Deep analytics:** Trait-distribution histograms and a lineage / speciation tree view.
+- **100× headless fast-forward:** Explicit multi-core mode for 1,000-day evolutionary experiments.
+- **Stretch physics & internals:** Tool sharpness & stone-on-stone flaking, diffused bilinear scent grids, embedding `veldt_core` directly in the Swift app.
