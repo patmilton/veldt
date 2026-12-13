@@ -102,6 +102,12 @@ struct PhysicalProps {
 };
 PhysicalProps object_props(const Object& o);
 
+// Cracking nuts (see crack_chance in world.cpp).
+float crack_chance(float force, float shell);  // per strike, 0..1
+constexpr float kStrikesPerSecond = 4.0f;      // how often a biting mouth strikes a nut
+constexpr float kSkid = 2.5f;                  // speed a nut skids away after a failed strike
+constexpr float kThrowForce = 1.35f;           // a full-speed thrown stone strikes like a held one
+
 struct Species {
     uint32_t id = 0;
     uint32_t members = 0;
@@ -301,6 +307,9 @@ public:
     // Seasons. Year phase 0 is the start of spring; 0.25 midsummer, 0.75
     // midwinter. warmth() is +1 in midsummer and -1 in midwinter.
     float year_phase() const;
+    float winter_ramp() const;    // 0.35 .. 1: how hard winters bite yet (a new world's first three years are milder)
+    float chill() const;          // 0 .. 1: winter cold now, after winter_ramp
+    float smoulder_rate() const;  // how fast burning wood is used up: 0.4 in the cold .. 1 in summer heat
     float warmth() const;
     int year() const;
     // This year's event: 0 none, 1 drought, 2 hard winter.

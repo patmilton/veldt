@@ -39,16 +39,16 @@ float World::light() const {
 }
 
 float World::ambient_temp(Vec2 at) const {
-    float t = 0.5f * warmth() + 0.3f * (light() - 0.5f);
-    if (year_event_ == 2 && warmth() < 0.0f) t -= 0.3f;
+    const float w = warmth(), winter = chill();
+    float t = 0.5f * (w > 0.0f ? w : -winter) + 0.3f * (light() - 0.5f);
+    if (year_event_ == 2 && w < 0.0f) t -= 0.3f * winter_ramp();
     if (in_water(at)) t -= 0.2f;
     t -= cfg_.altitude_cold * altitude(at);
     if (cfg_.wind) {
-        const float winter = std::max(0.0f, -warmth());
         t -= (cfg_.wind_chill + (cfg_.shelter ? cfg_.winter_wind_chill * winter : 0.0f)) * wind_strength_ * exposure(at);
     }
     // Winter nights are bitter.
-    if (cfg_.shelter && cfg_.day_night) t -= cfg_.night_cold * (1.0f - light()) * std::max(0.0f, -warmth());
+    if (cfg_.shelter && cfg_.day_night) t -= cfg_.night_cold * (1.0f - light()) * winter;
     return std::clamp(t, -1.5f, 1.2f);
 }
 
@@ -342,7 +342,9 @@ void World::update_objects(float dt) {
             // parent, give or take a little.
             bool room = static_cast<int>(trees_.size()) < cfg_.max_trees && !in_water(o.pos);
             for (const auto& t : trees_) room &= (t.pos - o.pos).len2() > 36.0f;
-            if (room && rng_.chance(cfg_.sprout_chance * lushness(o.pos))) {
+            // A thick shell keeps water out: hard nuts sprout less often.
+            const float coat = 1.3f - 0.6f * std::clamp(o.plant[plant::kHardness], 0.0f, 1.0f);
+            if (room && rng_.chance(cfg_.sprout_chance * coat * lushness(o.pos))) {
                 trees_.push_back(seedling(o.pos, tree::kNutTree, o.plant));
                 ++win_sprouted_;
             }
@@ -393,7 +395,12 @@ void World::update_objects(float dt) {
                     if (n.kind != obj::kNut || !n.alive || n.held_by != 0 || &n == &o) continue;
                     const float r = kObjectRadius[o.kind] + kObjectRadius[obj::kNut];
                     if ((n.pos - o.pos).len2() > r * r) continue;
-                    if (impact < n.plant[plant::kHardness]) continue;
+                    if (!rng_.chance(crack_chance(kThrowForce * impact, n.plant[plant::kHardness]))) {
+                        n.vel += o.vel * 0.3f;  // it bounces off the shell
+                        o.vel = o.vel * 0.3f;
+                        o.thrown_by = 0;
+                        break;
+                    }
                     smash_nut(n);
                     ++win_nuts_smashed_;
                     if (Creature* thrower = find_creature(o.thrown_by)) thrower->brain.feel(cfg_.tool_reward);
@@ -578,7 +585,7 @@ void World::body_upkeep(Creature& c, float dt) {
         c.body_temp = std::clamp(c.body_temp, -1.5f, 1.5f);
         if (c.body_temp < -0.3f) extra_cost += cfg_.cold_cost * (-0.3f - c.body_temp) * fade;
         // Too cold for too long hurts.
-        if (cfg_.shelter && c.body_temp < cfg_.frost_temp) c.health -= cfg_.frost_dps * (cfg_.frost_temp - c.body_temp) * fade * dt;
+        if (cfg_.shelter && c.body_temp < cfg_.frost_temp) c.health -= cfg_.frost_dps * (cfg_.frost_temp - c.body_temp) * fade * winter_ramp() * dt;
     }
 
     // Flames burn.

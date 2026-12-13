@@ -270,3 +270,63 @@ TEST(a_fruit_seed_passes_the_gut_and_grows_a_tree) {
     c = by_id(w, id);
     CHECK(c && c->gut_s == 0.0f);
 }
+
+TEST(wood_smoulders_longer_in_the_cold) {
+    // A short year (8 minutes) so summer and winter come quickly.
+    Config cfg = fire_arena();
+    cfg.seasons = true;
+    cfg.year_days = 4.0f;
+    cfg.branch_burn_s = 20.0f;
+    auto burns_for = [&](float start_s) {
+        World w(cfg);
+        w.run_ticks(static_cast<int>(start_s * 30.0f));
+        const uint64_t id = w.add_object(obj::kBranch, {80, 80});
+        w.ignite({80, 80});
+        for (int t = 1; t < 30 * 200; ++t) {
+            w.step();
+            bool left = false;
+            for (const auto& o : w.objects()) left |= o.id == id;
+            if (!left) return static_cast<float>(t) / 30.0f;
+        }
+        return 200.0f;
+    };
+    const float summer = burns_for(120.0f);  // midsummer
+    const float winter = burns_for(360.0f);  // midwinter
+    CHECK(summer < 30.0f);
+    CHECK(winter > 1.8f * summer);
+}
+
+TEST(a_burnt_out_tree_drops_burning_limbs) {
+    World w(fire_arena());
+    w.add_tree({80, 80}, tree::kNutTree);
+    CHECK(w.objects().empty());
+    w.ignite({80, 80});
+    CHECK(w.trees().front().burning_s > 0.0f);
+    w.run_ticks(static_cast<int>(30.0f * (w.config().tree_burn_s / w.smoulder_rate() + 3.0f)));
+    int limbs = 0;
+    for (const auto& o : w.objects()) limbs += o.kind == obj::kBranch && o.heat >= 0.6f && o.fuel_s > 0.0f;
+    CHECK(limbs >= 1);
+}
+
+TEST(lightning_strikes_in_autumn_and_cold_spells_too) {
+    // Count strikes that light dry grass over each quarter of many years.
+    Config cfg = fire_arena();
+    cfg.seasons = true;
+    cfg.year_days = 1.0f;
+    cfg.seconds_per_day = 40.0f;
+    cfg.lightning_rate = 0.5f;
+    cfg.hard_year_chance = 0.0f;
+    cfg.stats_interval_ticks = 30;
+    cfg.fire_spread = 0.0f;  // each strike stays one burning cell
+    World w(cfg);
+    w.run_ticks(30 * 40 * 20);
+    double by_quarter[4] = {0, 0, 0, 0};
+    for (size_t i = 0; i < w.stats().size(); ++i) {
+        const float phase = std::fmod(static_cast<float>(i + 1) / 40.0f, 1.0f);
+        by_quarter[std::min(3, static_cast<int>(phase * 4.0f))] += w.stats()[i].lightning_fires;
+    }
+    // Spring and summer storms most, then autumn; winter has a few.
+    CHECK(by_quarter[2] > 0.0);
+    CHECK(by_quarter[3] > 0.0);
+    CHECK(by_quarter[1] > by_quarter[3]);
+}

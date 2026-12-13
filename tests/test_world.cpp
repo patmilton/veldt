@@ -225,10 +225,16 @@ TEST(seasons_change_food_growth_and_are_sensed) {
     CHECK(std::fabs(w.food_rate() - 10.0f * (1.0f + cfg.season_strength)) < 0.1f);
     w.run_ticks(static_cast<uint64_t>(0.5f * cfg.ticks_per_day()));   // midwinter
     CHECK(w.warmth() < -0.99f);
-    CHECK(std::fabs(w.food_rate() - 10.0f * (1.0f - cfg.season_strength)) < 0.1f);
+    // (A new world's first winters are milder.)
+    CHECK(w.winter_ramp() > 0.4f && w.winter_ramp() < 0.6f);
+    CHECK(std::fabs(w.food_rate() - 10.0f * (1.0f - cfg.season_strength * w.winter_ramp())) < 0.1f);
     CHECK(w.year() == 0);
     w.run_ticks(static_cast<uint64_t>(0.5f * cfg.ticks_per_day()));
     CHECK(w.year() == 1);
+    // From the fourth year on, winters bite in full.
+    w.run_ticks(static_cast<uint64_t>(2.5f * cfg.ticks_per_day()));  // midwinter, year 4
+    CHECK(w.winter_ramp() == 1.0f);
+    CHECK(std::fabs(w.food_rate() - 10.0f * (1.0f - cfg.season_strength)) < 0.1f);
 }
 
 TEST(seasons_fade_in_over_the_curriculum) {

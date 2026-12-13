@@ -60,10 +60,19 @@ Each creature's brain now changes during its life. A learner adds small random v
 - The *Tools* chart counts nuts cracked with a stone, nuts hit by a thrown stone and fruit knocked down. So far these happen by accident a few times a day; they will show up more if creatures evolve or learn them.
 - Save format is now v10. Older worlds load and get trees.
 
+## Balance and physics pass (still save format v14)
+
+- **Trees are only half a shelter.** A tree's canopy takes out some wind (a moderate windbreak under it and just downwind), and its trunk closes the one or two sides it fills. Standing under a tree no longer counts as fully enclosed: trapped heat needs stones, branches or a hillside close around the other sides, so piles and nooks matter.
+- **Milder first winters.** In a new world the cold of winter (colder air, bitter nights, winter wind, frost damage, winter hunger) grows from about a third to full strength over the first three years, so the first creatures have time to evolve coats, fat and sheltering. Worlds older than three years are unaffected.
+- **Wolves follow their prey.** The wolf floor (wolves brought back when few are left) now follows the same rule as wolf births: at most one wolf per 12 creatures and grazers. Before, a handful of surviving creatures in a world with *Allow extinction* were hunted down by wolves that kept arriving.
+- **Still open:** fresh worlds with *Allow extinction* mostly still die out. With the two changes above, 1 of 4 test worlds lived to day 60 (before: none past day 20). Most deaths are starvation when the rich founding food ends just as the first winter comes.
+- **Fire in the cold season.** Burning wood smoulders slowly in cold air (a branch glows about five minutes in midwinter, two in summer), a burnt-out tree drops two burning limbs, dry autumn storms and the odd cold-spell storm bring lightning, and a spark beside a dead branch lights it more readily in any season. So a cold creature can now meet a fire when its warmth pays.
+- **Shells can evolve.** Cracking is a matter of chance per strike that falls steeply as the shell gets harder: a held stone cracks an average shell (0.7) about 60% of the time, a hard one (0.9) about 15%, the hardest under 10%. A failed strike sends the nut skidding off. Bigger bodies bite harder, and a thrown stone strikes like a held one at full speed. Hard shells keep water out, so they sprout a little less often. So hardness pays only where creatures crack nuts: an arms race can start.
+
 ## Fire, cooking and seeds that travel (save format v14)
 
 - **Fire comes from physics, not rules.** The ground carries fuel (grass and litter) that regrows slowly. Fire starts two ways: lightning in dry, warm weather (summer droughts most), and sparks when a creature strikes a hard object against another stone (a thrown stone landing on a stone, or a bite with a held stone at a stone). Sparks only catch on dry fuel.
-- **Spread and burn-out.** Fire spreads to neighbouring dry fuel, fastest downwind, slower on damp ground near ponds, and goes out when the fuel is spent or the ground is wet. Winter fires barely start. Burnt ground is dark ash and is a little more fertile when plants regrow.
+- **Spread and burn-out.** Fire spreads to neighbouring dry fuel, fastest downwind, slower on damp ground near ponds, and goes out when the fuel is spent or the ground is wet. Winter grass fires barely start, but burning wood smoulders on (see above). Burnt ground is dark ash and is a little more fertile when plants regrow.
 - **What burns.** Branches burn for a while (a creature can carry a burning branch: a torch), trees catch from fire below and can die (hardy trees survive more often), stones in a fire stay hot for minutes, food in or near flames cooks and then burns away.
 - **Heat and harm.** Radiant heat warms bodies nearby, which matters on winter nights. Standing in flames burns: creatures, wolves and grazers can die in a fire, and grazers killed by it leave meat that the fire cooks.
 - **Cooking (`cooking`, on by default).** Cooked food gives 50% more energy (meat a little less for plant-eaters), and a nut lying in a fire roasts open by itself. Turn `cooking` off in `config.hpp` to keep meat raw.
@@ -77,7 +86,7 @@ Each creature's brain now changes during its life. A learner adds small random v
 ## Shelter and watching others (save format v13)
 
 - **Windbreaks.** Stones, branches, trees and higher ground block the wind on their downwind side. Nothing builds shelter on purpose; it is just where things lie.
-- **Trapped heat.** Things close around a body on several sides (stones, branches, a tree's canopy) keep it warmer and slow its cooling.
+- **Trapped heat.** Things close around a body on several sides (stones, branches, a tree trunk, a hillside) keep it warmer and slow its cooling.
 - **Harsher winters.** Winter nights are colder and winter wind bites harder. A body that gets too cold loses health and can freeze to death.
 - **New senses** (74 of 80 in use then): the temperature and the wind felt at this spot, after shelter. And from the nearest creature in sight: what it holds (hard, long, edible), whether it just ate, and whether it is resting. So a lucky find or a sheltered nook can catch on nearby.
 - **Charts and highlights:** a *Shelter from the cold* chart (shelter of creatures feeling cold, against what chance alone gives at scattered spots; felt temperature; how many froze), a *set down / d* line, and highlights for gentle set-downs, shelter and freezing.
@@ -86,7 +95,7 @@ Each creature's brain now changes during its life. A learner adds small random v
 
 ## Tools by physical property, piles and tree turnover (save format v12)
 
-- **Objects have properties, not kinds.** Stones, branches, fruit and nuts differ in hardness, length, weight and food value, and tools work through those: anything hard and heavy held in the mouth helps crack a nut (a stone cracks any; a branch only soft ones), anything long knocks fruit from a tree, and a thrown object hits as hard as it is hard, heavy and fast.
+- **Objects have properties, not kinds.** Stones, branches, fruit and nuts differ in hardness, length, weight and food value, and tools work through those: anything hard and heavy held in the mouth helps crack a nut (a stone cracks most, the hardest shells only now and then; a branch only soft ones), anything long knocks fruit from a tree, and a thrown object hits as hard as it is hard, heavy and fast.
 - **New senses** (80 now, 67 in use): what the held object feels like (hard, long, edible), and hard, long and edible objects in sight and fruit up high, each by side (left/right). They replace the old "this is a stone / nut" senses. Older brains start with these at zero.
 - **Setting down vs throwing.** Letting go while standing still and not pushing forward sets the object down; otherwise it is thrown. Loose objects no longer overlap: they push apart, so set-down stones can form piles.
 - **Trees age and die** after about 50 days (hardy trees last longer), and some die in droughts or on parched ground. Nut trees are replaced by sprouting nuts; fallen fruit nobody eats can grow a new fruit tree while there are fewer than the world started with. The last few trees are spared.

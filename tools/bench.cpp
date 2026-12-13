@@ -18,7 +18,7 @@ namespace {
     X(learn_explore) X(learn_rate) X(learn_gain) X(learn_trace) X(learn_forget) X(learn_max)              \
     X(learn_explore_tau) X(learn_explore_old) X(spark_ignite) X(fire_dry_moisture) X(food_rate_end) X(food_rate_start) X(fruit_energy) X(nut_energy)                 \
     X(lightning_rate) X(strike_spark_chance) X(fire_spread) X(cooked_bonus) X(seed_gut_chance) X(seed_sprout_chance)             \
-    X(tool_reward)
+    X(tool_reward) X(curriculum_days) X(frost_dps) X(frost_temp) X(season_strength) X(winter_cold) X(night_cold) X(winter_wind_chill)
 #define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying)
 
 bool apply_override(Config& c, const std::string& kv) {

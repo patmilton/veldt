@@ -275,7 +275,7 @@ struct Config {
     int   max_nuts_per_tree = 6;      // lying under it
     float nut_energy = 45.0f;         // plant energy in one nut
     float nut_hardness = 0.7f;        // average shell
-    float soft_shell = 0.35f;         // shells below this crack with a plain bite
+    float soft_shell = 0.35f;         // force of a plain bite (x body size); cracking odds per strike rise with force over shell hardness
     float nut_life_days = 6.0f;
 
     // --- Soil and wind (save format v11) ------------------------------------
@@ -364,11 +364,11 @@ struct Config {
     float fire_spread = 0.15f;         // how readily flames jump to a neighbour (x flame x tinder^2)
     float fire_wind = 2.5f;           // extra spread downwind at full wind
     float fire_dry_moisture = 0.4f;   // soil moisture at and above which the ground will not burn
-    float lightning_rate = 0.015f;    // strikes per second in midsummer storms (none in winter), x2 in a drought
+    float lightning_rate = 0.015f;    // strikes per second in midsummer storms, x2 in a drought (autumn storms 0.4x, cold spells 0.1x)
     float strike_spark_chance = 0.04f;// per tick a held hard object is struck on a stone
     float spark_ignite = 0.3f;        // chance a spark lights tinder, x dryness x fuel
-    float branch_burn_s = 120.0f;     // how long a branch burns
-    float tree_burn_s = 60.0f;        // how long a burning tree burns
+    float branch_burn_s = 120.0f;     // how long a branch burns in summer heat (about 2.5x longer in midwinter)
+    float tree_burn_s = 60.0f;        // how long a burning tree burns in summer heat (longer in the cold)
     float fire_heat_range = 5.0f;     // radiant heat reach
     float fire_warmth = 0.9f;         // felt temperature added at full radiant heat
     float burn_dps = 30.0f;           // health lost per second in full fire

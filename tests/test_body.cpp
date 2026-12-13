@@ -107,7 +107,7 @@ TEST(a_thick_coat_and_a_huddle_keep_a_body_warm_in_the_cold) {
     cfg.seasons = true;
     cfg.year_days = 10.0f;
     World w(cfg);
-    w.run_ticks(static_cast<uint64_t>(7.5f * cfg.ticks_per_day()));  // midwinter
+    w.run_ticks(static_cast<uint64_t>(37.5f * cfg.ticks_per_day()));  // midwinter of year 4 (full cold)
     Genome thin = doing(0, false, false, true), thick = thin;
     thick.coat = 1.0f;
     const uint64_t a = w.add_creature(thin, {30, 30}, 0.0f, 0.8f);
@@ -354,9 +354,41 @@ TEST(creatures_feel_what_objects_are_like_and_on_which_side) {
     CHECK(b3->inputs[in::kHeldHardness] > 0.9f && b3->inputs[in::kHeldLength] < 0.2f && b3->inputs[in::kHeldEdible] == 0.0f);
 }
 
+TEST(harder_shells_crack_less_often) {
+    // The chance per strike falls steeply with hardness.
+    CHECK(crack_chance(1.35f, 0.4f) == 1.0f);
+    CHECK(crack_chance(1.35f, 0.7f) > 0.5f && crack_chance(1.35f, 0.7f) < 0.7f);
+    CHECK(crack_chance(1.35f, 0.9f) < 0.2f);
+    CHECK(crack_chance(1.35f, 1.0f) < 0.1f && crack_chance(1.35f, 1.0f) > 0.0f);
+    CHECK(crack_chance(0.35f, 0.5f) == 0.0f);
+    CHECK(crack_chance(0.35f, 0.1f) == 1.0f);
+    // In the world: a creature with a stone in its mouth walks at a row of
+    // nuts. Soft-ish shells all crack; most of the hardest ones skid away.
+    auto cracked = [](float hardness) {
+        int n = 0;
+        for (int trial = 0; trial < 6; ++trial) {
+            Config cfg = body_arena();
+            cfg.seed = 900 + static_cast<uint64_t>(trial);
+            cfg.nut_hardness = hardness;
+            World w(cfg);
+            w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
+            for (int k = 0; k < 4; ++k) w.add_object(obj::kNut, {84.0f + 3.0f * static_cast<float>(k), 80});
+            w.add_creature(doing(0.3f, true, true), {80, 80}, 0.0f, 0.5f);
+            w.run_ticks(30 * 8);
+            int left = 0;
+            for (const auto& o : w.objects()) left += o.kind == obj::kNut;
+            n += 4 - left;
+        }
+        return n;
+    };
+    const int soft = cracked(0.5f), hard = cracked(1.0f);
+    CHECK(soft >= 14);  // (a few get nudged out of the creature's path)
+    CHECK(2 * hard < soft);
+}
+
 TEST(tools_work_by_hardness_and_length_not_kind) {
     Config cfg = body_arena();
-    cfg.nut_hardness = 0.9f;  // a hard shell
+    cfg.nut_hardness = 0.6f;  // a firm shell: no bite alone cracks it, a stone always does
     auto nuts = [](const World& w) {
         int n = 0;
         for (const auto& o : w.objects()) n += o.kind == obj::kNut;
@@ -550,10 +582,34 @@ TEST(objects_upwind_block_the_wind_downwind_do_not) {
     // The same wall is no help on its windward side.
     const auto windward = w.shelter_at(p + up * 3.2f);
     CHECK(windward.windbreak < 0.1f);
-    // A tree upwind shelters too.
+    // A tree upwind shelters too, but only moderately: leaves let wind through.
     World w2(cfg);
     w2.add_tree(p + upwind(w2) * 3.5f, tree::kNutTree);
-    CHECK(w2.shelter_at(p).windbreak > 0.3f);
+    CHECK(w2.shelter_at(p).windbreak > 0.2f);
+    CHECK(w2.shelter_at(p).windbreak < 0.45f);
+}
+
+TEST(a_tree_alone_is_no_enclosure_but_helps_close_one_in) {
+    Config cfg = cold_arena();
+    World w(cfg);
+    const Vec2 t{80, 80};
+    w.add_tree(t, tree::kNutTree);
+    // Under the canopy, and right against the trunk: some wind is taken
+    // out, but only the trunk's side is closed.
+    for (const Vec2 p : {t + Vec2{1.5f, 0.0f}, t + Vec2{0.0f, 1.0f}, t + Vec2{0.3f, 0.3f}}) {
+        const auto s = w.shelter_at(p);
+        CHECK(s.enclosure == 0.0f);
+        CHECK(s.windbreak >= 0.35f && s.windbreak <= 0.45f);
+    }
+    // Stones piled around the far side finish the job.
+    const Vec2 p = t + Vec2{1.2f, 0.0f};
+    for (int k = -2; k <= 2; ++k) w.add_object(obj::kStone, p + Vec2::from_angle(static_cast<float>(k) * 0.785f) * 1.3f);
+    const auto s = w.shelter_at(p);
+    CHECK(s.enclosure >= 0.8f);
+    // Without the tree, the same stones close fewer sides.
+    World w2(cfg);
+    for (int k = -2; k <= 2; ++k) w2.add_object(obj::kStone, p + Vec2::from_angle(static_cast<float>(k) * 0.785f) * 1.3f);
+    CHECK(w2.shelter_at(p).enclosure < s.enclosure);
 }
 
 TEST(being_closed_in_keeps_a_body_warm_and_alive) {

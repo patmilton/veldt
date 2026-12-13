@@ -17,7 +17,16 @@ namespace {
 constexpr float kIgnite = 0.6f;    // an object this hot catches fire if it can burn
 constexpr float kNewFlame = 0.3f;  // a freshly lit cell
 constexpr int kSmokeBlock = 4;     // smoke and glow are summed over blocks of 4 x 4 cells
+constexpr float kTwoPi = 6.28318530718f;
+constexpr float kAutumnStorms = 0.4f;  // dry autumn storms, relative to midsummer
+constexpr float kColdStorms = 0.1f;    // a rare dry storm in a cold spell
+constexpr int kFallingLimbs = 2;
+constexpr float kDeadWoodSpark = 0.3f; // chance a spark beside a dead branch lights it (any season)       // burning limbs a burnt-out tree drops
 }  // namespace
+
+// Wood burns fast in warm, dry air and smoulders slowly in the cold: a
+// branch that burns two minutes in summer glows for about five in winter.
+float World::smoulder_rate() const { return 0.4f + 0.6f * std::clamp(0.5f + 0.5f * warmth(), 0.0f, 1.0f); }
 
 void World::init_fire() {
     fuel_.clear();
@@ -118,7 +127,7 @@ bool World::spark(Vec2 p) {
     for (auto& o : objects_) {
         if (o.fuel_s <= 0.0f || o.heat >= kIgnite || (o.pos - p).len2() > 0.8f * 0.8f) continue;
         if (in_water(o.pos)) continue;
-        if (rng_.chance(0.25f * cfg_.spark_ignite * curriculum())) {
+        if (rng_.chance(kDeadWoodSpark * curriculum())) {
             o.heat = 1.0f;
             ++win_spark_fires_;
             return true;
@@ -133,10 +142,14 @@ void World::update_fire(float dt) {
     const float cell = cfg_.world_size / static_cast<float>(fire_n_);
     auto centre = [&](int i, int j) { return Vec2{(static_cast<float>(i) + 0.5f) * cell, (static_cast<float>(j) + 0.5f) * cell}; };
 
-    // 1. Lightning: summer storms, more in a drought. Never in winter, and
-    //    held back while a new world's first creatures find their feet.
+    // 1. Lightning: mostly summer storms, more in a drought, and some dry
+    //    autumn storms as the year turns cold. Now and then even a dry cold
+    //    spell brings one. Held back while a new world's first creatures
+    //    find their feet.
     {
-        const float storm = std::max(0.0f, warmth()) * (year_event_ == 1 ? 2.0f : 1.0f) * curriculum();
+        const float phase = kTwoPi * year_phase();
+        const float autumn = cfg_.seasons ? std::max(0.0f, -std::cos(phase)) * std::max(0.0f, 1.0f + std::sin(phase)) : 0.0f;
+        const float storm = (std::max(0.0f, warmth()) * (year_event_ == 1 ? 2.0f : 1.0f) + kAutumnStorms * autumn + kColdStorms * std::max(0.0f, -warmth())) * curriculum();
         if (storm > 0.0f && rng_.chance(cfg_.lightning_rate * storm * dt)) {
             const Vec2 p{rng_.range(0.0f, cfg_.world_size), rng_.range(0.0f, cfg_.world_size)};
             bool lit = false;
@@ -241,7 +254,7 @@ void World::update_fire(float dt) {
         if (o.fuel_s > 0.0f) {  // wood
             if (o.heat >= kIgnite && !wet) {
                 o.heat = 1.0f;
-                o.fuel_s -= dt;
+                o.fuel_s -= dt * smoulder_rate();
                 if (o.fuel_s <= 0.0f) {
                     o.alive = false;  // burnt to ash
                     enrich(o.pos, 0.05f);
@@ -282,10 +295,19 @@ void World::update_fire(float dt) {
                 t.burning_s = cfg_.tree_burn_s;
             continue;
         }
-        t.burning_s -= dt;
+        t.burning_s -= dt * smoulder_rate();
         t.hanging = 0.0f;
         if (t.burning_s <= 0.0f) {
             t.burning_s = 0.0f;
+            // Its dead limbs come down still burning, and glow on as embers.
+            if (cfg_.objects)
+                for (int limb = 0; limb < kFallingLimbs; ++limb) {
+                    const Vec2 at = t.pos + Vec2::from_angle(rng_.range(-3.14159265f, 3.14159265f)) * rng_.range(0.3f, t.radius);
+                    if (in_water(at)) continue;
+                    add_object(obj::kBranch, at);
+                    objects_.back().heat = 1.0f;
+                    objects_.back().fuel_s = 0.5f * cfg_.branch_burn_s;
+                }
             if (rng_.chance(1.0f - 0.7f * hardy)) {
                 t.alive = false;
                 enrich(t.pos, 0.2f);

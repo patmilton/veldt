@@ -25,7 +25,7 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 103 tests today
+cmake --build build && ./build/veldt_tests                 # 108 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
@@ -143,10 +143,22 @@ There are 7 outputs: thrust, turn, bite, grab, signal, rest, reproduce. Releasin
 - Fruit calories haven't moved in 60 days; plant evolution needs runs of hundreds of days.
 - Earlier (v13) findings still hold: cold is a major killer, shelter only slightly above chance, fruit knocking and set-downs accidental.
 
+## Balance pass (Dec 13 morning, still v14)
+
+Done (see README, "Balance and physics pass"): trees shelter only by trunk (1–2 sides) plus a 0.4 canopy windbreak (`shelter.cpp`); a 3-year winter ramp for new worlds (`World::winter_ramp()`, `chill()`); wolf floor capped at 1 per 12 prey (`reseed_wolves`); cold-season fire (`smoulder_rate()`, burning limbs from burnt-out trees, autumn and cold-spell lightning, easier dead-wood sparks, constants at the top of `fire.cpp`); per-strike nut cracking (`crack_chance()` in `world.cpp`, constants in `world.hpp`; failed strikes skid the nut; bite force × body size; hard shells sprout less). No Config or format change. Tests: 108.
+
+**Still open: fresh worlds with `reseed=0` die out.** What we learned (diagnostic runs, 4 seeds × 60 days, `reseed=0`):
+
+- Before this pass all 4 died by day ~18. With the winter ramp, 1 of 4 reached day 60; adding the wolf-floor fix, still 1 of 4 (seed 202, min pop 14).
+- Cold is no longer the main killer (frost deaths fell to ~0–130 per run). Starvation is: the population booms on the founding food (`food_rate_start` 40) and crashes when the curriculum ends (day 8) right as the first winter starts. Thirst and burns add up in summer.
+- Things that did not fix it alone (single runs, noisy): `food_rate_end` 22, `frost_dps` 0, `curriculum_days` 20 (bigger boom, worse crash), `food_rate_start` 24 (no boom, but the population dwindles), `season_strength` 0.25 (1 of 3 survived).
+- Patrick does NOT want refills, not even founding-day ones (tried and removed).
+- Next things to try: end the curriculum away from the first winter (e.g. at day 4–5, or ease food down over a whole year), soften the food drop (e.g. curriculum ending at 22 and easing to 19 over the first years like the winter ramp), and check reproduction economics (lifespan 5 days is shorter than a half-year of 5 days, so each summer cohort meets winter starving). `veldt_bench` now accepts `curriculum_days`, `frost_dps`, `frost_temp`, `season_strength`, `winter_cold`, `night_cold`, `winter_wind_chill`.
+
 ## Open ideas (not started)
 
 - Learning reward for using a tool (other than food) is small (`tool_reward`); try exploration off on grab only.
-- Steeper shell selection, e.g. a cracking probability from force minus hardness.
+- Shell hardness can now evolve (per-strike crack chance): watch `nutHard` in long runs.
 - A benchmark control with `shelter 0`, to see whether shelter-seeking is emerging.
 - Long runs (300+ days) to see fruit genomes evolve under use (Patrick's selective-breeding idea): done as mechanics, not yet measured.
 - Fire use emerging: watch cold-near-fire share and torches in long runs. Colder winters would make fire more valuable.

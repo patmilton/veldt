@@ -12,6 +12,8 @@ namespace veldt {
 namespace {
 constexpr float kPi = 3.14159265358979f;
 constexpr int kEnclosureSides = 8;
+constexpr float kTrunkRadius = 0.5f;  // the solid part of a tree
+constexpr float kCanopyBreak = 0.4f;  // wind a canopy takes out
 
 // How much an object of these properties blocks wind and closes a side:
 // heavy and long things block, small soft ones barely.
@@ -44,18 +46,19 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
     for (const auto& t : trees_) {
         const Vec2 d = t.pos - p;
         const float dist = std::max(1e-3f, d.len());
+        // Leaves slow the wind under and just downwind of a canopy, but let
+        // much of it through: a tree is a moderate windbreak, not a wall.
         const float edge = std::max(0.0f, dist - t.radius);
         if (edge >= R) continue;
-        if (d.dot(up) > 0.5f * dist || dist < t.radius) block += 0.7f * (1.0f - edge / R);
-        if (edge < E) {
-            // A canopy closes every side it spans.
-            const float half = dist <= t.radius ? kPi : std::asin(std::min(1.0f, t.radius / dist));
-            const float a0 = std::atan2(d.y, d.x);
-            for (int k = 0; k < kEnclosureSides; ++k) {
-                const float centre = (static_cast<float>(k) + 0.5f) * 2.0f * kPi / kEnclosureSides;
-                float diff = std::fabs(std::remainder(centre - a0, 2.0f * kPi));
-                if (diff <= half + kPi / kEnclosureSides) sides |= 1u << k;
-            }
+        if (dist < t.radius) block += kCanopyBreak;
+        else if (d.dot(up) > 0.5f * dist) block += kCanopyBreak * (1.0f - edge / R);
+        // Only the trunk is solid: it closes the one or two sides it fills,
+        // like a big stone would. The rest of an enclosure has to come
+        // from other things lying close around.
+        if (dist - kTrunkRadius < E) {
+            const float half = std::min(kPi / kEnclosureSides, std::asin(std::min(1.0f, kTrunkRadius / dist)));
+            sides |= 1u << side_of(Vec2::from_angle(std::atan2(d.y, d.x) - half));
+            sides |= 1u << side_of(Vec2::from_angle(std::atan2(d.y, d.x) + half));
         }
     }
     // Higher ground upwind is a windbreak too.
@@ -70,7 +73,7 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
 float World::felt_temp(Vec2 p, const ShelterHere& s) const {
     float t = ambient_temp(p);
     if (cfg_.wind) {
-        const float chill = (cfg_.wind_chill + (cfg_.shelter ? cfg_.winter_wind_chill * std::max(0.0f, -warmth()) : 0.0f)) *
+        const float chill = (cfg_.wind_chill + (cfg_.shelter ? cfg_.winter_wind_chill * World::chill() : 0.0f)) *
                             wind_strength_ * exposure(p);
         t += chill * s.windbreak;
     }

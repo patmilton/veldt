@@ -6,6 +6,18 @@
 
 namespace veldt {
 
+// Chance that one strike of this force cracks a shell of this hardness:
+// none at or below the hardness, rising steeply with the ratio. A held stone
+// (force 1.35) cracks an average shell (0.7) about 60% of the time, a hard
+// one (0.9) about 15%, the hardest (1.0) under 10%.
+float crack_chance(float force, float shell) {
+    if (force <= shell) return 0.0f;
+    if (shell <= 1e-3f) return 1.0f;
+    const float x = std::min(1.0f, (force / shell - 1.0f) / 1.2f);
+    return x * x;
+}
+
+
 namespace {
 
 constexpr float kPi = 3.14159265358979f;
@@ -274,6 +286,18 @@ float World::year_phase() const {
 
 float World::warmth() const { return cfg_.seasons ? std::sin(kTwoPi * year_phase()) : 0.0f; }
 
+// A new world's first winters are milder: the cold of winter (frost, bitter
+// nights, winter wind and hunger) grows from about a third to full strength
+// over its first three years, so the first creatures have time to evolve
+// coats, fat and sheltering before winters bite in full. Worlds older than
+// three years are not affected.
+float World::winter_ramp() const {
+    if (!cfg_.seasons || cfg_.year_days <= 0.0f) return 1.0f;
+    return std::clamp(0.35f + 0.65f * day() / (3.0f * cfg_.year_days), 0.35f, 1.0f);
+}
+
+float World::chill() const { return std::max(0.0f, -warmth()) * winter_ramp(); }
+
 int World::year() const {
     return cfg_.seasons && cfg_.year_days > 0.0f ? static_cast<int>(std::floor(day() / cfg_.year_days)) : 0;
 }
@@ -289,7 +313,7 @@ float World::food_rate() const {
     // Seasons fade in over the curriculum, so a new world's first random
     // brains are not hit by a winter before anything has evolved.
     const float warm = warmth();
-    rate *= 1.0f + cfg_.season_strength * t * warm;
+    rate *= 1.0f + cfg_.season_strength * t * (warm > 0.0f ? warm : -chill());
     if ((year_event_ == 1 && warm > 0.0f) || (year_event_ == 2 && warm < 0.0f)) rate *= cfg_.hard_year_factor;
     return rate;
 }
@@ -684,21 +708,33 @@ void World::act(Creature& c, float dt) {
         } else {
             // Fruit on the ground is eaten whole. A nut needs its shell
             // cracked: a plain bite manages soft ones; something hard and
-            // heavy held in the mouth adds force (a stone cracks any).
+            // heavy held in the mouth adds force, and a bigger body bites
+            // harder. Whether a strike cracks the shell is a matter of
+            // chance that rises steeply with force over hardness; a strike
+            // that fails sends the nut skidding away.
             float tool_force = 0.0f;
             if (c.held != 0)
                 if (const Object* h = find_object(c.held)) {
                     const PhysicalProps p = object_props(*h);
                     tool_force = p.hardness * (0.4f + 0.6f * p.mass);
                 }
+            const float bite_force = (cfg_.soft_shell + tool_force) * c.genome.size;
             for (auto& o : objects_) {
                 if ((o.kind != obj::kFruit && o.kind != obj::kNut) || o.held_by != 0 || !o.alive) continue;
                 const float r = reach + 0.4f;
                 if ((o.pos - mouth).len2() > r * r) continue;
                 if (o.kind == obj::kNut) {
                     const float shell = o.plant[plant::kHardness];
-                    if (cfg_.soft_shell + tool_force < shell) continue;
-                    const bool with_stone = cfg_.soft_shell < shell;  // the tool made the difference
+                    if (bite_force <= shell) continue;
+                    if (!rng_.chance(kStrikesPerSecond * dt)) break;  // not this tick
+                    if (!rng_.chance(crack_chance(bite_force, shell))) {
+                        // A glancing blow: the nut shoots off, out from under the mouth.
+                        const Vec2 away = o.pos - mouth;
+                        const float a = (away.len2() > 1e-8f ? std::atan2(away.y, away.x) : c.heading) + rng_.range(-1.2f, 1.2f);
+                        o.vel += Vec2::from_angle(a) * kSkid;
+                        break;
+                    }
+                    const bool with_stone = tool_force > 0.0f && cfg_.soft_shell * c.genome.size <= shell;  // the tool made the difference
                     o.alive = false;
                     const float before = c.energy;
                     c.energy = std::min(c.capacity, c.energy + o.plant[plant::kCalories] * (1.1f - 0.5f * c.genome.diet));
@@ -1045,7 +1081,11 @@ void World::consider_wolf_hall_of_fame(const Wolf& w) {
 }
 
 void World::reseed_wolves(float dt) {
-    if (!wolves_active() || static_cast<int>(wolves_.size()) >= cfg_.min_wolves) {
+    // The wolf floor follows the same guardrail as wolf births: no more than
+    // one wolf per 12 prey. Without it, a few surviving creatures in a world
+    // that allows extinction were hunted down by wolves that kept arriving.
+    const int floor = std::min(cfg_.min_wolves, static_cast<int>((creatures_.size() + grazers_.size()) / 12));
+    if (!wolves_active() || static_cast<int>(wolves_.size()) >= floor) {
         wolf_reseed_timer_ = 0.0f;
         return;
     }
@@ -1240,7 +1280,7 @@ void World::metabolize(Creature& c, float dt) {
     if (cfg_.seasons && !cfg_.temperature) {
         // Winter cold raises the cost of just being alive; a hard winter
         // bites twice as hard.
-        const float cold = std::max(0.0f, -warmth()) * cfg_.winter_cold * curriculum() * (year_event_ == 2 ? 2.0f : 1.0f);
+        const float cold = chill() * cfg_.winter_cold * curriculum() * (year_event_ == 2 ? 2.0f : 1.0f);
         cost *= 1.0f + cold;
     }
     cost += cfg_.neuron_cost * static_cast<float>(g.hidden);
