@@ -1,3 +1,4 @@
+#include "object_index.hpp"
 #include "veldt/world.hpp"
 #include "parallel.hpp"
 
@@ -463,14 +464,12 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     // whether it rests. Watching others is how a find can spread.
     if (seen) {
         if (seen->held != 0)
-            for (const auto& o : objects_)
-                if (o.id == seen->held) {
-                    const PhysicalProps p = object_props(o);
-                    x[in::kNeighborHeldHard] = p.hardness;
-                    x[in::kNeighborHeldLong] = p.length;
-                    x[in::kNeighborHeldEdible] = p.edible;
-                    break;
-                }
+            if (const Object* o = find_object(seen->held)) {
+                const PhysicalProps p = object_props(*o);
+                x[in::kNeighborHeldHard] = p.hardness;
+                x[in::kNeighborHeldLong] = p.length;
+                x[in::kNeighborHeldEdible] = p.edible;
+            }
         x[in::kNeighborAte] = seen->ate ? 1.0f : 0.0f;
         x[in::kNeighborResting] = seen->act[out::kRest] > 0.5f ? 1.0f : 0.0f;
     }
@@ -510,8 +509,10 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         l = std::max(l, v * 0.5f * (1.0f + side));
         r = std::max(r, v * 0.5f * (1.0f - side));
     };
-    for (const auto& o : objects_) {
-        if (o.held_by != 0) continue;
+    // Only maxima are taken, so the order objects come in does not matter.
+    objects_near(c.pos, vision, false, [&](size_t i) {
+        const Object& o = objects_[i];
+        if (o.held_by != 0) return;
         float dist = 0.0f;
         const Vec2 d = o.pos - c.pos;
         const int s = sector_of(d, &dist);
@@ -524,7 +525,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
             by_side(d, dist, close * p.length, in::kLongLeft);
             by_side(d, dist, close * p.edible, in::kEdibleObjLeft);
         }
-    }
+    });
     // Fruit hanging up in a tree: food in sight but out of reach.
     for (const auto& t : trees_) {
         if (t.kind != tree::kFruitTree || t.hanging < 1.0f) continue;
@@ -562,14 +563,12 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     x[in::kMeatScentLeft] = std::tanh(meat_l * 0.25f);
     x[in::kMeatScentRight] = std::tanh(meat_r * 0.25f);
     if (c.held != 0)
-        for (const auto& o : objects_)
-            if (o.id == c.held) {
-                const PhysicalProps p = object_props(o);
-                x[in::kHeldHardness] = p.hardness;
-                x[in::kHeldLength] = p.length;
-                x[in::kHeldEdible] = p.edible;
-                break;
-            }
+        if (const Object* o = find_object(c.held)) {
+            const PhysicalProps p = object_props(*o);
+            x[in::kHeldHardness] = p.hardness;
+            x[in::kHeldLength] = p.length;
+            x[in::kHeldEdible] = p.edible;
+        }
     // Grazers: sight sectors.
     auto check_grazer = [&](const Grazer& z) {
         float dist = 0.0f;
@@ -698,6 +697,7 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
 //    decides in the wave after that creature's.
 void World::think_creatures() {
     const size_t n = creatures_.size();
+    if (objg_use_) objg_ensure();  // built here, read-only while senses run in parallel
     if (threads_ <= 1 || n < 16) {
         for (auto& c : creatures_) think(c);
         return;
@@ -848,20 +848,23 @@ void World::act(Creature& c, float dt) {
                     tool_force = p.hardness * (0.4f + 0.6f * p.mass);
                 }
             const float bite_force = (cfg_.soft_shell + tool_force) * body_size(c);
-            for (auto& o : objects_) {
-                if ((o.kind != obj::kFruit && o.kind != obj::kNut) || o.held_by != 0 || !o.alive) continue;
-                const float r = reach + 0.4f;
-                if ((o.pos - mouth).len2() > r * r) continue;
+            const float r = reach + 0.4f;
+            bool done = false;  // the plain loop's break
+            objects_near(mouth, r, true, [&](size_t oi) {
+                if (done) return;
+                Object& o = objects_[oi];
+                if ((o.kind != obj::kFruit && o.kind != obj::kNut) || o.held_by != 0 || !o.alive) return;
+                if ((o.pos - mouth).len2() > r * r) return;
                 if (o.kind == obj::kNut) {
                     const float shell = o.plant[plant::kHardness];
-                    if (bite_force <= shell) continue;
-                    if (!rng_.chance(kStrikesPerSecond * dt)) break;  // not this tick
+                    if (bite_force <= shell) return;
+                    if (!rng_.chance(kStrikesPerSecond * dt)) { done = true; return; }  // not this tick
                     if (!rng_.chance(crack_chance(bite_force, shell))) {
                         // A glancing blow: the nut shoots off, out from under the mouth.
                         const Vec2 away = o.pos - mouth;
                         const float a = (away.len2() > 1e-8f ? std::atan2(away.y, away.x) : c.heading) + rng_.range(-1.2f, 1.2f);
                         o.vel += Vec2::from_angle(a) * kSkid;
-                        break;
+                        { done = true; return; }
                     }
                     const bool with_stone = tool_force > 0.0f && cfg_.soft_shell * body_size(c) <= shell;  // the tool made the difference
                     o.alive = false;
@@ -872,7 +875,7 @@ void World::act(Creature& c, float dt) {
                     c.food_eaten += 3;
                     win_eaten_ += 3;
                     if (with_stone) ++win_nuts_cracked_;
-                    break;
+                    { done = true; return; }
                 }
                 o.alive = false;
                 const float before = c.energy;
@@ -890,8 +893,8 @@ void World::act(Creature& c, float dt) {
                 c.ate = true;
                 c.food_eaten += 2;
                 win_eaten_ += 2;
-                break;
-            }
+                { done = true; return; }
+            });
         }
     }
 
@@ -904,13 +907,15 @@ void World::act(Creature& c, float dt) {
             if (hp.hardness >= 0.7f && hp.mass >= 0.6f) {
                 const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
                 const float reach = 0.5f + 0.5f * c.radius + 0.4f;
-                for (const auto& o : objects_) {
-                    if (o.held_by != 0 || !o.alive || o.id == c.held || (o.pos - mouth).len2() > reach * reach) continue;
+                bool done = false;
+                objects_near(mouth, reach, true, [&](size_t oi) {
+                    const Object& o = objects_[oi];
+                    if (done || o.held_by != 0 || !o.alive || o.id == c.held || (o.pos - mouth).len2() > reach * reach) return;
                     const PhysicalProps op = object_props(o);
-                    if (op.hardness < 0.7f || op.mass < 0.6f) continue;
+                    if (op.hardness < 0.7f || op.mass < 0.6f) return;
                     if (rng_.chance(cfg_.strike_spark_chance)) spark(mouth);
-                    break;
-                }
+                    done = true;
+                });
             }
         }
     }
@@ -947,12 +952,11 @@ void World::act(Creature& c, float dt) {
         const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
         float mult = 1.0f, extra = 0.0f;
         if (c.held != 0)
-            for (const auto& o : objects_)
-                if (o.id == c.held) {
-                    const PhysicalProps p = object_props(o);
-                    mult = 1.0f + (cfg_.held_stone_bite - 1.0f) * p.hardness * p.mass;
-                    extra = cfg_.branch_reach * p.length;
-                }
+            if (const Object* o = find_object(c.held)) {
+                const PhysicalProps p = object_props(*o);
+                mult = 1.0f + (cfg_.held_stone_bite - 1.0f) * p.hardness * p.mass;
+                extra = cfg_.branch_reach * p.length;
+            }
         for (auto& w : wolves_) {
             if (!w.alive) continue;
             const float reach = cfg_.wolf_radius + 0.5f * c.radius + extra;

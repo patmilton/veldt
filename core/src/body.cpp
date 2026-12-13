@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "object_index.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -97,6 +98,7 @@ uint64_t World::add_object(uint8_t kind, Vec2 pos) {
         o.plant[plant::kHardiness] = 0.5f;
     }
     objects_.push_back(o);
+    objg_added();
     occl_built_for_ = ~0ull;  // the obstacle grid for sound is stale now
     return o.id;
 }
@@ -281,10 +283,20 @@ void World::add_new_features() {
     census();
 }
 
-Object* World::find_object(uint64_t id) {
-    for (auto& o : objects_)
+// Objects only ever join at the end with a fresh (larger) id and leave
+// without reordering, so objects_ is sorted by id: a binary search finds
+// one. The plain scan stays as a fallback in case that ever stops holding.
+const Object* World::find_object(uint64_t id) const {
+    if (id == 0) return nullptr;
+    const auto it = std::lower_bound(objects_.begin(), objects_.end(), id, [](const Object& o, uint64_t v) { return o.id < v; });
+    if (it != objects_.end() && it->id == id) return &*it;
+    for (const auto& o : objects_)
         if (o.id == id) return &o;
     return nullptr;
+}
+
+Object* World::find_object(uint64_t id) {
+    return const_cast<Object*>(static_cast<const World*>(this)->find_object(id));
 }
 
 float World::food_energy_for(const Creature& c, uint8_t food_kind) const {
@@ -354,6 +366,7 @@ void World::update_objects(float dt) {
         if (o.vel.len2() < 1e-4f) { o.vel = {}; continue; }
         bool hit = false;
         o.pos = clamp_to_world(o.pos + o.vel * dt, kObjectRadius[o.kind], &hit);
+        objg_moved(static_cast<size_t>(&o - objects_.data()));
         if (hit) o.vel = o.vel * -0.3f;
         // In flight a throw barely slows; on the ground objects soon stop.
         const float drag = in_water(o.pos) ? 6.0f : o.thrown_by != 0 ? 0.8f : 3.0f;
@@ -428,7 +441,7 @@ void World::update_objects(float dt) {
             }
         }
     }
-    std::erase_if(objects_, [](const Object& o) { return !o.alive; });
+    if (std::erase_if(objects_, [](const Object& o) { return !o.alive; }) > 0) objg_ok_ = false;
     separate_objects();
 }
 
@@ -438,16 +451,23 @@ void World::update_objects(float dt) {
 // one spot.
 void World::separate_objects() {
     const size_t n = objects_.size();
+    // With the index, each object looks only at later objects near where it
+    // started; if it gets pushed further than kDrift on the way, the rest
+    // of the row falls back to the plain scan, so the result is the same.
+    constexpr float kDrift = 1.0f;
     for (size_t i = 0; i < n; ++i) {
         Object& a = objects_[i];
         if (a.held_by != 0) continue;
-        for (size_t j = i + 1; j < n; ++j) {
+        const Vec2 start = a.pos;
+        size_t next = i + 1;   // the first j not yet visited
+        bool drifted = false;
+        auto pair = [&](size_t j) {
             Object& b = objects_[j];
-            if (b.held_by != 0) continue;
+            if (b.held_by != 0) return;
             const float min_d = kObjectRadius[a.kind] + kObjectRadius[b.kind];
             Vec2 d = b.pos - a.pos;
             float d2 = d.len2();
-            if (d2 >= min_d * min_d) continue;
+            if (d2 >= min_d * min_d) return;
             if (d2 < 1e-8f) {  // exactly on top: split along a fixed direction
                 d = Vec2::from_angle(static_cast<float>((a.id * 7 + b.id) % 628) * 0.01f) * 1e-3f;
                 d2 = d.len2();
@@ -459,9 +479,21 @@ void World::separate_objects() {
             const float ma = shove_mass(a), mb = shove_mass(b);
             a.pos = clamp_to_world(a.pos - nrm * (overlap * mb / (ma + mb)), kObjectRadius[a.kind], nullptr);
             b.pos = clamp_to_world(b.pos + nrm * (overlap * ma / (ma + mb)), kObjectRadius[b.kind], nullptr);
+            objg_moved(i);
+            objg_moved(j);
             a.vel = a.vel * 0.9f;
             b.vel = b.vel * 0.9f;
+        };
+        if (objg_use_) {
+            objects_near(start, 2.0f * kMaxObjectRadius + kDrift, true, [&](size_t j) {
+                if (j <= i || drifted) return;
+                if ((a.pos - start).len2() > kDrift * kDrift) { drifted = true; return; }
+                pair(j);
+                next = j + 1;
+            });
+            if (!drifted && (a.pos - start).len2() <= kDrift * kDrift) continue;
         }
+        for (size_t j = next; j < n; ++j) pair(j);
     }
 }
 
@@ -473,12 +505,13 @@ bool World::wedged(const Object& o) const {
         if ((t.pos - o.pos).len2() < d * d) return true;
     }
     int touching = 0;
-    for (const auto& p : objects_) {
-        if (&p == &o || !p.alive || p.held_by != 0 || (p.kind != obj::kStone && p.kind != obj::kBranch)) continue;
+    objects_near(o.pos, r + kMaxObjectRadius + kTouching, false, [&](size_t j) {
+        const Object& p = objects_[j];
+        if (touching >= 2 || &p == &o || !p.alive || p.held_by != 0 || (p.kind != obj::kStone && p.kind != obj::kBranch)) return;
         const float d = r + kObjectRadius[p.kind] + kTouching;
-        if ((p.pos - o.pos).len2() < d * d && ++touching >= 2) return true;
-    }
-    return false;
+        if ((p.pos - o.pos).len2() < d * d) ++touching;
+    });
+    return touching >= 2;
 }
 
 // World::wedged for every object at once: a sweep along x over the unheld
@@ -561,13 +594,20 @@ void World::bodies_meet_solids() {
     };
     for (auto& w : wolves_) {
         if (!w.alive) continue;
-        if (cfg_.objects)
-            for (auto& o : objects_) {
-                if (o.held_by != 0 || !o.alive || (o.kind != obj::kStone && o.kind != obj::kBranch)) continue;
+        if (cfg_.objects) {
+            // Same pattern as separate_objects: near the wolf's starting
+            // spot, then the plain scan for the rest if it is pushed far.
+            constexpr float kDrift = 1.0f;
+            const Vec2 start = w.pos;
+            size_t next = 0;
+            bool drifted = false;
+            auto meet = [&](size_t i) {
+                Object& o = objects_[i];
+                if (o.held_by != 0 || !o.alive || (o.kind != obj::kStone && o.kind != obj::kBranch)) return;
                 const float min_d = cfg_.wolf_radius + kObjectRadius[o.kind];
                 const Vec2 d = o.pos - w.pos;
                 const float d2 = d.len2();
-                if (d2 >= min_d * min_d) continue;
+                if (d2 >= min_d * min_d) return;
                 const float dist = std::sqrt(d2);
                 const Vec2 n = dist > 1e-6f ? d * (1.0f / dist) : Vec2{1.0f, 0.0f};
                 const float overlap = min_d - dist;
@@ -575,10 +615,23 @@ void World::bodies_meet_solids() {
                 const float m = kObjectMass[o.kind] * (stuck ? kWedgedResist : 1.0f);
                 const float give = kWolfMass / (kWolfMass + m);  // share the object moves
                 o.pos = clamp_to_world(o.pos + n * (overlap * give), kObjectRadius[o.kind], nullptr);
+                objg_moved(i);
                 if (!stuck) o.vel = o.vel + n * (std::max(0.0f, w.speed) * give);  // a pile holds by friction
                 w.pos = clamp_to_world(w.pos - n * (overlap * (1.0f - give)), cfg_.wolf_radius, nullptr);
                 w.speed *= 1.0f - 0.5f * (1.0f - give);
+            };
+            if (objg_use_) {
+                objects_near(start, cfg_.wolf_radius + kMaxObjectRadius + kDrift, true, [&](size_t i) {
+                    if (drifted) return;
+                    if ((w.pos - start).len2() > kDrift * kDrift) { drifted = true; return; }
+                    meet(i);
+                    next = i + 1;
+                });
+                if ((w.pos - start).len2() > kDrift * kDrift) drifted = true;
             }
+            if (!objg_use_ || drifted)
+                for (size_t i = next; i < objects_.size(); ++i) meet(i);
+        }
         if (off_trunks(w.pos, cfg_.wolf_radius)) w.speed *= 0.5f;
     }
     for (auto& c : creatures_)
@@ -599,8 +652,10 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
     if (c.held != 0) {
         Object* o = find_object(c.held);
         if (!o) { c.held = 0; return; }
+        const size_t oi = static_cast<size_t>(o - objects_.data());
         if (grab) {
             o->pos = clamp_to_world(mouth, kObjectRadius[o->kind], nullptr);
+            objg_moved(oi);
             o->vel = {};
             return;
         }
@@ -609,6 +664,7 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
         // Letting go while still and barely pushing sets it down gently.
         if (c.act[out::kThrust] < cfg_.drop_thrust_threshold && c.speed < cfg_.drop_speed_threshold) {
             o->pos = clamp_to_world(mouth, kObjectRadius[o->kind], nullptr);
+            objg_moved(oi);
             o->vel = {};
             o->thrown_by = 0;
             ++win_drops_;
@@ -622,26 +678,33 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
     if (grab) {
         Object* best = nullptr;
         float best_d2 = 1e9f;
-        for (auto& o : objects_) {
+        objects_near(mouth, kMaxObjectRadius + 0.5f, true, [&](size_t i) {
+            Object& o = objects_[i];
             // Do not immediately re-grab an object we just threw while it is still in flight.
-            if (o.held_by != 0 || o.thrown_by == c.id) continue;
+            if (o.held_by != 0 || o.thrown_by == c.id) return;
             const float r = kObjectRadius[o.kind] + 0.5f;
             const float d2 = (o.pos - mouth).len2();
             if (d2 < r * r && d2 < best_d2) { best_d2 = d2; best = &o; }
-        }
+        });
         if (best) {
             best->held_by = c.id;
             best->thrown_by = 0;
             c.held = best->id;
         }
     }
-    // Shove loose objects out of the way.
-    for (auto& o : objects_) {
-        if (o.held_by != 0) continue;
+    // Shove loose objects out of the way. Near the body's starting spot,
+    // then (if a pile pushed the body far) the plain scan for the rest.
+    constexpr float kDrift = 1.0f;
+    const Vec2 start = c.pos;
+    size_t next = 0;
+    bool drifted = false;
+    auto shove = [&](size_t i) {
+        Object& o = objects_[i];
+        if (o.held_by != 0) return;
         const float min_d = c.radius + kObjectRadius[o.kind];
         const Vec2 d = o.pos - c.pos;
         const float d2 = d.len2();
-        if (d2 >= min_d * min_d || d2 < 1e-8f) continue;
+        if (d2 >= min_d * min_d || d2 < 1e-8f) return;
         const float dist = std::sqrt(d2);
         const Vec2 n = d * (1.0f / dist);
         const float body = body_size(c) * body_size(c);
@@ -650,13 +713,26 @@ void World::act_hands(Creature& c, const Vec2& fwd) {
             const float m = kObjectMass[o.kind] * kWedgedResist;
             const float give = body / (body + m);
             o.pos = clamp_to_world(o.pos + n * ((min_d - dist) * give), kObjectRadius[o.kind], nullptr);
+            objg_moved(i);
             c.pos = clamp_to_world(c.pos - n * ((min_d - dist) * (1.0f - give)), c.radius, nullptr);
             c.bumped = true;
-            continue;
+            return;
         }
         o.pos = clamp_to_world(o.pos + n * (min_d - dist), kObjectRadius[o.kind], nullptr);
+        objg_moved(i);
         o.vel = o.vel + n * (std::max(0.0f, c.speed) * body / (body + kObjectMass[o.kind]));
+    };
+    if (objg_use_) {
+        objects_near(start, c.radius + kMaxObjectRadius + kDrift, true, [&](size_t i) {
+            if (drifted) return;
+            if ((c.pos - start).len2() > kDrift * kDrift) { drifted = true; return; }
+            shove(i);
+            next = i + 1;
+        });
+        if ((c.pos - start).len2() > kDrift * kDrift) drifted = true;
     }
+    if (!objg_use_ || drifted)
+        for (size_t i = next; i < objects_.size(); ++i) shove(i);
 }
 
 // ---------------------------------------------------------------------------

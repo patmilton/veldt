@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "object_index.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -50,12 +51,12 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
     float block = 0.0f;
     float side[kEnclosureSides] = {};
     float open_sky = 1.0f;  // share of the sun getting through
-    for (size_t i = 0; i < objects_.size(); ++i) {
+    objects_near(p, R, true, [&](size_t i) {
         const Object& o = objects_[i];
-        if (o.held_by != 0) continue;
+        if (o.held_by != 0) return;
         const Vec2 d = o.pos - p;
         const float d2 = d.len2();
-        if (d2 >= R * R || d2 < 1e-8f) continue;
+        if (d2 >= R * R || d2 < 1e-8f) return;
         const float dist = std::sqrt(d2);
         const float b = blocking(object_props(o));
         if (d.dot(up) > 0.7f * dist) block += b * (1.0f - dist / R);
@@ -69,7 +70,7 @@ World::ShelterHere World::shelter_at(Vec2 p) const {
             side[s0] = std::min(1.0f, side[s0] + close);
             if (s1 != s0) side[s1] = std::min(1.0f, side[s1] + close);
         }
-    }
+    });
     for (const auto& t : trees_) {
         const Vec2 d = t.pos - p;
         const float dist = std::max(1e-3f, d.len());

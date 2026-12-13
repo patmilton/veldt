@@ -113,6 +113,7 @@ constexpr float kThrowForce = 1.35f;           // a full-speed thrown stone stri
 // just how bodies, stones, branches and trunks push on each other.
 constexpr float kTrunkRadius = 0.5f;     // the solid part of a tree
 constexpr float kObjectRadius[4] = {0.45f, 0.55f, 0.4f, 0.3f};  // stone, branch, fruit, nut
+constexpr float kMaxObjectRadius = 0.55f;  // the largest of kObjectRadius (object index queries)
 constexpr float kTouching = 0.1f;        // gap that still counts as touching
 constexpr float kWedgedResist = 400.0f;  // a wedged stone or branch is this much harder to shove (friction in the pile)
 constexpr float kWolfMass = 2.0f;        // a wolf's body, against size^2 for creatures
@@ -480,6 +481,11 @@ public:
     // with 1 thread (same RNG stream, same order of effects).
     void set_threads(int n) { threads_ = n < 1 ? 1 : (n > 64 ? 64 : n); }
     int threads() const { return threads_; }
+    // Object spatial index (runtime only, default on). Off runs the plain
+    // scans over every object; the world is the same bit for bit either way
+    // (tests/test_object_index.cpp).
+    void set_object_index(bool on) { objg_use_ = on; objg_ok_ = false; }
+    bool object_index() const { return objg_use_; }
 
     // Setup helpers for tests and, later, god tools.
     uint64_t add_creature(const Genome& g, Vec2 pos, float heading, float energy_fraction,
@@ -570,6 +576,20 @@ private:
     void census();
     float food_energy_for(const Creature& c, uint8_t food_kind) const;
     Object* find_object(uint64_t id);
+    const Object* find_object(uint64_t id) const;
+    // Object spatial index (object_index.cpp). A grid of loose-object
+    // indices kept exact while objects move: every write to an object's
+    // position calls objg_moved(i), appends call objg_added(), and removals
+    // drop the grid (rebuilt on the next query). objects_near() calls
+    // fn(i) for every object index i whose position lies within the square
+    // of half-width r around p (callers still check exact distances), in
+    // increasing index order when sorted is true (so effects that depend on
+    // order match a plain loop over objects_). Rebuilding is lazy and not
+    // thread safe: objg_ensure() runs before the parallel think.
+    void objg_ensure() const;
+    void objg_moved(size_t i) const;
+    void objg_added() const;
+    template <class Fn> void objects_near(Vec2 p, float r, bool sorted, Fn&& fn) const;
     Creature* find_creature(uint64_t id);
     void separate_objects();
     // An unheld stone or branch touching two others, or a tree trunk:
@@ -615,6 +635,14 @@ private:
     bool wedged_window_ = false;
     void refresh_wedged() const;
     bool wedged_at(size_t i) const;
+    // Object spatial index (runtime only, never saved; see objects_near).
+    bool objg_use_ = true;
+    mutable bool objg_ok_ = false;
+    mutable int objg_dim_ = 0;
+    mutable float objg_inv_cell_ = 0.25f;
+    mutable std::vector<std::vector<uint32_t>> objg_cells_;
+    mutable std::vector<uint32_t> objg_cell_of_;
+    int objg_cell(Vec2 p) const;
     // Multi-core think (runtime only).
     int threads_ = 1;
     std::vector<std::array<float, kInputs>> par_x_;

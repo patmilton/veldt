@@ -29,6 +29,7 @@ add_library(veldt_core
   core/src/fire.cpp
   core/src/acoustics.cpp
   core/src/parallel.cpp
+  core/src/object_index.cpp
 )
 find_package(Threads REQUIRED)
 target_link_libraries(veldt_core PUBLIC Threads::Threads)
@@ -70,6 +71,7 @@ add_executable(veldt_tests
   tests/test_sound.cpp
   tests/test_shade.cpp
   tests/test_threads.cpp
+  tests/test_object_index.cpp
 )
 target_compile_definitions(veldt_tests PRIVATE VELDT_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 target_link_libraries(veldt_tests PRIVATE veldt_core)
