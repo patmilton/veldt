@@ -150,6 +150,7 @@ void World::act_grazer(Grazer& z, float dt) {
     Vec2 fwd = Vec2::from_angle(z.heading);
     bool hit = false;
     z.pos = clamp_to_world(z.pos + fwd * (z.speed * dt), cfg_.grazer_radius, &hit);
+    if (cfg_.trampling && std::fabs(z.speed) > 0.3f) trample(z.pos, std::fabs(z.speed) * dt * 0.5f);
     if (hit) {
         // Bounce off walls, as wolves do.
         const float lo = cfg_.grazer_radius, hi = cfg_.world_size - cfg_.grazer_radius;

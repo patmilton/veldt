@@ -619,6 +619,23 @@ struct Config {
     float hearth_smoulder_factor = 0.5f;
     float ember_rekindle_heat = 0.45f;
     float torch_burn_dps = 18.0f;
+    // Desire paths (trampling): repeated footsteps clear grass fuel (camp
+    // firebreaks) and give faster footing along worn trails.
+    bool  trampling = true;
+    float trample_rate = 0.015f;      // wear added per unit walked
+    float trample_regrow = 0.0025f;   // recovery per second on lush ground
+    float trail_speed_bonus = 0.18f;  // top-speed boost on fully worn trails
+    // Rain, storms and physical wetness: storms wet exposed creatures (raising
+    // chill until dried by sun, wind or fire), damp exposed flames while
+    // sheltered/alcove fires survive, refill soil moisture, and cured pelts
+    // shed rain. Droughts shrink ponds.
+    bool  rain = true;
+    float rain_rate = 0.6f;           // expected storms per simulated day
+    float rain_duration_s = 35.0f;    // mean storm length, seconds
+    float wet_chill = 0.35f;          // target temp drop when soaked in wind
+    float wet_heat_loss = 0.8f;       // extra heat-loss rate when soaked
+    float rain_fire_damp = 0.45f;     // how fast heavy rain damps exposed flames
+    float drought_pond_shrink = 0.32f; // share of pond radius lost in droughts
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

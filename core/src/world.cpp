@@ -71,6 +71,7 @@ World::World(const Config& cfg)
     place_trees();
     init_soil();
     init_fire();
+    init_trampling();
     for (int i = 0; i < cfg_.initial_food; ++i) add_food(random_food_position());
     for (int i = 0; i < cfg_.initial_creatures; ++i) {
         const Genome g = Genome::random(rng_);
@@ -614,6 +615,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     x[in::kBodyTemp] = std::clamp(c.body_temp, -1.0f, 1.0f);
     x[in::kFat] = c.fat / std::max(1.0f, cfg_.fat_share * c.capacity);
     x[in::kStamina] = c.stamina;
+    x[in::kWetness] = c.wetness;
     x[in::kMeatScentLeft] = std::tanh(meat_l * 0.25f);
     x[in::kMeatScentRight] = std::tanh(meat_r * 0.25f);
     if (c.held != 0)
@@ -879,12 +881,14 @@ void World::act(Creature& c, float dt) {
     if (const float gr = growth(c); gr < 1.0f) top *= cfg_.juvenile_speed + (1.0f - cfg_.juvenile_speed) * gr;  // short legs
     c.in_water = !ponds_.empty() && in_water(c.pos);
     if (c.in_water) top *= cfg_.wade_factor;
+    else if (cfg_.trampling && trail_n_) top *= 1.0f + cfg_.trail_speed_bonus * trampling_at(c.pos);
     top *= slope_factor(c.pos, Vec2::from_angle(c.heading));
     const float target = thrust * top;
     c.speed += (target - c.speed) * std::min(1.0f, 6.0f * dt);
     const Vec2 fwd = Vec2::from_angle(c.heading);
     bool hit = false;
     c.pos = clamp_to_world(c.pos + fwd * (c.speed * dt), c.radius, &hit);
+    if (cfg_.trampling && std::fabs(c.speed) > 0.3f) trample(c.pos, std::fabs(c.speed) * dt);
     c.bumped = hit;
     if (hit) c.speed *= 0.5f;
 
@@ -1205,6 +1209,7 @@ void World::act_wolf(Wolf& w, float dt) {
     bool hit = false;
     const Vec2 before = w.pos;
     w.pos = clamp_to_world(w.pos + fwd * (w.speed * dt), cfg_.wolf_radius, &hit);
+    if (cfg_.trampling && std::fabs(w.speed) > 0.3f) trample(w.pos, std::fabs(w.speed) * dt * 0.5f);
     if (hit) {
         // Bounce off the wall like a ball (mirror the heading), instead of
         // pushing into it. Without this a wolf could sit in a corner
@@ -2022,6 +2027,17 @@ void World::record_stats() {
         }
         s.alcove_share = static_cast<float>(in_alcove) / static_cast<float>(creatures_.size());
     }
+    s.rain = rain_;
+    if (!creatures_.empty()) {
+        double wet = 0.0;
+        for (const auto& c : creatures_) wet += c.wetness;
+        s.mean_wetness = static_cast<float>(wet / static_cast<double>(creatures_.size()));
+    }
+    if (!trampling_.empty()) {
+        double tr = 0.0;
+        for (float v : trampling_) tr += v;
+        s.mean_trampling = static_cast<float>(tr / static_cast<double>(trampling_.size()));
+    }
     stats_.push_back(s);
     win_eaten_ = 0;
     win_creature_ticks_ = 0;
@@ -2085,6 +2101,10 @@ uint64_t World::hash() const {
         f.add(b.pos.x);
         f.add(b.pos.y);
     }
+    for (const auto& pd : ponds_) f.add(pd.radius);
+    for (const auto& c : creatures_) f.add(c.wetness);
+    for (float v : trampling_) f.add(v);
+    f.add(rain_);
     return f.h;
 }
 

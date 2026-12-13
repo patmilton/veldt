@@ -73,7 +73,7 @@ void World::place_ponds() {
             for (const auto& o : ponds_) clear &= (o.center - c).len() > o.radius + r + 15.0f;
             if (!clear) continue;
             const float h = altitude(c);
-            if (h < best_h) { best_h = h; best = {c, r}; }
+            if (h < best_h) { best_h = h; best = {c, r, r}; }
             if (attempt >= 12 && best.radius > 0.0f) break;
         }
         if (best.radius > 0.0f) ponds_.push_back(best);
@@ -1055,11 +1055,28 @@ void World::body_upkeep(Creature& c, float dt) {
         // The coat gene gives only a narrow band of warmth since v20 (eased
         // in); what is worn adds its insulation and holds the body's heat in.
         const float worn = worn_insulation(c);
-        const float target = c.felt_temp + (g.coat - 0.3f) * coat_band_now() + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
+        // Physical wetness (v22): rain and pond-wading soak exposed bodies;
+        // cured pelts shed rain while raw fibre gets soggy; sun, wind and
+        // fires dry the body.
+        float waterproof = 0.0f;
+        if (c.worn != 0)
+            if (const Object* wo = find_object(c.worn)) {
+                if (wo->kind == obj::kPelt) waterproof = 0.4f + 0.45f * wo->cure;
+                else if (wo->kind == obj::kFiber) waterproof = 0.10f;
+            }
+        const float rain_exp = (cfg_.rain && rain_ > 0.0f) ? rain_ * (1.0f - sh.rain_cover) : 0.0f;
+        const float wet_gain = (c.in_water ? 0.5f : 0.0f) + 0.14f * rain_exp * (1.0f - waterproof);
+        const float dry_rate = (0.02f + 0.05f * light() + 0.04f * wind_strength_ + 0.35f * c.fire_heat) * (1.0f - 0.8f * rain_exp);
+        c.wetness = std::clamp(c.wetness + (wet_gain - dry_rate) * dt, 0.0f, 1.0f);
+        const float local_wind = cfg_.wind ? std::clamp(wind_strength_ * exposure(c.pos) * (1.0f - sh.windbreak), 0.0f, 1.0f) : 0.0f;
+        const float wet_drop = cfg_.wet_chill * c.wetness * (0.4f + 0.6f * local_wind);
+        const float target = c.felt_temp - wet_drop + (g.coat - 0.3f) * coat_band_now() + 0.3f * fat_frac + 0.2f * std::fabs(thrust) +
                              cfg_.huddle_warmth * huddle - cfg_.juvenile_cold * young + cfg_.wear_warmth * worn;
         float rate = cfg_.body_heat_rate * (1.0f + cfg_.juvenile_heat_loss * young);
         // Enclosed, a body loses its heat more slowly; so does a wrapped one.
-        if (target < c.body_temp) rate *= (1.0f - cfg_.heat_trap * sh.enclosure) * (1.0f - cfg_.wear_heat_hold * worn);
+        // Being wet speeds heat loss.
+        if (target < c.body_temp)
+            rate *= (1.0f - cfg_.heat_trap * sh.enclosure) * (1.0f - cfg_.wear_heat_hold * worn) * (1.0f + cfg_.wet_heat_loss * c.wetness);
         // How far outside comfort the body is: below -0.3 it pays extra to
         // keep warm, above 0.5 it thirsts faster.
         auto stress = [](float bt) { return std::max(0.0f, -0.3f - bt) + std::max(0.0f, bt - 0.5f); };

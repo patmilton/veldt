@@ -31,6 +31,7 @@ struct Food {
 struct Pond {
     Vec2 center;
     float radius = 6.0f;
+    float base_radius = 6.0f;  // swells slightly in rain, shrinks in droughts (v22)
 };
 
 // Immovable rock formations (v22): hillsides carry natural U-shaped boulder
@@ -223,6 +224,8 @@ struct Creature {
     // a little with every step taken.
     std::array<float, 3 * place::kSlots> place{};
     float imitated = 0.0f;                  // lifetime seconds of watching kin's habits pay off (social learning)
+    // Save format v22.
+    float wetness = 0.0f;                   // 0 dry .. 1 soaked (rain or wading)
 };
 
 struct HallOfFameEntry {
@@ -367,6 +370,9 @@ struct StatsSample {
     float mean_lifespan_days = -1.0f;  // mean age at death in the window, -1 if nobody died
     // Save format v22: overhaul metrics.
     float alcove_share = 0.0f;         // share of creatures currently sheltered by rocky alcoves
+    float rain = 0.0f;                 // rain intensity at the sample (0..1)
+    float mean_wetness = 0.0f;         // mean creature wetness (0..1)
+    float mean_trampling = 0.0f;       // mean ground trampling across the map (0..1)
 };
 
 struct BrainSnapshot {
@@ -467,6 +473,16 @@ public:
     const std::vector<float>& moisture_grid() const { return moisture_; }
     const std::vector<float>& fertility_grid() const { return fertility_; }
     Vec2 wind() const;  // direction the wind blows toward, length 0..1
+    // Weather & trails (v22).
+    float rain() const { return rain_; }
+    void set_rain(bool on) { cfg_.rain = on; if (!on) { rain_ = 0.0f; rain_timer_ = 0.0f; } }
+    void set_rain_now(float intensity, float duration_s = 30.0f) {
+        rain_ = std::clamp(intensity, 0.0f, 1.0f);
+        rain_timer_ = std::max(0.0f, duration_s);
+    }
+    int trail_cells() const { return trail_n_; }
+    const std::vector<float>& trampling_grid() const { return trampling_; }
+    float trampling_at(Vec2 p) const;
     // Fire: fuel and flames on an n x n grid (0..1 each), and the radiant heat
     // of all fire at a spot (0..1).
     int fire_cells() const { return fire_n_; }
@@ -555,7 +571,7 @@ public:
     uint64_t add_object(uint8_t kind, Vec2 pos);
     // Set a branch alight, as a spark would (false if it cannot burn).
     bool light_object(uint64_t id);
-    void add_pond(Vec2 center, float radius) { ponds_.push_back({center, radius}); }
+    void add_pond(Vec2 center, float radius) { ponds_.push_back({center, radius, radius}); }
     void clear_ponds() { ponds_.clear(); }
     void add_boulder(Vec2 pos, float radius = 1.0f, bool overhang = true) {
         boulders_.push_back({clamp_to_world(pos, radius, nullptr), radius, overhang});
@@ -619,6 +635,9 @@ private:
     void place_trees();
     void init_soil();
     void update_soil(float dt);
+    void init_trampling();
+    void trample(Vec2 p, float dist);
+    void update_weather(float dt);
     void enrich(Vec2 p, float amount);  // adds fertility to the cell at p
     float lushness(Vec2 p) const;       // how well a plant grows here, 0..1
     // Fire (fire.cpp).
@@ -766,6 +785,10 @@ private:
     int soil_n_ = 0;
     float soil_timer_ = 0.0f;
     float wind_angle_ = 0.0f, wind_strength_ = 0.3f;
+    std::vector<float> trampling_;
+    int trail_n_ = 0;
+    float rain_ = 0.0f;
+    float rain_timer_ = 0.0f;
     int win_sprouted_ = 0;
     int win_trees_died_ = 0;
     int win_drops_ = 0;

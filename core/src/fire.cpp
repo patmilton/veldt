@@ -197,10 +197,11 @@ void World::update_fire(float dt) {
     if (!fire_n_) return;
     const float cell = cfg_.world_size / static_cast<float>(fire_n_);
     auto centre = [&](int i, int j) { return Vec2{(static_cast<float>(i) + 0.5f) * cell, (static_cast<float>(j) + 0.5f) * cell}; };
-    // 0. Grass under stones is smothered, and flames cannot creep across a
-    //    stone: they spread from cell to cell only where nothing lies
-    //    between, so a row of touching stones is a firebreak.
-    const std::vector<float> cover = stone_cover();
+    // 0. Grass under stones/boulders and along heavily trodden desire paths is
+    //    smothered, so stone rows and worn camps act as firebreaks.
+    std::vector<float> cover = stone_cover();
+    if (trail_n_ == fire_n_ && trampling_.size() == cover.size())
+        for (size_t k = 0; k < cover.size(); ++k) cover[k] = std::max(cover[k], trampling_[k] * 0.85f);
     for (size_t k = 0; k < fuel_.size(); ++k) fuel_[k] = std::min(fuel_[k], 1.0f - cover[k]);
     std::vector<int> first(fuel_.size(), -1), next_stone;
     std::vector<Vec2> stones;
@@ -301,8 +302,17 @@ void World::update_fire(float dt) {
             enrich(c, cfg_.ash_fertility * burnt);
             const float dry = dryness(c);
             if (fuel_[k] <= 0.02f || dry <= 0.02f) { next[k] = 0.0f; continue; }  // burnt out, or too damp to go on
-            // A full, dry cell burns fiercely; thin or damp fuel smoulders.
-            next[k] = std::clamp(std::min(1.0f, 2.5f * fuel_[k]) * (0.4f + 0.6f * dry), 0.15f, 1.0f);
+            // Rain damps exposed flames, while fires sheltered under alcoves or
+            // tight enclosures survive the storm (v22).
+            float nf = std::clamp(std::min(1.0f, 2.5f * fuel_[k]) * (0.4f + 0.6f * dry), 0.15f, 1.0f);
+            if (rain_ > 0.05f) {
+                const float cover_here = shelter_at(c).rain_cover;
+                if (cover_here < 0.45f) {
+                    nf = std::max(0.0f, f - cfg_.rain_fire_damp * rain_ * (1.0f - cover_here) * dt);
+                    if (nf < 0.08f) { next[k] = 0.0f; continue; }
+                }
+            }
+            next[k] = nf;
             for (int dj = -1; dj <= 1; ++dj)
                 for (int di = -1; di <= 1; ++di) {
                     if (!di && !dj) continue;
@@ -350,9 +360,14 @@ void World::update_fire(float dt) {
             }
         }
         const bool wet = in_water(o.pos);
+        const bool rained_on = !wet && rain_ > 0.25f && shelter_at(o.pos).rain_cover < 0.45f;
         if (wet) around = 0.0f;
         if (o.fuel_s > 0.0f) {  // wood or fibre
             if (o.heat >= kIgnite && !wet) {
+                if (rained_on && rng_.chance(std::min(1.0f, cfg_.rain_fire_damp * rain_ * dt))) {
+                    o.heat = 0.3f;  // rain douses an exposed burning branch
+                    continue;
+                }
                 o.heat = 1.0f;
                 const float hearth = (o.held_by == 0 && hearth_open(o.pos) < 0.75f) ? cfg_.hearth_smoulder_factor : 1.0f;
                 o.fuel_s -= dt * smoulder_rate() * hearth;

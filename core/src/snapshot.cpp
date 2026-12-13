@@ -168,6 +168,10 @@ bool World::save(const std::string& path, std::string* error) const {
     w.value(win_nursed_);
     w.value(win_pelts_dropped_);
     w.value(win_death_age_s_);
+    w.value(trail_n_);
+    w.vec(trampling_);
+    w.value(rain_);
+    w.value(rain_timer_);
     if (!f) { set_error(error, "write failed for " + path); return false; }
     return true;
 }
@@ -215,11 +219,14 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
               r.value(w.win_sparks_) && r.value(w.win_burn_deaths_) && r.value(w.win_cooked_eaten_) &&
               r.value(w.win_seeds_carried_) && r.value(w.win_nuts_roasted_) &&
               r.value(w.win_juvenile_deaths_) && r.value(w.win_nursed_) &&
-              r.value(w.win_pelts_dropped_) && r.value(w.win_death_age_s_);
+              r.value(w.win_pelts_dropped_) && r.value(w.win_death_age_s_) &&
+              r.value(w.trail_n_) && r.vec(w.trampling_) && r.value(w.rain_) && r.value(w.rain_timer_);
     const size_t soil_cells = static_cast<size_t>(std::max(0, w.soil_n_) * std::max(0, w.soil_n_));
     const size_t fire_cells = static_cast<size_t>(std::max(0, w.fire_n_) * std::max(0, w.fire_n_));
+    const size_t trail_cells = static_cast<size_t>(std::max(0, w.trail_n_) * std::max(0, w.trail_n_));
     if (ok && (w.moisture_.size() != soil_cells || w.fertility_.size() != soil_cells ||
-               w.fuel_.size() != fire_cells || w.flame_.size() != fire_cells)) {
+               w.fuel_.size() != fire_cells || w.flame_.size() != fire_cells ||
+               w.trampling_.size() != trail_cells)) {
         ok = false;
     }
     if (!ok) { set_error(error, "truncated or corrupt snapshot"); return std::nullopt; }
