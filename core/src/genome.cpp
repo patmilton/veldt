@@ -59,14 +59,19 @@ Genome Genome::random(Rng& rng, int hidden_count) {
     for (auto& t : g.kin_tag) t = rng.normal() * 10.0f;  // unrelated to everyone
     g.coat = std::clamp(0.3f + rng.normal() * 0.05f, 0.0f, 1.5f);
     g.diet = std::clamp(0.2f + rng.normal() * 0.05f, 0.0f, 1.0f);
-    // A log-spread mix of time constants, from instant (leak 1) to about
-    // 30 s at 30 Hz (leak 1/900). Golden-ratio steps keep any prefix of
-    // neurons (the active ones) well mixed; a little jitter on top.
-    const float slowest = std::log(1.0f / 900.0f);
+    // Mostly fast founders (v17): about 80% of neurons are instant (leak 1),
+    // the rest log-spread slow memories from 1 s to about 30 s at 30 Hz
+    // (leak 1/30 .. 1/900). A brain of half-slow neurons acted sluggishly
+    // while a new world was being founded. Golden-ratio steps keep any prefix
+    // of neurons (the active ones) well mixed; a little jitter on top.
+    constexpr float kFastShare = 0.8f;
+    const float fast = std::log(1.0f / 30.0f), slowest = std::log(1.0f / 900.0f);
     for (int j = 0; j < kMaxHidden; ++j) {
         float u = static_cast<float>(j) * 0.6180340f + rng.range(-0.05f, 0.05f);
         u -= std::floor(u);
-        g.leak[static_cast<size_t>(j)] = std::clamp(std::exp(u * slowest), 1.0f / 900.0f, 1.0f);
+        float leak = 1.0f;
+        if (u >= kFastShare) leak = std::exp(fast + (slowest - fast) * (u - kFastShare) / (1.0f - kFastShare));
+        g.leak[static_cast<size_t>(j)] = std::clamp(leak, 1.0f / 900.0f, 1.0f);
     }
     g.fov = std::clamp(2.4f * (1.0f + rng.normal() * 0.05f), 0.8f, 4.5f);
     zero_spare_inputs(g.w_in);

@@ -30,6 +30,7 @@ const VV = (() => {
         plasticity: F.plasticity100 != null ? g('plasticity100') / 100 : null, learned: F.learned1000 != null ? g('learned1000') / 1000 : 0,
         fov: F.fov100 != null ? g('fov100') / 100 : null, sight: F.sight10 != null ? g('sight10') / 10 : null,
         memory: F.memory100 != null ? g('memory100') / 100 : null, slow: F.slow_pct != null ? g('slow_pct') / 100 : null,
+        pitch: F.pitch100 != null ? g('pitch100') / 100 : 0.5,
       });
     }
     const wolves = [];
@@ -379,14 +380,18 @@ const VV = (() => {
     // Bodies are drawn at least 5 px for a grown size-1 body; smaller bodies
     // (growing young, small-gened adults) keep their true proportion.
     const bodyPx = c => Math.max(5 * Math.min(1.25, c.r / 0.8), c.r * S * scale);
-    // Calls: two thin rings that pulse outward from the caller.
-    const pulse = (performance.now() / 600) % 1;
+    // Calls: rings that pulse outward from the caller, styled by pitch (v17).
+    // Deep calls (carry far): wide, slow, warm amber rings. Shrill calls
+    // (fade fast): tight, quick, thin violet rings.
+    const now = performance.now();
     for (const c of fr.creatures) {
       if (!(c.flags & 16)) continue;
-      const r0 = bodyPx(c);
+      const p = Math.max(0, Math.min(1, c.pitch ?? 0.5));
+      const r0 = bodyPx(c), pulse = (now / (900 - 500 * p)) % 1;
+      const spread = 4.2 - 3.0 * p, hue = 28 + 242 * p;
       for (const k of [pulse, (pulse + 0.5) % 1]) {
-        ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), r0 * (1.4 + 2.2 * k), 0, Math.PI * 2);
-        ctx.strokeStyle = `hsla(${c.hue}, 70%, 45%, ${0.7 * (1 - k)})`; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), r0 * (1.4 + spread * k), 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(${hue}, 72%, 48%, ${0.75 * (1 - k)})`; ctx.lineWidth = 2.2 - 1.2 * p; ctx.stroke();
       }
     }
     const fams = meta.families && meta.families.length > 1;
@@ -568,6 +573,7 @@ const VV = (() => {
     push(bilateral(47, 48, 'Meat scent', '#8a3a3a'));
     push(bilateral(40, 41, 'Water scent', '#3d6b8f'));
     push(bilateral(27, 28, 'Hearing call', '#8a5fa8'));
+    if (Math.abs(v(79)) > 0.1) push({ label: v(79) < 0 ? 'Heard a deep call' : 'Heard a shrill call', val: Math.abs(v(79)), color: v(79) < 0 ? '#c07a3c' : '#8a5fa8' });
     if (v(26) > 0.05) push({ label: 'Pain (bitten)', val: v(26), color: '#c0492f' });
     if (v(39) > 0.25) push({ label: 'Thirst', val: v(39), color: '#3d6b8f' });
     if (1 - v(12) > 0.35) push({ label: 'Hunger', val: 1 - v(12), color: '#c07a3c' });
@@ -625,6 +631,7 @@ const VV = (() => {
       uniBar('Bite', act[2], '#5f8f3a') +
       uniBar('Grab', act[3], '#c07a3c') +
       uniBar('Call', act[4], '#8a5fa8') +
+      (act.length > 7 ? uniBar('Pitch (shrill)', act[7], '#8a5fa8') : '') +
       uniBar('Rest', act[5], '#3d6b8f') +
       uniBar('Breed', act[6], '#4f9a7d');
 
@@ -764,6 +771,11 @@ const VV = (() => {
         { name: 'near wolf %', values: smooth(s.calling_near_wolf), color: '#c0492f', fmt: Math.round },
         { name: 'two-parent %', values: smooth(s.two_parent || s.calling.map(() => 0)), color: '#3d6b8f', fmt: Math.round },
         { name: 'kinship ×100', values: smooth(s.neighbor_kinship.map(v => v * 100)), color: '#4f9a7d', fmt: Math.round },
+        ...(s.call_pitch ? [
+          { name: 'call pitch ×100', values: smooth(s.call_pitch), color: '#c07a3c', fmt: Math.round },
+          { name: 'pitch near wolf ×100', values: smooth(s.call_pitch_near_wolf), color: '#8a3a3a', fmt: Math.round },
+          { name: 'wolves hearing %', values: smooth(s.wolves_hearing), color: '#6b625a', fmt: Math.round },
+        ] : []),
       ] : [];
     }
     if (ids.body) {
@@ -924,7 +936,7 @@ const VV = (() => {
     k('k-patch', c => { c.beginPath(); c.arc(26, 26, 22, 0, Math.PI * 2); c.fillStyle = css('--patch'); c.globalAlpha = 0.7; c.fill(); c.globalAlpha = 1; });
     k('k-grazer', c => drawGrazer(c, 26, 26, 0, 8));
     k('k-wolf', c => drawWolf(c, 28, 26, 0, 9, { health: 1 }));
-    k('k-call', c => { drawBody(c, 26, 26, 0, 8, 200, { energy: 0.8 }); for (const r of [13, 20]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.strokeStyle = 'hsla(200, 70%, 45%, 0.6)'; c.lineWidth = 1.5; c.stroke(); } });
+    k('k-call', c => { drawBody(c, 26, 26, 0, 8, 200, { energy: 0.8 }); for (const [r, hue, lw] of [[12, 270, 1], [22, 28, 2.2]]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.strokeStyle = `hsla(${hue}, 72%, 48%, 0.7)`; c.lineWidth = lw; c.stroke(); } });
     k('k-hurt', c => { drawBody(c, 22, 30, 0, 11, 150, { energy: 0.8 }); c.fillStyle = 'hsla(5, 70%, 45%, 0.35)'; c.fillRect(11, 8, 22, 4); c.fillStyle = 'hsl(5, 75%, 48%)'; c.fillRect(11, 8, 11, 4); });
     k('k-hill', c => { for (const [r, a] of [[22, 0.12], [15, 0.2], [8, 0.3]]) { c.beginPath(); c.arc(26, 26, r, 0, Math.PI * 2); c.fillStyle = `rgba(255,255,245,${a})`; c.fill(); c.strokeStyle = 'rgba(255,255,245,0.35)'; c.lineWidth = 1; c.stroke(); } });
     k('k-pond', c => { c.beginPath(); c.arc(26, 26, 20, 0, Math.PI * 2); c.fillStyle = 'hsl(200, 50%, 40%)'; c.fill(); });

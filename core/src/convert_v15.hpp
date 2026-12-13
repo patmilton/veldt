@@ -1,6 +1,7 @@
 #pragma once
 // v15 -> v16 conversion of brains and genomes, shared by snapshot.cpp and
-// family.cpp. v16 raised kMaxHidden from 24 to 40 (so every hidden-indexed
+// family.cpp. Produces the frozen v16 types; convert_v16.hpp takes them on to
+// the current layout. v16 raised kMaxHidden from 24 to 40 (so every hidden-indexed
 // array is re-laid out), added per-neuron leak and the fov gene to Genome,
 // and swapped Brain's running reward average for a learned value.
 //
@@ -10,14 +11,16 @@
 #include <algorithm>
 #include <cstring>
 
-#include "veldt/brain.hpp"
-#include "veldt/genome.hpp"
 #include "snapshot_v15.hpp"
+#include "snapshot_v16.hpp"
 
 namespace veldt::conv16 {
 
 constexpr int kOldH = v15::kMaxHidden;
+constexpr int kInputs = v16::kInputs, kOutputs = v16::kOutputs, kMaxHidden = v16::kMaxHidden, kMinHidden = 1;
 static_assert(v15::kInputs == kInputs && v15::kOutputs == kOutputs && kOldH <= kMaxHidden);
+using Genome = v16::Genome;
+using Brain = v16::Brain;
 
 inline Genome genome(const v15::Genome& o, float fov) {
     Genome g;
@@ -43,7 +46,7 @@ inline Genome genome(const v15::Genome& o, float fov) {
     g.coat = o.coat;
     g.diet = o.diet;
     g.plasticity = o.plasticity;
-    g.leak = Genome::filled_leak();
+    g.leak.fill(1.0f);
     g.fov = fov;
     return g;
 }

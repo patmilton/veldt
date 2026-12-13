@@ -34,11 +34,19 @@ const std::array<float, kOutputs>& Brain::step(const Genome& g, const std::array
     return raw;
 }
 
+namespace {
+// The value guess reads every sense but the per-tick random noise (v17): a
+// fresh random number each tick only made the guess, and so the surprise
+// that drives learning, flicker.
+constexpr bool value_feature(int i) { return i != in::kNoise; }
+}  // namespace
+
 float Brain::value(const Genome& g) const {
     const int nh = g.hidden;
     float v = 0.0f;
     for (int j = 0; j < nh; ++j) v += v_w[static_cast<size_t>(j)] * h[static_cast<size_t>(j)];
-    for (int i = 0; i < kUsedInputs; ++i) v += v_w[static_cast<size_t>(kMaxHidden + i)] * x[static_cast<size_t>(i)];
+    for (int i = 0; i < kUsedInputs; ++i)
+        if (value_feature(i)) v += v_w[static_cast<size_t>(kMaxHidden + i)] * x[static_cast<size_t>(i)];
     return v;
 }
 
@@ -64,25 +72,31 @@ void Brain::learn(const Genome& g, float health, const Config& cfg) {
     }
     delta = d;
 
-    // Value: move along the trace of recently visited states.
+    // Value: move along the trace of recently visited states. Like the
+    // actor's links, the value weights fade gently (learn_forget, v17) so
+    // a guess learned in one season does not stick forever.
     const int nh = g.hidden;
     const float vstep = cfg.value_rate * d, wlim = cfg.value_w_max;
+    const float vkeep = 1.0f - cfg.learn_forget;
     for (int j = 0; j < nh; ++j) {
         float& w = v_w[static_cast<size_t>(j)];
-        w = std::clamp(w + vstep * v_e[static_cast<size_t>(j)], -wlim, wlim);
+        w = std::clamp((w + vstep * v_e[static_cast<size_t>(j)]) * vkeep, -wlim, wlim);
     }
     for (int i = 0; i < kUsedInputs; ++i) {
+        if (!value_feature(i)) continue;
         float& w = v_w[static_cast<size_t>(kMaxHidden + i)];
-        w = std::clamp(w + vstep * v_e[static_cast<size_t>(kMaxHidden + i)], -wlim, wlim);
+        w = std::clamp((w + vstep * v_e[static_cast<size_t>(kMaxHidden + i)]) * vkeep, -wlim, wlim);
     }
     // Lay this state into the trace, normalized by its size so the step is
     // stable however many neurons and senses are active.
     float norm = 1.0f;
     for (int j = 0; j < nh; ++j) norm += h[static_cast<size_t>(j)] * h[static_cast<size_t>(j)];
-    for (int i = 0; i < kUsedInputs; ++i) norm += x[static_cast<size_t>(i)] * x[static_cast<size_t>(i)];
+    for (int i = 0; i < kUsedInputs; ++i)
+        if (value_feature(i)) norm += x[static_cast<size_t>(i)] * x[static_cast<size_t>(i)];
     const float decay = cfg.value_gamma * cfg.value_lambda, inv = 1.0f / norm;
     for (int j = 0; j < nh; ++j) v_e[static_cast<size_t>(j)] = decay * v_e[static_cast<size_t>(j)] + inv * h[static_cast<size_t>(j)];
     for (int i = 0; i < kUsedInputs; ++i) {
+        if (!value_feature(i)) continue;
         const size_t k = static_cast<size_t>(kMaxHidden + i);
         v_e[k] = decay * v_e[k] + inv * x[static_cast<size_t>(i)];
     }

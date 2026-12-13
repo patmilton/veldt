@@ -149,8 +149,8 @@ struct Config {
     // A creature can call (the signal actuator). Others hear calls with two
     // ears, so they can tell the direction, and sense whether the caller is
     // family. Calling costs energy, so it only lasts if it pays.
-    float call_cost = 0.3f;           // energy/s at full loudness
-    float hearing_range = 30.0f;
+    float call_cost = 0.3f;           // energy/s at full loudness (x the pitch factor since v17)
+    float hearing_range = 30.0f;      // before v17; calls now carry by pitch (call_range_*)
 
     // --- Wolves -------------------------------------------------------------
     // Background predators on small brains. They arrive once the creatures
@@ -451,6 +451,20 @@ struct Config {
     // moves leak in log space, never slower than leak_slowest_s.
     float leak_slowest_s = 60.0f;
     float mut_leak_sigma = 0.3f;   // log-space step (on mut_weight_prob of neurons)
+
+    // --- Acoustics (save format v17) ------------------------------------------
+    // Every call has a pitch (out::kPitch, 0 deep .. 1 shrill). A deep call
+    // carries far but takes more breath; a shrill one fades fast and is cheap.
+    // Range and cost blend linearly with pitch; a mid-pitched call carries
+    // and costs about what every call did before v17. Wolves hear calls by
+    // the same physics, so a call that reaches distant kin reaches distant
+    // wolves too.
+    float call_range_low = 46.0f;   // units a deepest call carries
+    float call_range_high = 14.0f;  // units a shrillest call carries
+    float call_cost_low = 1.4f;     // x call_cost at the deepest pitch
+    float call_cost_high = 0.6f;    // x call_cost at the shrillest pitch
+    float call_range(float pitch) const { return call_range_low + (call_range_high - call_range_low) * pitch; }
+    float call_cost_factor(float pitch) const { return call_cost_low + (call_cost_high - call_cost_low) * pitch; }
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

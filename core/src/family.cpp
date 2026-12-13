@@ -8,6 +8,7 @@
 
 #include "veldt/world.hpp"
 #include "convert_v15.hpp"
+#include "convert_v16.hpp"
 
 namespace veldt {
 
@@ -50,8 +51,9 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
         set_error(error, path + " is not a Veldt family file");
         return std::nullopt;
     }
-    // Families saved before v16 hold the old 24-neuron genome: converted.
-    if (!get(gsize) || (gsize != sizeof(Genome) && gsize != sizeof(v15::Genome))) {
+    // Families saved before v17 hold an older genome (v15: 24 neurons; v16:
+    // 7 outputs and 80 sense columns): converted.
+    if (!get(gsize) || (gsize != sizeof(Genome) && gsize != sizeof(v16::Genome) && gsize != sizeof(v15::Genome))) {
         set_error(error, "family was saved by a different build of Veldt");
         return std::nullopt;
     }
@@ -71,7 +73,17 @@ std::optional<FamilyFile> load_family(const std::string& path, std::string* erro
         }
         const float fov = Config{}.fov;
         f.genomes.reserve(count);
-        for (const auto& o : old) f.genomes.push_back(conv16::genome(o, fov));
+        for (const auto& o : old) f.genomes.push_back(conv17::genome(conv16::genome(o, fov)));
+        return f;
+    }
+    if (gsize == sizeof(v16::Genome) && gsize != sizeof(Genome)) {
+        std::vector<v16::Genome> old(count);
+        if (!in.read(reinterpret_cast<char*>(old.data()), static_cast<std::streamsize>(sizeof(v16::Genome) * count))) {
+            set_error(error, "truncated family file");
+            return std::nullopt;
+        }
+        f.genomes.reserve(count);
+        for (const auto& o : old) f.genomes.push_back(conv17::genome(o));
         return f;
     }
     f.genomes.resize(count);

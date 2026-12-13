@@ -8,7 +8,7 @@ Repository: https://github.com/patmilton/veldt
 
 ## Guiding principles
 
-1. **No named behaviors.** Creatures only get continuous actuators (`thrust`, `turn`, `bite`, `grab`, `signal`, `rest`, `reproduce`). Anything interesting must be a physical consequence.
+1. **No named behaviors.** Creatures only get continuous actuators (`thrust`, `turn`, `bite`, `grab`, `signal`, `rest`, `reproduce`, call `pitch`). Anything interesting must be a physical consequence.
 2. **Local senses only.** No creature reads world truth. Everything it knows comes from vision, scent, sound, touch, temperature and its own body.
 3. **Problems before solutions.** A behavior only evolves if the world poses a problem that the behavior solves. Every emergence goal below is paired with the pressure that makes it pay off.
 4. **Deterministic core.** Fixed timestep and seeded random streams. The same seed and settings give the same world, tick for tick — enabling replays, reproducible tests and compact save/load.
@@ -51,7 +51,7 @@ Four sequential passes to unlock complex multi-step behaviors (deliberate shelte
   - Multi-timescale (leaky) recurrent neurons with evolvable time constants so brains can hold working memory for 10–120 s instead of overwriting state every tick.
   - A simple learned value / dopamine predictor (TD error on raw hidden state) so multi-step chains (pick up stone → crack nut; gather stones → warm night) get immediate credit assignment.
   - Higher hidden-neuron cap (e.g. `24 → 48`) and evolvable sensory cone (FOV) gene.
-- [ ] **2.3 — Acoustics & communication**
+- [x] **2.3 — Acoustics & communication** *(v17: call pitch actuator, pitch-dependent range and cost, heard-pitch sense, wolves hearing calls by side; plus the two 2.2 fixes: value guess ignores noise and fades gently, mostly-fast founder neurons. See docs/benchmark-2026-12-13d.md)*
   - Call pitch / loudness physics paired with **wolf hearing** — low loud calls travel far (reaching distant mates and kin, but alerting wolves), while high soft calls stay local.
 - [ ] **2.4 — Long-run emergence benchmark (300–500 days)**
   - Run multi-seed 300–500 day benchmarks to measure nut-shell arms races, fruit-calorie evolution, deliberate sheltering/piling, winter fire warming/torches, and alarm calls.

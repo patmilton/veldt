@@ -61,7 +61,7 @@
         <canvas id="k-patch" width="52" height="52"></canvas><span><b>Pale circles</b> are fertile patches where most food grows. They drift and get richer and poorer in a 4-day cycle, so creatures cannot just memorize a spot.</span>
         <canvas id="k-grazer" width="52" height="52"></canvas><span><b>Grazer.</b> A small herd animal on a tiny brain of its own. It eats the same food as the creatures, runs from wolves, and keeps near its herd. Wolves hunt grazers, and creatures can too: a grazer killed by creatures leaves meat.</span>
         <canvas id="k-wolf" width="52" height="52"></canvas><span><b>Wolf.</b> A predator on a small brain of its own that also evolves. A red flash means it bit something; a red ring means creatures are biting it. Several creatures biting at once can kill a wolf.</span>
-        <canvas id="k-call" width="52" height="52"></canvas><span><b>Rings</b> pulsing around a creature mean it is calling. Others hear calls from up to 30 units away, can tell which side a call came from, and can tell whether the caller is family. Calling costs energy, so it only lasts if it pays, for example as a warning about wolves.</span>
+        <canvas id="k-call" width="52" height="52"></canvas><span><b>Rings</b> pulsing around a creature mean it is calling. Wide amber rings are deep calls: they carry up to 46 units but cost more. Tight violet rings are shrill calls: cheap, but heard only within about 14 units. Listeners can tell the side, the pitch and whether the caller is family. Wolves hear calls by the same rules, so a loud deep call can bring wolves from far away.</span>
         <canvas id="k-hurt" width="52" height="52"></canvas><span><b>Red bar</b> over a creature is its health after a wolf bite. Wounds heal slowly, faster when resting.</span>
         <canvas id="k-hill" width="52" height="52"></canvas><span><b>Lighter, ringed ground</b> is high ground. Hills are slow to climb and quick to run down, colder on top, and grow less food. Ponds lie in the valleys.</span>
         <canvas id="k-pond" width="52" height="52"></canvas><span><b>Blue pools</b> are ponds. Creatures need water: they drink by biting with their mouth in a pond, and get a little from plant food. Everyone wades slowly in water, wolves too.</span>
@@ -155,7 +155,7 @@
       </div>
       <div class="chart-block" data-tab="predators">
         <h2>Calls, family and mates</h2>
-        <p class="explain">Purple is how many creatures are calling; red is calling among those sensing a wolf. Green is family closeness to the nearest neighbour; blue is the share of births with two parents.</p>
+        <p class="explain">Purple is how many creatures are calling; red is calling among those sensing a wolf. Green is family closeness to the nearest neighbour; blue is the share of births with two parents. Amber is the mean pitch of calls (0 deep and far-carrying, 100 shrill and local), dark red the pitch of calls near wolves, and grey the share of wolves that can hear a call right now.</p>
         <canvas class="chart" id="c-calls"></canvas>
         <div class="legend"></div>
       </div>

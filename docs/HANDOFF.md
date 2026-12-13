@@ -1,4 +1,4 @@
-# Veldt handoff (Dec 13, 2026)
+# Veldt handoff (Dec 13, 2026, v17)
 
 Read this first if you are a new Claude picking up Veldt. Then read README.md
 (what the sim does, by feature) and ROADMAP.md (phases, done vs next).
@@ -20,13 +20,13 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
   - Childhood is in (Milestone 2.1, v15), as physics only: small newborns, cold, kin warmth, suckling/feeding by biting.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
-- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14, v15 and v16 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
+- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14, v15, v16 and v17 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
 
 ## Build, test, run
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 123 tests today
+cmake --build build && ./build/veldt_tests                 # 128 tests today
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world
@@ -52,7 +52,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `terrain.cpp`: hills.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load (format v16; v15 and v14 converted via `snapshot_v15.hpp`/`snapshot_v14.hpp` and `convert_v15.hpp`, which re-lays out 24-neuron genomes and brains; v1–v13 converters were removed and remain in git history).
+  - `snapshot.cpp`: save/load (format v17; v16, v15 and v14 converted via `snapshot_v16.hpp`/`snapshot_v15.hpp`/`snapshot_v14.hpp`. Older files chain: v14 → v15 → v16 → v17. `convert_v15.hpp` re-lays out 24-neuron genomes and brains into the frozen v16 types; `convert_v16.hpp` widens v16 genomes and brains to 8 outputs and 96 sense columns. v1–v13 converters were removed and remain in git history).
 - `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker.
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
@@ -68,21 +68,21 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 - `out/`: Patrick's data. Never delete or overwrite anything here.
   - `world.veldt`: his live v14 world (seed 1111).
   - `world-before-day-258.veldt`: v14 backup (seed 1234).
-  - Both are still v14 files on disk; they load as v16 and are saved as v16 the next time the app autosaves.
+  - Both are still v14 files on disk; they load as v17 and are saved as v17 the next time the app autosaves.
 
-## Save format and versioning (current: v16)
+## Save format and versioning (current: v17)
 
 - Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
 - **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
   1. Run `python3 tools/freeze_structs.py N`, where N is the current version. This writes `core/src/snapshot_vN.hpp` and refuses to overwrite.
-  2. Fix the frozen file. Replace default initializers that use namespaces (`obj::kStone`, `tree::kFruitTree`) with `0`.
+  2. Fix the frozen file. Replace default initializers that use namespaces (`obj::kStone`, `tree::kFruitTree`) with `0`. The script drops every line with a `(`, so a member initialized by a call (`Genome::leak = filled_leak();`) disappears and method bodies leave debris: restore the member as `std::array<float, kMaxHidden> leak{};` and delete the debris. Check with a throwaway `static_assert(sizeof(vN::T) == sizeof(T))` for every struct before changing anything.
   3. Bump `kVersion`, add `layout_vN+1()`, and make `layout_vN()` use the `vN::` types.
   4. Write converters. When new fields go at the END of a struct, `prefix_copy(new, old, offsetof(New, first_new_field))` is enough. This works for Creature too, as long as Genome and Brain did not change size. When they do (v16 raised `kMaxHidden`), convert Creature, HallOfFameEntry and Species field by field, as `snapshot.cpp` does for v15.
   5. In `World::load`, read old versions into `vN::` vectors, then convert them.
   6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
   7. Add a fixture: build the previous commit in the scratchpad (`git archive HEAD | tar -x -C dir`, cmake, link a small program that runs seed 77 to day 0.6 and saves). Copy the file to `tests/data/world_vN.veldt`, then add a load-and-determinism test.
-- **Senses:** kInputs is 80 and 79 are used (`kUsedInputs`). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
-- **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v14/v15-size genomes (24 neurons) on load. Fixture `tests/data/family_v15.vfam`.
+- **Senses:** kInputs is 96 and 80 are used (`kUsedInputs`), since v17. Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
+- **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v16-size (7 outputs, 80 senses) and v14/v15-size (24 neurons) genomes on load. Fixtures `tests/data/family_v15.vfam`, `family_v16.vfam`.
 
 ### Sense map (indices)
 
@@ -113,12 +113,14 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 | 76 | radiant heat on the body |
 | 77 | fire glow in the field of view |
 | 78 | held object's heat (burning branch, hot stone) |
+| 79 | pitch of the loudest call heard (-1 deep, +1 shrill, 0 none) |
+| 80–95 | spare (zero, skipped) |
 
-Wolves have 20 inputs, 17 used: 15–16 are heat L/R, and their instinct turns away from heat.
+Wolves have 20 inputs, 19 used: 15–16 are heat L/R (their instinct turns away from heat), 17–18 are creature calls heard L/R (v17; their instinct turns toward calls a little). Grazers reuse the wolf brain layout but leave 15–18 at zero.
 
 Fire is a 64×64 grid (`fire_cells`) over the world: `fuel_` regrows slowly, `flame_` burns it down; `heat_`, `fire_src_` and `smoke_src_` are derived and rebuilt every tick and on load (they must not be saved state, or resume breaks determinism). Food kind bits: `food::kMeat`, `food::kCooked`.
 
-There are 7 outputs: thrust, turn, bite, grab, signal, rest, reproduce. Releasing grab while still and slow sets the object down; otherwise it is thrown.
+There are 8 outputs: thrust, turn, bite, grab, signal, rest, reproduce, pitch (v17). Releasing grab while still and slow sets the object down; otherwise it is thrown. A call is signal > 0.5; its pitch (0 deep .. 1 shrill) sets how far it carries (`Config::call_range`, 46 → 14 units) and its cost factor (`call_cost_factor`, 1.4 → 0.6). `World::heard_loudness()` is the one rule both creatures and wolves hear by.
 
 ## Gotchas hit so far
 
@@ -195,6 +197,16 @@ Config fields (end of Config): `juvenile_size` 0.55, `juvenile_speed` 0.7, `juve
 - **bite_cost** 0.30; 0.55 and 0.1 migrate on load.
 - **Tests:** `tests/test_memory.cpp` (slow vs fast neurons, value predictor anticipates a delayed reward and stays bounded, fov changes sectors/range/upkeep, v15 world and family fixtures `tests/data/world_v15.veldt`, `family_v15.vfam`).
 - **Bench (docs/benchmark-2026-12-13c.md):** 0/8 reach day 60; on 7/16/37/20, off 6/36/49/15. Worse than v15's 45/29/28/8. Untested suspects: half of founders' neurons are slow (sluggish random behaviour); the value guess starts at 0 so early surprises are larger than the old baseline. Cheap next checks: founders with all-instant neurons (only mutation adds slow ones), or a lower `learn_gain` early in life.
+
+## Milestone 2.3: acoustics, plus two 2.2 fixes (v17)
+
+- **Brain fixes (`brain.cpp`, `genome.cpp`):** the value guess skips `in::kNoise` (in `value()`, its trace and the trace norm) and its weights fade by `learn_forget` per tick like the actor's. `Genome::random` makes ~80% of neurons instant and log-spreads the rest from 1 s to 30 s (was half slow).
+- **Pitch (`world.cpp`):** `out::kPitch` (sigmoid). `call_pitch_` sits beside `call_loud_` (derived each tick, not saved). Hearing queries the longest range, then `heard_loudness()` per caller; `in::kHearPitch` is the loudest heard call's pitch as 2p − 1. Metabolism: `call_cost × loudness × call_cost_factor(pitch)`.
+- **Wolves (`World::think_wolf`, `wolf.cpp`):** `win::kHearLeft/Right` sum heard loudness by side (behind counts fully on its side, like scent); `WolfGenome::add_hearing_instinct` (turn ±2.5, thrust +0.3 each) is in `instinct()` and is added on load to v16 wolves and the wolf hall of fame.
+- **Converted brains** have zero pitch weights, so they call at mid pitch (0.5): 30 units, cost × 1.0, as before v17.
+- **Stats:** `mean_call_pitch`, `near_wolf_call_pitch`, `wolves_hearing_share` (−1 = no sample), charted on *Calls, family and mates*; frames carry `pitch100`; rings are amber/wide for deep calls and violet/tight for shrill.
+- **Tests:** `tests/test_acoustics.cpp` (value ignores noise and fades, pitch range and cost, heard pitch, wolves turn toward deep calls and miss distant shrill ones, v16 world and family fixtures).
+- **Bench (docs/benchmark-2026-12-13d.md):** reseed=0 still 0/4 reach day 60 (15/13/42/16, mean 21.5 vs v16's 20). The brain fixes didn't move founding survival; thirst and cold deaths after the founding food fades are the likelier cause.
 
 ## Open ideas (not started)
 

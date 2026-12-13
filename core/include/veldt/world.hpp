@@ -4,6 +4,7 @@
 // (including seed) always produces the same sequence of states.
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -301,6 +302,10 @@ struct StatsSample {
     float mean_fov = 0.0f;           // sight cone, radians
     float mean_memory_s = 0.0f;      // mean time constant of active hidden neurons, seconds
     float slow_neuron_share = 0.0f;  // share of active hidden neurons slower than 1 s
+    // Save format v17: acoustics. Pitch runs 0 deep .. 1 shrill.
+    float mean_call_pitch = -1.0f;       // of creatures calling now, -1 if none
+    float near_wolf_call_pitch = -1.0f;  // of callers that see a wolf now, -1 if none
+    float wolves_hearing_share = -1.0f;  // share of wolves hearing a call now, -1 if no wolves
 };
 
 struct BrainSnapshot {
@@ -348,6 +353,14 @@ public:
     // Evolvable sight cone (v16): daylight sight range for these genes (a
     // wider cone sees a little less far), and the eyes' upkeep in energy/s.
     float sight_range(const Genome& g) const;
+    // How loud a call (loudness above 0.5, pitch 0 deep .. 1 shrill) is
+    // heard at offset d from the caller: fades linearly to 0 at the pitch's
+    // range (v17). Creatures and wolves hear by the same rule.
+    float heard_loudness(float loud, float pitch, Vec2 d) const {
+        const float range = cfg_.call_range(pitch), d2 = d.len2();
+        if (loud <= 0.0f || d2 >= range * range) return 0.0f;
+        return loud * (1.0f - std::sqrt(d2) / range);
+    }
     float vision_upkeep(const Genome& g) const;
     // Outside temperature here and now, -1 freezing .. +1 hot.
     float ambient_temp(Vec2 at) const;
@@ -539,8 +552,9 @@ private:
 
     std::vector<Creature> creatures_;
     std::vector<Creature> births_;  // appended after the act phase
-    std::vector<float> call_loud_;
-    std::vector<uint8_t> willing_;  // ready and wanting to breed at the start of the tick (derived, not saved)  // loudness of each creature's call at the start of the tick (derived, not saved)
+    std::vector<float> call_loud_;   // loudness of each creature's call at the start of the tick (derived, not saved)
+    std::vector<float> call_pitch_;  // and its pitch (v17)
+    std::vector<uint8_t> willing_;   // ready and wanting to breed at the start of the tick (derived, not saved)
     std::vector<Food> food_;
     std::vector<FoodPatch> patches_;
     std::vector<HallOfFameEntry> hall_of_fame_;

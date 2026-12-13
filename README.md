@@ -15,7 +15,7 @@ Nothing in Veldt is scripted for the main creatures. There are no `forage()`, `f
 * **Bodies, brains & childhood:** Creatures evolve morphology (`size`, `speed`, `vision`, sight-cone width, `coat`, `diet`, `plasticity`) and `1–40` leaky recurrent hidden neurons whose time constants evolve from instant reflexes to ~60 s working memory. Lifetime learning is reward-modulated Hebbian, gated by a learned TD value signal (dopamine-like surprise) on each creature's own hidden state and senses. Offspring start small (`55%` adult size), grow over `maturity_days`, chill faster when alone, and can warm up or nurse physically from close kin.
 * **Living landscape & plants:** A deterministic `160 × 160` continuous arena at `30 Hz` with heightmap hills, valley ponds, day/night light, seasons with droughts and hard winters, a `32 × 32` soil moisture & fertility grid, and wandering wind. Nut trees and fruit trees age, die, and evolve — uneaten nuts sprout mutated nut trees with harder or softer shells, and eaten fruit passes seeds through creature guts to sprout mutated fruit trees.
 * **Property-based tools, shelter & fire:** Stones, branches, fruit, and nuts interact through shared physical properties (`hardness`, `length`, `mass`, `edibility`) sensed bilaterally (left/right) and by touch when held — no kind-based recipes. Letting go while slow sets an object down gently; clusters wedge together into persistent piles that block wind chill, trap body heat, keep wider wolves out of narrow gaps, and act as stone firebreaks and hearths. Lightning and stone-on-stone sparks ignite dry grass and wood, producing radiant warmth, torches, smoke, ash, and cooked food.
-* **Ecosystem & social life:** Neural wolves and grazers roam the arena; creatures share directional calls, kin scent, mate choice (sexual crossover), species census with young-species breathing room, and social senses of their nearest neighbour's held item, eating, and resting.
+* **Ecosystem & social life:** Neural wolves and grazers roam the arena; creatures share directional calls with evolvable pitch (deep calls carry far but also reach wolves, shrill calls stay local), kin scent, mate choice (sexual crossover), species census with young-species breathing room, and social senses of their nearest neighbour's held item, eating, and resting.
 * **Deterministic & measurable:** Fixed timestep, single seeded PCG32 stream, world state hashes, standalone foraging skill assays, metric-based Highlights, and a multi-seed headless benchmark (`veldt_bench`).
 
 ## Observed emergence so far
@@ -80,6 +80,6 @@ Builds a lightweight native `WKWebView` wrapper (via `swiftc`, no Xcode required
 ## Further reading
 
 * [ROADMAP.md](ROADMAP.md) — Current milestones (Deeper Emergence → 3D Diorama → Lab & God Tools)
-* [docs/CHANGELOG.md](docs/CHANGELOG.md) — Full chronological development log & save-format history (v1–v16)
+* [docs/CHANGELOG.md](docs/CHANGELOG.md) — Full chronological development log & save-format history (v1–v17)
 * [docs/benchmark-2026-12-13b.md](docs/benchmark-2026-12-13b.md) — Controlled multi-seed benchmarks (learning, fire, seeds, scarcity)
 * [docs/HANDOFF.md](docs/HANDOFF.md) — Architecture map, sense indices, and contributor / AI session guide

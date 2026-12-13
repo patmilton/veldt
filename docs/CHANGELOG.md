@@ -1,8 +1,18 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.2 (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.3 (newest first).
 
 ---
+
+## Acoustics and communication (Milestone 2.3, save format v17)
+
+- **Calls have a pitch.** A new 8th actuator, `pitch` (0 deep .. 1 shrill), sets every call's pitch continuously. A deep call carries up to 46 units and costs 1.4× the call price; a shrill call fades out by 14 units and costs 0.6×. Loudness falls off linearly to the pitch's range. A mid-pitched call carries 30 units at the old price, so converted brains (whose pitch weights start at zero, i.e. mid pitch) behave as before.
+- **Listeners hear the pitch.** New sense `in::kHearPitch` (slot 79): the pitch of the loudest call heard, −1 deepest to +1 shrillest, 0 when nothing is heard. Ears by side, kin-call and the rest of hearing are unchanged. Senses widened to 96 columns (80 used) to leave room for later senses.
+- **Wolves hear calls.** Wolves use two spare inputs (`win::kHearLeft/Right`) and hear creature calls by side under the exact same pitch and range rule (`World::heard_loudness`). New wolves start with a small pull toward calls (turn ±2.5, a little more pace), which loaded wolves also get. A deep call that reaches distant kin also reaches distant wolves; a shrill one only reaches wolves that are already close. Nothing tells a creature when to call or at which pitch.
+- **Brain fixes from 2.2.** The learned value guess no longer reads the per-tick noise sense (it made the surprise signal flicker), and its weights fade gently (`learn_forget`) like the learned actor links. Random founders are now about 80% instant neurons, with the rest spread from 1 s to 30 s memories (was about half slow), so Day-0 brains aren't sluggish.
+- **Viewer:** call rings are tinted and shaped by pitch (wide, slow, amber rings for deep calls; tight, quick, violet rings for shrill ones). The *Calls, family and mates* chart adds mean call pitch, pitch of calls near wolves, and the share of wolves hearing a call. The brain inspector shows the pitch output and the heard pitch.
+- **Save format v17:** v16, v15 and v14 worlds load (genomes and brains widened to 8 outputs and 96 senses); v16 and v15 family files convert. 128 tests.
+- **Benchmark** ([benchmark-2026-12-13d.md](benchmark-2026-12-13d.md)): fresh `reseed=0` worlds still die out (days 13–42, mean 21.5 vs 20 for v16); the two brain fixes made no measurable difference to founding survival.
 
 ## Longer-horizon brains (Milestone 2.2, save format v16)
 
