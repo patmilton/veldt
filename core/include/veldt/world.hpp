@@ -51,10 +51,13 @@ namespace obj {
 constexpr uint8_t kStone = 0;
 constexpr uint8_t kBranch = 1;
 constexpr uint8_t kFruit = 2;
-constexpr uint8_t kNut = 3;    // a seed in a hard shell
-constexpr uint8_t kPelt = 4;   // a hide from a kill (v20): soft, warm, rots unless cured
-constexpr uint8_t kFiber = 5;  // plant fibre and dry bark (v20): light, warm-ish, tinder
-constexpr int kKinds = 6;
+constexpr uint8_t kNut = 3;      // a seed in a hard shell
+constexpr uint8_t kPelt = 4;     // a hide from a kill (v20): soft, warm, rots unless cured
+constexpr uint8_t kFiber = 5;    // plant fibre and dry bark (v20): light, warm-ish, tinder
+constexpr uint8_t kCarcass = 6;  // heavy kill carcass (v22): gnaw slowly or butcher with a stone
+constexpr uint8_t kMeat = 7;     // carryable meat chunk (v22): butchered from a carcass, smoke-curable
+constexpr uint8_t kTuber = 8;    // buried root (v22): dug from lush soil with a stick or stone
+constexpr int kKinds = 9;
 }  // namespace obj
 
 // Seed genes, carried by trees and their nuts (save format v10). Today they
@@ -103,19 +106,22 @@ struct Object {
     float fuel_s = 0.0f;       // seconds it can still burn (branches), 0 if it cannot burn
     uint8_t cooked = 0;        // fruit: cooked in a fire
     // Save format v20.
-    float cure = 0.0f;         // pelts: 0 raw .. 1 cured (by being worn or carried)
-    float condition = 1.0f;    // pelts and fibre: 1 whole .. 0 rotted or worn out (then gone)
+    float cure = 0.0f;         // pelts & cured food: 0 raw .. 1 cured/dried
+    float condition = 1.0f;    // pelts, fibre, branches, carcasses, meat, tubers: 1 whole .. 0 gone
+    // Save format v22.
+    float sharpness = 0.0f;    // stones & sharpened branches: 0 dull .. 1 razor-flaked
 };
 
 // What an object is like to the touch and in the hand. Tools work through
 // these, not through what kind of thing they are, so a new object or an
 // evolved nut fits in without new rules.
 struct PhysicalProps {
-    float hardness = 0.0f;  // 0 soft .. 1 rock-hard
-    float length = 0.0f;    // 0 compact .. 1 long (reach)
-    float mass = 0.0f;      // 0 light .. 1 heavy
-    float edible = 0.0f;    // 0 inedible .. 1 calorie-rich
+    float hardness = 0.0f;    // 0 soft .. 1 rock-hard
+    float length = 0.0f;      // 0 compact .. 1 long (reach)
+    float mass = 0.0f;        // 0 light .. 1 heavy
+    float edible = 0.0f;      // 0 inedible .. 1 calorie-rich
     float insulation = 0.0f;  // 0 none .. 1 keeps the body warm (v20)
+    float sharpness = 0.0f;   // 0 dull .. 1 sharp cutting/piercing edge (v22)
 };
 PhysicalProps object_props(const Object& o);
 
@@ -129,8 +135,8 @@ constexpr float kThrowForce = 1.35f;           // a full-speed thrown stone stri
 // just how bodies, stones, branches and trunks push on each other.
 constexpr float kTrunkRadius = 0.5f;     // the solid part of a tree
 constexpr float kFiberBurnS = 20.0f;     // a tuft of fibre burns this long (tinder)
-constexpr float kObjectRadius[obj::kKinds] = {0.45f, 0.55f, 0.4f, 0.3f, 0.5f, 0.3f};  // stone, branch, fruit, nut, pelt, fibre
-constexpr float kMaxObjectRadius = 0.55f;  // the largest of kObjectRadius (object index queries)
+constexpr float kObjectRadius[obj::kKinds] = {0.45f, 0.55f, 0.4f, 0.3f, 0.5f, 0.3f, 0.70f, 0.35f, 0.32f};
+constexpr float kMaxObjectRadius = 0.70f;  // the largest of kObjectRadius (object index queries)
 // Only something soft and limp drapes over a body (v21 playtest fix): hard,
 // stiff or juicy things (stones, branches, nuts, fruit) slide off. Pelts
 // (0.05) and fibre (0.02) drape.
@@ -373,6 +379,11 @@ struct StatsSample {
     float rain = 0.0f;                 // rain intensity at the sample (0..1)
     float mean_wetness = 0.0f;         // mean creature wetness (0..1)
     float mean_trampling = 0.0f;       // mean ground trampling across the map (0..1)
+    float mean_sharpness = 0.0f;       // mean sharpness of stones & branches
+    int knaps = 0;                     // stone/spear sharpening events in the window
+    int butchered = 0;                 // meat chunks carved from carcasses in the window
+    int tubers_dug = 0;                // buried tubers unearthed in the window
+    int cured_food = 0;                // cured meat/fruit/tubers currently on the map
 };
 
 struct BrainSnapshot {
@@ -611,6 +622,7 @@ private:
     bool can_mate(const Creature& c) const;
     Creature* find_mate(const Creature& c);
     void drop_carcass(Vec2 at);
+    void spawn_carcass_obj(Vec2 at, float servings);
     void resolve_collisions();
     void metabolize(Creature& c, float dt);
     void consider_hall_of_fame(const Creature& c);
@@ -814,6 +826,7 @@ private:
     float fruit_accumulator_ = 0.0f;
     int win_thirst_deaths_ = 0, win_throws_ = 0, win_stone_hits_ = 0, win_meat_eaten_ = 0;
     int win_nuts_cracked_ = 0, win_nuts_smashed_ = 0, win_fruit_knocked_ = 0;
+    int win_knaps_ = 0, win_butchered_ = 0, win_tubers_dug_ = 0;
 
     // Window accumulators for stats.
     uint64_t win_eaten_ = 0;

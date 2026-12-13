@@ -142,6 +142,9 @@ bool World::save(const std::string& path, std::string* error) const {
     w.value(win_nuts_cracked_);
     w.value(win_nuts_smashed_);
     w.value(win_fruit_knocked_);
+    w.value(win_knaps_);
+    w.value(win_butchered_);
+    w.value(win_tubers_dug_);
     w.value(soil_n_);
     w.vec(moisture_);
     w.vec(fertility_);
@@ -211,6 +214,7 @@ std::optional<World> World::load(const std::string& path, std::string* error) {
               r.value(w.fruit_accumulator_) && r.value(w.win_thirst_deaths_) && r.value(w.win_throws_) &&
               r.value(w.win_stone_hits_) && r.value(w.win_meat_eaten_) && r.vec(w.trees_) &&
               r.value(w.win_nuts_cracked_) && r.value(w.win_nuts_smashed_) && r.value(w.win_fruit_knocked_) &&
+              r.value(w.win_knaps_) && r.value(w.win_butchered_) && r.value(w.win_tubers_dug_) &&
               r.value(w.soil_n_) && r.vec(w.moisture_) && r.vec(w.fertility_) && r.value(w.soil_timer_) &&
               r.value(w.wind_angle_) && r.value(w.wind_strength_) && r.value(w.win_sprouted_) &&
               r.value(w.win_trees_died_) && r.value(w.win_drops_) && r.value(w.win_cold_deaths_) &&

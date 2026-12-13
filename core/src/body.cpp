@@ -12,7 +12,7 @@ namespace {
 
 constexpr float kPi = 3.14159265358979f;
 constexpr float kTwoPi = 6.28318530718f;
-constexpr float kObjectMass[obj::kKinds] = {0.8f, 0.4f, 0.3f, 0.2f, 0.45f, 0.08f};
+constexpr float kObjectMass[obj::kKinds] = {0.8f, 0.4f, 0.3f, 0.2f, 0.45f, 0.08f, 1.2f, 0.25f, 0.28f};
 float drop_lifespan_noise(int i) {  // deterministic 0..1 spread from an index
     const float v = static_cast<float>(i) * 0.6180339887f;
     return v - std::floor(v);
@@ -124,7 +124,8 @@ uint64_t World::add_object(uint8_t kind, Vec2 pos) {
     o.id = next_id_++;
     o.kind = kind;
     o.pos = clamp_to_world(pos, kObjectRadius[kind], nullptr);
-    if (kind == obj::kBranch) o.fuel_s = cfg_.branch_burn_s;
+    if (kind == obj::kStone) o.sharpness = 0.10f;
+    if (kind == obj::kBranch) { o.fuel_s = cfg_.branch_burn_s; o.sharpness = 0.05f; }
     if (kind == obj::kFiber) o.fuel_s = kFiberBurnS;
     if (kind == obj::kFruit) {  // a fruit's seed; trees overwrite this with their own genes
         o.plant[plant::kCalories] = cfg_.fruit_energy;
@@ -208,15 +209,18 @@ void World::add_tree(Vec2 pos, uint8_t kind) {
 
 PhysicalProps object_props(const Object& o) {
     switch (o.kind) {
-        case obj::kStone: return {1.0f, 0.15f, 1.0f, 0.0f};
-        case obj::kBranch: return {0.35f, 1.0f, 0.5f, 0.0f};
+        case obj::kStone: return {1.0f, 0.15f, 1.0f, 0.0f, 0.0f, o.sharpness};
+        case obj::kBranch: return {0.35f, 1.0f, 0.5f, 0.0f, 0.0f, o.sharpness};
         case obj::kFruit:  // richer fruit looks and smells richer (30 calories: 0.8, as before v14)
-            return {0.1f, 0.1f, 0.25f, o.plant[plant::kCalories] > 0.0f ? std::clamp(o.plant[plant::kCalories] / 37.5f, 0.2f, 1.0f) : 0.8f};
+            return {0.1f, 0.1f, 0.25f, o.plant[plant::kCalories] > 0.0f ? std::clamp(o.plant[plant::kCalories] / 37.5f, 0.2f, 1.0f) : 0.8f, 0.0f, 0.0f};
         case obj::kNut:
             return {std::clamp(o.plant[plant::kHardness], 0.0f, 1.0f), 0.1f, 0.35f,
-                    std::clamp(o.plant[plant::kCalories] / 60.0f, 0.2f, 1.0f)};
-        case obj::kPelt: return {0.05f, 0.3f, 0.45f, 0.0f, 0.85f};
-        case obj::kFiber: return {0.02f, 0.2f, 0.08f, 0.0f, 0.45f};
+                    std::clamp(o.plant[plant::kCalories] / 60.0f, 0.2f, 1.0f), 0.0f, 0.0f};
+        case obj::kPelt: return {0.05f, 0.3f, 0.45f, 0.0f, 0.85f, 0.0f};
+        case obj::kFiber: return {0.02f, 0.2f, 0.08f, 0.0f, 0.45f, 0.0f};
+        case obj::kCarcass: return {0.25f, 0.35f, 1.0f, 0.9f, 0.0f, 0.0f};
+        case obj::kMeat: return {0.08f, 0.12f, 0.25f, 0.95f, 0.0f, 0.0f};
+        case obj::kTuber: return {0.25f, 0.12f, 0.3f, 0.75f, 0.0f, 0.0f};
         default: return {};
     }
 }
@@ -451,7 +455,24 @@ void World::update_objects(float dt) {
                 continue;
             }
         }
-        if (o.kind == obj::kFruit && o.age_s > fruit_life && o.held_by == 0) {
+        // Carcasses, meat chunks and tubers age & rot (slower in winter cold,
+        // much slower when smoke/dry-cured for winter storage).
+        if (o.kind == obj::kCarcass || o.kind == obj::kMeat || o.kind == obj::kTuber) {
+            const float cold_keep = std::max(0.15f, 1.0f - cfg_.food_cold_keep * chill());
+            const float base_days = o.kind == obj::kCarcass ? cfg_.carcass_rot_days
+                                  : o.kind == obj::kMeat    ? 1.0f
+                                                            : 8.0f;
+            const float life_days = base_days + (cfg_.cure_days - base_days) * o.cure;
+            o.condition -= cold_keep * dt / (std::max(0.1f, life_days) * cfg_.seconds_per_day);
+            if (o.condition <= 0.0f) {
+                o.alive = false;
+                enrich(o.pos, o.kind == obj::kCarcass ? 0.08f : 0.02f);
+                release_object(o);
+                continue;
+            }
+        }
+        const float effective_fruit_life = fruit_life * (1.0f + (cfg_.cure_days - 1.0f) * o.cure);
+        if (o.kind == obj::kFruit && o.age_s > effective_fruit_life && o.held_by == 0) {
             o.alive = false;
             // Fallen fruit nobody ate may grow into a fruit tree, while there
             // are fewer than the world started with. Fruit from before v12
@@ -492,9 +513,10 @@ void World::update_objects(float dt) {
         if (o.thrown_by != 0) {
             const float sp = o.vel.len();
             if (sp < 2.0f) { o.thrown_by = 0; continue; }
-            // Impact grows with how hard and heavy the object is and how fast it flies.
+            // Impact grows with how hard/sharp and heavy the object is and how fast it flies.
             const PhysicalProps props = object_props(o);
-            const float impact = props.hardness * props.mass * sp / cfg_.throw_speed;
+            const float edge = std::max(props.hardness, props.sharpness);
+            const float impact = edge * props.mass * (1.0f + cfg_.sharp_bite_bonus * props.sharpness) * sp / cfg_.throw_speed;
             const float dmg = cfg_.stone_hit_damage * impact;
             for (auto& w : wolves_) {
                 const float r = cfg_.wolf_radius + kObjectRadius[o.kind];
@@ -508,13 +530,17 @@ void World::update_objects(float dt) {
                 break;
             }
             if (o.thrown_by == 0) continue;
-            // Stone thrown on stone can strike a spark.
-            if (fire_n_ && props.hardness >= 0.7f && props.mass >= 0.6f)
+            // Stone thrown on stone can strike a spark and chip a sharp edge.
+            if (props.hardness >= 0.7f && props.mass >= 0.6f)
                 for (auto& t : objects_) {
                     if (&t == &o || t.held_by != 0 || !t.alive || t.kind != obj::kStone) continue;
                     const float r = kObjectRadius[o.kind] + kObjectRadius[t.kind];
                     if ((t.pos - o.pos).len2() > r * r) continue;
-                    if (rng_.chance(0.3f * std::min(1.0f, impact))) spark(o.pos);
+                    if (fire_n_ && rng_.chance(0.3f * std::min(1.0f, impact))) spark(o.pos);
+                    if (o.sharpness < 0.95f && rng_.chance(0.35f * std::min(1.0f, impact))) {
+                        o.sharpness = std::min(0.95f, o.sharpness + 0.15f);
+                        ++win_knaps_;
+                    }
                     o.vel = o.vel * -0.3f;
                     o.thrown_by = 0;
                     break;

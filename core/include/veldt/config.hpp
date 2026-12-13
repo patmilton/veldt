@@ -636,6 +636,16 @@ struct Config {
     float wet_heat_loss = 0.8f;       // extra heat-loss rate when soaked
     float rain_fire_damp = 0.45f;     // how fast heavy rain damps exposed flames
     float drought_pond_shrink = 0.32f; // share of pond radius lost in droughts
+    // Toolmaking (sharpness), carcasses, smoke-curing and buried tubers (v22).
+    float sharp_bite_bonus = 0.9f;     // extra melee/thrown damage share at full sharpness
+    bool  carcasses = true;            // kills leave a heavy butcherable carcass
+    float carcass_rot_days = 1.2f;     // how long an unbutchered carcass lasts
+    float meat_chunk_energy = 55.0f;   // carryable meat haunch energy (before diet/cooking)
+    float cure_days = 15.0f;           // lifespan of smoke/dry-cured meat, fruit and tubers
+    bool  tubers = true;               // fertile ground hides diggable roots
+    float dig_rate = 0.35f;            // tubers unearthed per second with a digging tool on ideal soil
+    float tuber_energy = 35.0f;        // raw tuber plant calories
+    float tuber_cook_bonus = 0.7f;     // extra calorie share when roasted
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

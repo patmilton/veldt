@@ -385,7 +385,16 @@ void World::update_fire(float dt) {
         // (stones slowest).
         if (around > o.heat) o.heat += (around - o.heat) * std::min(1.0f, dt / (o.kind == obj::kStone ? 20.0f : 5.0f));
         else o.heat -= o.heat * std::min(1.0f, dt / (wet ? 5.0f : o.kind == obj::kStone ? cfg_.stone_cool_s : 30.0f));
-        if (o.kind == obj::kFruit && o.heat > 0.5f && cfg_.cooking) o.cooked = 1;
+        if ((o.kind == obj::kFruit || o.kind == obj::kMeat || o.kind == obj::kTuber || o.kind == obj::kCarcass) &&
+            o.heat > 0.5f && cfg_.cooking) {
+            o.cooked = 1;
+        }
+        // Gentle fireside warmth (not directly burning in flames) smoke-cures
+        // meat chunks, fruit and tubers so they last through winter (v22).
+        if ((o.kind == obj::kMeat || o.kind == obj::kFruit || o.kind == obj::kTuber) &&
+            around < 0.35f && (o.heat >= 0.2f || fire_heat_at(o.pos) >= 0.15f)) {
+            o.cure = std::min(1.0f, o.cure + dt / (0.15f * cfg_.seconds_per_day));
+        }
         if (o.kind == obj::kNut && o.heat > 0.5f && o.held_by == 0) {
             // The shell splits in the heat and the kernel falls out roasted.
             const size_t before = food_.size();
@@ -395,7 +404,10 @@ void World::update_fire(float dt) {
             ++win_nuts_roasted_;
             continue;
         }
-        if ((o.kind == obj::kFruit) && around > 0.3f && o.held_by == 0 && rng_.chance(cfg_.burn_up_rate * around * dt)) o.alive = false;
+        if ((o.kind == obj::kFruit || o.kind == obj::kMeat || o.kind == obj::kTuber) &&
+            around > 0.3f && o.held_by == 0 && rng_.chance(cfg_.burn_up_rate * around * dt)) {
+            o.alive = false;
+        }
     }
 
     // 5. Trees catch from flames below; a burning tree burns out and dies,

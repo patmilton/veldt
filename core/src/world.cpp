@@ -202,7 +202,12 @@ void World::step() {
     for (const auto& w : wolves_) {
         if (w.alive) continue;
         consider_wolf_hall_of_fame(w);
-        drop_carcass(w.pos);
+        if (cfg_.objects && cfg_.carcasses) {
+            spawn_carcass_obj(w.pos, 12.0f);
+            drop_meat(w.pos, 4);
+        } else {
+            drop_carcass(w.pos);
+        }
         if (w.health <= 0.0f) drop_pelt(w.pos);  // killed, not starved or old: its hide (v20)
     }
     std::erase_if(wolves_, [](const Wolf& w) { return !w.alive; });
@@ -210,7 +215,12 @@ void World::step() {
         if (z.alive) continue;
         consider_grazer_hall_of_fame(z);
         if (z.killed_by_creature) {
-            drop_meat(z.pos, cfg_.grazer_meat_pellets);
+            if (cfg_.objects && cfg_.carcasses) {
+                spawn_carcass_obj(z.pos, 6.0f);
+                drop_meat(z.pos, 2);
+            } else {
+                drop_meat(z.pos, cfg_.grazer_meat_pellets);
+            }
             drop_pelt(z.pos);
         }
     }
@@ -544,11 +554,17 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
         r = std::max(r, v * 0.5f * (1.0f - side));
     };
     // Only maxima are taken, so the order objects come in does not matter.
-    objects_near(c.pos, vision, false, [&](size_t i) {
+    objects_near(c.pos, std::max(vision, cfg_.scent_range + drift.len()), false, [&](size_t i) {
         const Object& o = objects_[i];
         if (o.held_by != 0) return;
-        float dist = 0.0f;
         const Vec2 d = o.pos - c.pos;
+        if ((o.kind == obj::kCarcass || o.kind == obj::kMeat) && (d + drift).len2() < scent2) {
+            const Vec2 src = o.pos + drift;
+            const float w = o.kind == obj::kCarcass ? 3.5f : 1.5f;
+            meat_l += w / (1.0f + 0.25f * (src - nose_l).len2());
+            meat_r += w / (1.0f + 0.25f * (src - nose_r).len2());
+        }
+        float dist = 0.0f;
         const int s = sector_of(d, &dist);
         if (s >= 0) {
             const float close = 1.0f - dist / vision;
@@ -625,6 +641,7 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
             x[in::kHeldLength] = p.length;
             x[in::kHeldEdible] = p.edible;
             x[in::kHeldInsulation] = p.insulation;
+            x[in::kHeldSharpness] = p.sharpness;
         }
     // Grazers: sight sectors.
     auto check_grazer = [&](const Grazer& z) {
@@ -876,7 +893,12 @@ void World::act(Creature& c, float dt) {
     float top = cfg_.max_speed * g.speed * (1.0f + cfg_.sprint_bonus * std::max(0.0f, thrust - 0.6f) / 0.4f);
     const float fat_cap = cfg_.fat_share * c.capacity;
     if (fat_cap > 0.0f) top *= 1.0f - 0.25f * c.fat / fat_cap;  // fat is heavy
-    if (c.held != 0) top *= 0.9f;
+    if (c.held != 0) {
+        float drag = 0.9f;
+        if (const Object* h = find_object(c.held))
+            if (object_props(*h).mass >= 0.9f && h->kind == obj::kCarcass) drag = 0.65f;  // heavy carcass drag
+        top *= drag;
+    }
     if (c.act[out::kBite] > 0.5f) top *= kBitingSpeed;  // head down, chomping
     if (const float gr = growth(c); gr < 1.0f) top *= cfg_.juvenile_speed + (1.0f - cfg_.juvenile_speed) * gr;  // short legs
     c.in_water = !ponds_.empty() && in_water(c.pos);
@@ -931,26 +953,31 @@ void World::act(Creature& c, float dt) {
             else c.hydration = std::min(1.0f, c.hydration + cfg_.plant_moisture);
             if (fd.kind & food::kCooked) ++win_cooked_eaten_;
         } else {
-            // Fruit on the ground is eaten whole. A nut needs its shell
-            // cracked: a plain bite manages soft ones; something hard and
-            // heavy held in the mouth adds force, and a bigger body bites
-            // harder. Whether a strike cracks the shell is a matter of
-            // chance that rises steeply with force over hardness; a strike
-            // that fails sends the nut skidding away.
-            float tool_force = 0.0f;
+            // Edible objects on the ground: fruit, meat chunks, tubers, nuts
+            // (cracked by force), and heavy carcasses (gnawed slowly by mouth,
+            // or butchered with a hard/sharp tool into carryable meat chunks).
+            float tool_force = 0.0f, tool_hard = 0.0f, tool_sharp = 0.0f;
             if (c.held != 0)
                 if (const Object* h = find_object(c.held)) {
                     const PhysicalProps p = object_props(*h);
                     tool_force = p.hardness * (0.4f + 0.6f * p.mass);
+                    tool_hard = p.hardness;
+                    tool_sharp = p.sharpness;
                 }
             const float bite_force = (cfg_.soft_shell + tool_force) * body_size(c);
-            const float r = reach + 0.4f;
+            const float r = reach + 0.55f;
             bool done = false;  // the plain loop's break
+            bool spawn_meat = false;
+            Vec2 meat_pos{};
+            uint8_t meat_cooked = 0;
             objects_near(mouth, r, true, [&](size_t oi) {
                 if (done) return;
                 Object& o = objects_[oi];
-                if ((o.kind != obj::kFruit && o.kind != obj::kNut) || o.held_by != 0 || !o.alive) return;
-                if ((o.pos - mouth).len2() > r * r) return;
+                if ((o.kind != obj::kFruit && o.kind != obj::kNut && o.kind != obj::kMeat &&
+                     o.kind != obj::kTuber && o.kind != obj::kCarcass) ||
+                    o.held_by != 0 || !o.alive) return;
+                const float obj_r = reach + kObjectRadius[o.kind];
+                if ((o.pos - mouth).len2() > obj_r * obj_r) return;
                 if (o.kind == obj::kNut) {
                     const float shell = o.plant[plant::kHardness];
                     if (bite_force <= shell) return;
@@ -973,10 +1000,72 @@ void World::act(Creature& c, float dt) {
                     if (with_stone) ++win_nuts_cracked_;
                     { done = true; return; }
                 }
+                if (o.kind == obj::kCarcass) {
+                    const bool can_butcher = tool_hard >= 0.5f || tool_sharp >= 0.35f;
+                    if (can_butcher) {
+                        if (!rng_.chance(kStrikesPerSecond * dt * (0.5f + tool_sharp))) { done = true; return; }
+                        spawn_meat = true;
+                        meat_pos = o.pos + Vec2{rng_.normal(), rng_.normal()} * 0.45f;
+                        meat_cooked = o.cooked;
+                        o.plant[0] -= 2.0f;
+                        if (o.plant[0] <= 0.0f) o.alive = false;
+                        c.brain.feel(cfg_.tool_reward);
+                        ++win_butchered_;
+                        done = true;
+                        return;
+                    }
+                    if (!rng_.chance(2.0f * dt)) { done = true; return; }
+                    const uint8_t fk = static_cast<uint8_t>(food::kMeat | (o.cooked ? food::kCooked : 0));
+                    const float before = c.energy;
+                    c.energy = std::min(c.capacity, c.energy + food_energy_for(c, fk));
+                    c.brain.feel((c.energy - before) / c.capacity);
+                    enrich(c.pos, cfg_.dung_fertility);
+                    c.ate = true;
+                    ++c.food_eaten;
+                    ++win_eaten_;
+                    ++win_meat_eaten_;
+                    if (o.cooked) ++win_cooked_eaten_;
+                    o.plant[0] -= 1.0f;
+                    if (o.plant[0] <= 0.0f) o.alive = false;
+                    done = true;
+                    return;
+                }
+                if (o.kind == obj::kMeat) {
+                    o.alive = false;
+                    const float before = c.energy;
+                    const float d = c.genome.diet;
+                    const float diet_mult = o.cooked ? (0.6f + 0.4f * d) : (0.3f + 0.7f * d);
+                    const float bonus = (o.cooked ? 1.0f + cfg_.cooked_bonus : 1.0f) * (1.0f + 0.25f * o.cure);
+                    c.energy = std::min(c.capacity, c.energy + cfg_.meat_chunk_energy * diet_mult * bonus);
+                    c.brain.feel((c.energy - before) / c.capacity + 0.2f);
+                    enrich(c.pos, cfg_.dung_fertility * 2.0f);
+                    c.ate = true;
+                    c.food_eaten += 3;
+                    win_eaten_ += 3;
+                    ++win_meat_eaten_;
+                    if (o.cooked) ++win_cooked_eaten_;
+                    done = true;
+                    return;
+                }
+                if (o.kind == obj::kTuber) {
+                    o.alive = false;
+                    const float before = c.energy;
+                    const float bonus = (o.cooked ? 1.0f + cfg_.tuber_cook_bonus : 1.0f) * (1.0f + 0.15f * o.cure);
+                    c.energy = std::min(c.capacity, c.energy + cfg_.tuber_energy * bonus * (1.1f - 0.5f * c.genome.diet));
+                    c.brain.feel((c.energy - before) / c.capacity + 0.2f);
+                    c.hydration = std::min(1.0f, c.hydration + 5.0f * cfg_.plant_moisture);
+                    enrich(c.pos, cfg_.dung_fertility);
+                    c.ate = true;
+                    c.food_eaten += 2;
+                    win_eaten_ += 2;
+                    if (o.cooked) ++win_cooked_eaten_;
+                    done = true;
+                    return;
+                }
                 o.alive = false;
                 const float before = c.energy;
                 const float cal = (o.plant[plant::kCalories] > 0.0f ? o.plant[plant::kCalories] : cfg_.fruit_energy) *
-                                  (o.cooked ? 1.0f + cfg_.cooked_bonus : 1.0f);
+                                  (o.cooked ? 1.0f + cfg_.cooked_bonus : 1.0f) * (1.0f + 0.15f * o.cure);
                 c.energy = std::min(c.capacity, c.energy + cal * (1.1f - 0.5f * c.genome.diet));
                 if (o.cooked) ++win_cooked_eaten_;
                 // Swallowed whole, the seed rides along in the gut.
@@ -991,13 +1080,20 @@ void World::act(Creature& c, float dt) {
                 win_eaten_ += 2;
                 { done = true; return; }
             });
+            if (spawn_meat) {
+                add_object(obj::kMeat, meat_pos);
+                objects_.back().cooked = meat_cooked;
+                if (Object* h = find_object(c.held)) h->sharpness = std::max(0.05f, h->sharpness - 0.01f);
+            }
         }
     }
 
-    // Striking: biting with something hard and heavy in the mouth at another
-    // hard thing on the ground (stone on stone) now and then throws a spark.
-    if (c.act[out::kBite] > 0.5f && c.held != 0 && fire_n_) {
-        const Object* h = find_object(c.held);
+    // Striking & knapping: biting with a hard heavy stone at another stone
+    // throws sparks and chips a sharp edge; biting a branch with a sharp stone
+    // sharpens the branch into a spear (v22).
+    bool tool_acted = false;
+    if (c.act[out::kBite] > 0.5f && c.held != 0) {
+        Object* h = find_object(c.held);
         if (h) {
             const PhysicalProps hp = object_props(*h);
             if (hp.hardness >= 0.7f && hp.mass >= 0.6f) {
@@ -1005,12 +1101,27 @@ void World::act(Creature& c, float dt) {
                 const float reach = 0.5f + 0.5f * c.radius + 0.4f;
                 bool done = false;
                 objects_near(mouth, reach, true, [&](size_t oi) {
-                    const Object& o = objects_[oi];
+                    Object& o = objects_[oi];
                     if (done || o.held_by != 0 || !o.alive || o.id == c.held || (o.pos - mouth).len2() > reach * reach) return;
                     const PhysicalProps op = object_props(o);
-                    if (op.hardness < 0.7f || op.mass < 0.6f) return;
-                    if (rng_.chance(cfg_.strike_spark_chance)) spark(mouth);
-                    done = true;
+                    if (op.hardness >= 0.7f && op.mass >= 0.6f) {
+                        if (fire_n_ && rng_.chance(cfg_.strike_spark_chance)) spark(mouth);
+                        if (h->sharpness < 0.95f && rng_.chance(0.25f * kStrikesPerSecond * dt)) {
+                            const float before = h->sharpness;
+                            h->sharpness = std::min(0.95f, h->sharpness + 0.18f);
+                            if (before < 0.45f && h->sharpness >= 0.45f) c.brain.feel(cfg_.tool_reward * 0.6f);
+                            ++win_knaps_;
+                        }
+                        done = tool_acted = true;
+                    } else if (o.kind == obj::kBranch && hp.sharpness >= 0.45f && o.sharpness < 0.85f) {
+                        if (rng_.chance(0.25f * kStrikesPerSecond * dt)) {
+                            o.sharpness = std::min(0.85f, o.sharpness + 0.20f);
+                            h->sharpness = std::max(0.1f, h->sharpness - 0.02f);
+                            c.brain.feel(cfg_.tool_reward * 0.6f);
+                            ++win_knaps_;
+                        }
+                        done = tool_acted = true;
+                    }
                 });
             }
         }
@@ -1035,7 +1146,27 @@ void World::act(Creature& c, float dt) {
                 objects_.back().plant = t.plant;
                 c.brain.feel(cfg_.tool_reward);
                 ++win_fruit_knocked_;
+                tool_acted = true;
                 break;
+            }
+        }
+    }
+
+    // Buried tubers (v22): striking lush, fertile ground with a long stick or
+    // hard stone unearths a nutritious root (draining a little fertility).
+    if (cfg_.tubers && cfg_.objects && c.act[out::kBite] > 0.5f && !c.ate && !tool_acted && c.held != 0) {
+        const Object* h = find_object(c.held);
+        if (h) {
+            const PhysicalProps hp = object_props(*h);
+            const Vec2 mouth = c.pos + fwd * (c.radius + 0.3f);
+            if ((hp.length >= 0.4f || hp.hardness >= 0.6f) && !in_water(mouth)) {
+                const float lush = lushness(mouth), fert = fertility(mouth);
+                if (lush >= 0.35f && fert >= 0.35f && rng_.chance(cfg_.dig_rate * lush * dt)) {
+                    add_object(obj::kTuber, mouth);
+                    enrich(mouth, -0.05f);
+                    c.brain.feel(cfg_.tool_reward);
+                    ++win_tubers_dug_;
+                }
             }
         }
     }
@@ -1051,7 +1182,7 @@ void World::act(Creature& c, float dt) {
         if (c.held != 0)
             if (const Object* o = find_object(c.held)) {
                 const PhysicalProps p = object_props(*o);
-                mult = 1.0f + (cfg_.held_stone_bite - 1.0f) * p.hardness * p.mass;
+                mult = (1.0f + (cfg_.held_stone_bite - 1.0f) * p.hardness * p.mass) * (1.0f + cfg_.sharp_bite_bonus * p.sharpness);
                 extra = cfg_.branch_reach * p.length;
                 if (o->fuel_s > 0.0f && o->heat >= 0.6f) torch_dps = cfg_.torch_burn_dps;
             }
@@ -1369,6 +1500,12 @@ void World::reseed_wolves(float dt) {
 // A dead wolf leaves meat: a pile of food pellets that rots in about half a
 // day. Whoever killed it is standing right there, so fighting back pays the
 // fighters, not just the group.
+void World::spawn_carcass_obj(Vec2 at, float servings) {
+    if (!cfg_.objects) return;
+    add_object(obj::kCarcass, at);
+    objects_.back().plant[0] = servings;
+}
+
 void World::drop_carcass(Vec2 at) {
     constexpr int kMeatPellets = 20;
     const float food_life = cfg_.food_lifetime_days * cfg_.seconds_per_day;
@@ -2038,6 +2175,20 @@ void World::record_stats() {
         for (float v : trampling_) tr += v;
         s.mean_trampling = static_cast<float>(tr / static_cast<double>(trampling_.size()));
     }
+    {
+        double sh = 0.0;
+        int tools = 0;
+        for (const auto& o : objects_) {
+            if (!o.alive) continue;
+            if (o.kind == obj::kStone || o.kind == obj::kBranch) { sh += o.sharpness; ++tools; }
+            if ((o.kind == obj::kMeat || o.kind == obj::kFruit || o.kind == obj::kTuber) && o.cure >= 0.5f) ++s.cured_food;
+        }
+        s.mean_sharpness = tools ? static_cast<float>(sh / tools) : 0.0f;
+        s.knaps = win_knaps_;
+        s.butchered = win_butchered_;
+        s.tubers_dug = win_tubers_dug_;
+        win_knaps_ = win_butchered_ = win_tubers_dug_ = 0;
+    }
     stats_.push_back(s);
     win_eaten_ = 0;
     win_creature_ticks_ = 0;
@@ -2096,6 +2247,7 @@ uint64_t World::hash() const {
     for (const auto& o : objects_) {
         f.add(o.cure);
         f.add(o.condition);
+        f.add(o.sharpness);
     }
     for (const auto& b : boulders_) {
         f.add(b.pos.x);
