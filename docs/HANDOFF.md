@@ -1,4 +1,4 @@
-# Veldt handoff (Dec 14, 2026, v22 Overhaul)
+# Veldt handoff (Dec 14, 2026, v23 Cognitive Core Stage 1)
 
 Read this first if you are a new Claude picking up Veldt. Then read README.md
 (what the sim does, by feature) and ROADMAP.md (phases, done vs next).
@@ -20,13 +20,14 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
   - Childhood is in (Milestone 2.1, v15), as physics only: small newborns, cold, kin warmth, suckling/feeding by biting.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
-- **Backward compatibility:** v22 was a clean overhaul break (Patrick chose to drop pre-v22 converters and old saves; v21 code and fixtures remain on the `backup-v21` git branch). From v22 onward, `tools/freeze_structs.py` is kept ready (including `Boulder`) so future `v22 → v23` changes can preserve v22 worlds.
+- **Backward compatibility:** v23 dropped v22 saves and families (the dense brains are gone; v22 is tagged `backup-v22`, v21 is the `backup-v21` branch). From v23 the save is chunked and tagged (see "Save format"), so most future changes need no converter at all.
+- **v23 plan (agreed Dec 14):** three gated stages. Stage 1 (this) = sparse growing brains + chunked saves + ecological wolves, v22 extras off. Stage 2 = slow intent layer, small nonlinear critic, rest replay, curiosity as learning progress on the creature's own body and held things, each behind its own switch. Stage 3 = turn the v22 extras back on one at a time. **Each stage is gated on a multi-seed 150-day run: ask Patrick every time before running it** (he decides then), and do not start the next stage without his go.
 
 ## Build, test, run
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 179 tests today (about 2.5 min)
+cmake --build build && ./build/veldt_tests                 # 190 tests today (about 3 min)
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
@@ -56,7 +57,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `acoustics.cpp`: sound through obstacles (v18): the per-tick obstacle grid, `sound_transmission()`, `heard_loudness_at()`.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load (clean format v22; includes `Boulder`, `trampling_` grid, storm/rain state, and v22 stats/counters. Legacy v1–v21 converters were retired at v22 and remain on `backup-v21`).
+  - `snapshot.cpp` + `serial.hpp`: chunked save/load (v23), tagged genome and brain records (also used by `family.cpp`).
 - `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker. Refuses to start if `world.veldt` fails to load (never silently renames or overwrites a save).
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
@@ -64,26 +65,24 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `live.html` plus `veldt-view.js`: map drawing, charts (`charts()` defs keyed by ids), and the brain inspector's sense labels.
   - `replay.html`.
 - `tools/`:
-  - `freeze_structs.py`: freezes the current structs (including `Boulder`) as an old version for future format bumps.
+  - `freeze_structs.py`: a v22-era helper that froze raw struct layouts for converters. Not needed for v23 chunked saves (kept for reference).
   - `bench.cpp`: the benchmark.
   - `mac/`: the app wrapper.
 - `tests/`:
   - `test_*.cpp` (a tiny `TEST`/`CHECK` framework in `test.hpp`, including `test_overhaul.cpp` for v22).
 - `out/`: Patrick's live world (`world.veldt`) and named backups (`seed-1-day-99.veldt`, etc.). Never delete or overwrite anything here.
 
-## Save format and versioning (current: v22)
+## Save format and versioning (current: v23)
 
-- Each save holds a header with the version (`kVersion = 22`) and a layout fingerprint (`layout_v22()`, covering sizes of `Config`, `Creature`, `Wolf`, `StatsSample`, `Grazer`, `Object`, `Species`, `Food`, `Tree`, `Pond`, `Boulder`), then binary dumps of trivially copyable structs plus world grids (`soil_`, `fuel_`, `flame_`, `trampling_`).
-- **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, Pond, Boulder, StatsSample, Species, ...):
-  1. Run `python3 tools/freeze_structs.py N`, where N is the current version. This writes `core/src/snapshot_vN.hpp` and refuses to overwrite.
-  2. Fix the frozen file. Replace default initializers that use namespaces (`obj::kStone`, `tree::kFruitTree`) with `0`. The script drops every line with a `(`, so a member initialized by a call (`Genome::leak = filled_leak();`) disappears and method bodies leave debris: restore the member as `std::array<float, kMaxHidden> leak{};` and delete the debris. Check with a throwaway `static_assert(sizeof(vN::T) == sizeof(T))` for every struct before changing anything.
-  3. Bump `kVersion`, add `layout_vN+1()`, and make `layout_vN()` use the `vN::` types.
-  4. Write converters. When new fields go at the END of a struct, `prefix_copy(new, old, offsetof(New, first_new_field))` is enough. This works for Creature too, as long as Genome and Brain did not change size. When they do, convert Creature, HallOfFameEntry and Species field by field (see `backup-v21:core/src/convert_v16.hpp` for reference).
-  5. In `World::load`, read old versions into `vN::` vectors, then convert them.
-  6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
-  7. Add a fixture in `tests/data/world_vN.veldt` and a load-and-determinism test.
-- **Senses:** `kInputs` is 128 and `kUsedInputs` is 101 (since v22), leaving 27 spare columns. Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
-- **Families:** `family.cpp` accepts genomes of the current v22 `Genome` size (`kInputs = 128`, `kOutputs = 10`).
+- **File:** magic `VELDTSNP`, u32 version (23), then chunks `[u16 name length][name][u64 length][payload]` until a chunk named `end`. `World::load` reads all chunks into a table, then looks up what it knows by name; unknown chunks are skipped, missing ones keep the defaults of a `World(cfg, NoInit{})`.
+- **World scalars and plain vectors:** listed once in the `VELDT_WORLD_SCALARS` / `VELDT_WORLD_VECTORS` macros at the top of `snapshot.cpp`. A new counter or grid: add it to the right macro. That's all.
+- **Plain structs** (Config, CreatureState, Object, Tree, Pond, Boulder, Food, FoodPatch, StatsSample, Wolf, Grazer, WolfHallOfFameEntry) are stored with their size and loaded by prefix copy into a default-constructed value. **Rule: add new fields only at the END of these structs**; older saves then load them at their defaults. Reordering, removing or resizing a field in the middle needs a version check and a small converter in `World::load`.
+- **Creatures:** `Creature` = `CreatureState` (everything but the brain; prefix-copied) + `Genome` + `Brain`, both saved as tagged records in `serial.hpp` (field name, length, bytes). A new gene or brain field: add a named field to `serial::genome` / `serial::brain` (write and read); old saves leave it at its default.
+- **Wolves and grazers** still embed their small dense `WolfGenome`/`WolfBrain`; the `wolf_brain_layout` chunk makes a changed wolf brain fail loudly. To change it, give Wolf the same treatment as Creature (a `WolfState` block + tagged genome).
+- **Families (`.vfam` v3):** a header plus tagged genome records. `World::founded` renumbers each family's hidden neurons so ids from different worlds never collide.
+- **Version bump:** raise `kVersion` only for a change old saves cannot express; `World::load` refuses versions below 23 and above the current one.
+- **Senses:** `kInputs` is 128 and `kUsedInputs` is 101, leaving 27 spare slots. A new sense: bump `kUsedInputs`, fill it in `World::sense`. Founders and mutation pick links only from used senses. Changing what an existing slot means should drop links from it on load.
+- **Hidden-neuron ids:** inputs 0..127, outputs 128..137 (`kOutputId0`), hidden 256+ (`kHiddenId0`), from `World::next_node_id_`. Only hand ids out in single-threaded code, in a fixed order (today: reproduction, refills, founding).
 
 ### Sense map (indices)
 
@@ -130,7 +129,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 | 100 | torpor depth (`kTorpor`, v22) |
 | 101–127 | spare (zero, skipped) |
 
-Wolves have 20 inputs, 19 used: 15–16 are heat L/R (their instinct turns away from heat), 17–18 are creature calls heard L/R (v17; their instinct turns toward calls a little). Grazers reuse the wolf brain layout but leave 15–18 at zero.
+Wolves have 24 inputs, 23 used: 15–16 are heat L/R (their instinct turns away from heat), 17–18 are creature calls heard L/R (v17; their instinct turns toward calls a little), 19 belly fullness, 20–22 den left, right, near (v23; weak home-pull instinct). Grazers reuse the wolf brain layout but leave 15–22 at zero.
 
 Fire is a 64×64 grid (`fire_cells`) over the world: `fuel_` regrows slowly, `flame_` burns it down; `heat_`, `fire_src_` and `smoke_src_` are derived and rebuilt every tick and on load (they must not be saved state, or resume breaks determinism). Food kind bits: `food::kMeat`, `food::kCooked`.
 
@@ -300,6 +299,17 @@ Clean save-format break (`kVersion = 22`, `kInputs = 128`, `kUsedInputs = 101`, 
 - **First live run (`seed=1`, `reseed=0`):** Survived organically to Day 100 (`0` reseeds, 127 alive, 3 species, 329 wolves killed vs 321 wolf kills), with evolved weights on `HomeLeft/Right → Turn`, `HeldSharpness → Bite`, `Torpor → Rest`, and `WindLeft → Turn`, plus net stone accumulation inside alcoves.
 - **Built-in nudges (Patrick's choice):** v22 extended `tool_reward` to knapping (`0.6×`), carcass butchering (`1×`), and tuber digging (`1×`), and extended `World::imitate()` to sheltered/fireside rest and juvenile vocal pitch/tone. Patrick chose to keep them for now; revisit if he wants purer food/pain/thermal-only learning.
 - **Hands vs. Bite:** Patrick noted he'd eventually like to experiment with a separate `Use` vs `Bite` actuator, but intentionally left `out::kBite` (10 actuators) unchanged for now.
+
+## v23 Cognitive Core, Stage 1 (Dec 14)
+
+Details in docs/CHANGELOG.md. Pointers:
+
+- **Brain:** `Genome` holds sorted `nodes` (hidden neurons by id) and `links` (by target, then source) with derived slots (`LinkGene::s`, `d`) from `Genome::index()`. Any edit of nodes or links must end with `index()`; the helpers `set_link`, `set_direct`, `remove_link`, `add_node`, `clear_links` do. `Brain::step` makes two passes over the links (into neurons with last tick's hidden state, then into actions with this tick's). Learning arrays are per link index (`Brain::dw`, `e`) plus per-action drive (`dw_b`, `e_b`).
+- **Tests:** a test creature that "always does X" is `Genome g; g.b_out[...] = ±10` (no links). Wire a sense with `g.set_direct(out::kX, in::kY, w)`.
+- **Mutation and ids:** `Genome::mutated(rng, cfg, next_node)` and `Genome::random(rng, cfg, next_node)` take the world's counter. `Genome::random(rng)` (no counter) is for assay controls and tests.
+- **Wolves:** `World::wolf_ate()` fills the belly and pulls the den; `World::feed_wolf()` is the test/god helper. Edge wolves: the timer always counts down; a wolf arrives when below the floor and the timer is 0.
+- **Quick check:** v23 kept 3/3 seeds alive at day 8 vs v22's 1/3, but both lose ~85% of founders on day 1, and day-8 assays are 0–1.5 pellets/min. The day-1 crash is the next thing to look at if the 150-day gate fails; the agreed fallback is a larger founder pool (350–400), not a sense bias.
+- **Not done in Stage 1:** the 150-day multi-seed gate (Patrick decides when), any Stage 2 learning work.
 
 ## Open ideas (not started)
 

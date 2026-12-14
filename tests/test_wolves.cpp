@@ -160,8 +160,8 @@ TEST(creatures_sense_wolves_behind_them) {
     // stands behind it, out of sight, and the creature should still bolt.
     Genome g = still_creature(false);
     g.b_out[out::kThrust] = -10.0f;
-    g.w_direct[out::kThrust * kInputs + in::kWolfSector0 + 0] = 30.0f;
-    g.w_direct[out::kThrust * kInputs + in::kWolfSector0 + 4] = 30.0f;
+    g.set_direct(out::kThrust, in::kWolfSector0 + 0, 30.0f);
+    g.set_direct(out::kThrust, in::kWolfSector0 + 4, 30.0f);
     World w(arena());
     w.add_creature(g, {80, 80}, 0.0f, 1.0f);              // facing +x
     w.add_wolf(scripted_wolf(false), {74, 79}, 0.0f);     // behind it
@@ -202,8 +202,8 @@ TEST(wolves_do_not_outbreed_their_prey) {
 TEST(calls_are_heard_from_the_right_side) {
     // A listener that turns toward whichever ear hears more.
     Genome g = still_creature(false);
-    g.w_direct[out::kTurn * kInputs + in::kHearLeft] = 20.0f;
-    g.w_direct[out::kTurn * kInputs + in::kHearRight] = -20.0f;
+    g.set_direct(out::kTurn, in::kHearLeft, 20.0f);
+    g.set_direct(out::kTurn, in::kHearRight, -20.0f);
     Genome caller = still_creature(false);
     caller.b_out[out::kSignal] = 10.0f;
     caller.kin_tag = g.kin_tag;
@@ -229,16 +229,21 @@ TEST(calling_costs_energy) {
 TEST(kinship_falls_with_distance_in_the_family) {
     Rng rng(1);
     Config cfg;
+    uint32_t next = kHiddenId0;
     const Genome a = Genome::random(rng);
-    Genome child = a.mutated(rng, cfg), sib = a.mutated(rng, cfg);
+    Genome child = a.mutated(rng, cfg, next), sib = a.mutated(rng, cfg, next);
     Genome far = a;
-    for (int i = 0; i < 200; ++i) far = far.mutated(rng, cfg);
+    for (int i = 0; i < 200; ++i) far = far.mutated(rng, cfg, next);
     const Genome stranger = Genome::random(rng);
     CHECK(a.kinship(a) == 1.0f);
-    CHECK(a.kinship(child) > 0.75f);
+    // A child: clearly related (averaged, since any one draw can be unlucky).
+    float child_kin = 0.0f;
+    for (int k = 0; k < 20; ++k) child_kin += a.kinship(a.mutated(rng, cfg, next)) / 20.0f;
+    CHECK(child_kin > 0.75f);
+    (void)child;
     // Siblings: on average clearly related (any one pair can be unlucky).
     float sib_kin = 0.0f;
-    for (int k = 0; k < 20; ++k) sib_kin += a.mutated(rng, cfg).kinship(a.mutated(rng, cfg)) / 20.0f;
+    for (int k = 0; k < 20; ++k) sib_kin += a.mutated(rng, cfg, next).kinship(a.mutated(rng, cfg, next)) / 20.0f;
     CHECK(sib_kin > 0.5f);
     (void)sib;
     CHECK(a.kinship(far) < 0.3f);

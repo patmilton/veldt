@@ -8,7 +8,7 @@
 import Cocoa
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
     var window: NSWindow!
     var web: WKWebView!
     var server: Process?
@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         let config = WKWebViewConfiguration()
         web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = self
+        web.navigationDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 950),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Veldt"
@@ -42,7 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         startServer()
     }
 
-    func startServer() {
+    // fresh: start a new world (veldt_live --new keeps the old file as a
+    // unique backup first, and refuses if it cannot).
+    func startServer(fresh: Bool = false) {
         let bundle = Bundle.main
         guard let exe = bundle.url(forAuxiliaryExecutable: "veldt_live"),
               let viewer = bundle.resourceURL?.appendingPathComponent("viewer") else { return fail("veldt_live is missing from the app.") }
@@ -50,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         let p = Process()
         p.executableURL = exe
         p.arguments = ["--world", worldPath, "--port", String(port), "--no-open", "--exit-with-parent", "--viewer", viewer.path]
+            + (fresh ? ["--new"] : [])
         p.currentDirectoryURL = URL(fileURLWithPath: (worldPath as NSString).deletingLastPathComponent)
         let log = Pipe()
         p.standardOutput = log
@@ -92,7 +96,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
 
     func fail(_ message: String) {
         let esc = message.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-        web.loadHTMLString("<body style='font:15px -apple-system;background:#1d1f1c;color:#ccc;padding:40px'><pre style='white-space:pre-wrap'>\(esc)</pre></body>", baseURL: nil)
+        // A world file this build cannot read (for example one saved before
+        // v23): offer a new world. veldt_live keeps the old file as a backup.
+        let offer = message.contains("could not load")
+            ? "<p><a href='veldt-action://new-world' style='display:inline-block;padding:8px 14px;background:#c07a3c;color:#fff;border-radius:6px;text-decoration:none'>Start a new world</a> <span style='color:#999'>(the old file is kept as world-before-new.veldt)</span></p>"
+            : ""
+        web.loadHTMLString("<body style='font:15px -apple-system;background:#1d1f1c;color:#ccc;padding:40px'><pre style='white-space:pre-wrap'>\(esc)</pre>\(offer)</body>", baseURL: nil)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if action.request.url?.scheme == "veldt-action" {
+            decisionHandler(.cancel)
+            if action.request.url?.host == "new-world" && server == nil {
+                web.loadHTMLString("<body style='font:15px -apple-system;background:#1d1f1c;color:#ccc;padding:40px'>Starting a new world…</body>", baseURL: nil)
+                startServer(fresh: true)
+            }
+            return
+        }
+        decisionHandler(.allow)
     }
 
     // Stop veldt_live the way Ctrl-C does, so it saves the world, and wait for it.

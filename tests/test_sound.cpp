@@ -250,18 +250,20 @@ TEST(a_silent_learner_lays_no_traces_on_call_pitch_or_tone) {
         g.b_out[out::kThrust] = 0.5f;
         g.plasticity = 1.0f;
         for (int i = 0; i < kUsedInputs; ++i) {  // some links, so traces have something to follow
-            g.w_direct[static_cast<size_t>(out::kPitch * kInputs + i)] = 0.1f;
-            g.w_direct[static_cast<size_t>(out::kTone * kInputs + i)] = 0.1f;
+            g.set_direct(out::kPitch, i, 0.1f);
+            g.set_direct(out::kTone, i, 0.1f);
+            g.set_direct(out::kThrust, i, 0.001f);
         }
         w.add_creature(g, {80, 80}, 0.0f, 1.0f);
         w.run_ticks(300);
-        const Brain& b = w.creatures()[0].brain;
-        double pitch_tone = 0.0, thrust = 0.0;
-        for (int o : {out::kPitch, out::kTone}) {
-            for (int j = 0; j < kMaxHidden; ++j) pitch_tone += std::fabs(b.e_out[static_cast<size_t>(o * kMaxHidden + j)]);
-            for (int i = 0; i < kInputs; ++i) pitch_tone += std::fabs(b.e_direct[static_cast<size_t>(o * kInputs + i)]);
+        const Creature& c = w.creatures()[0];
+        const Brain& b = c.brain;
+        double pitch_tone = std::fabs(b.e_b[out::kPitch]) + std::fabs(b.e_b[out::kTone]), thrust = std::fabs(b.e_b[out::kThrust]);
+        for (int k = 0; k < c.genome.n_links; ++k) {
+            const uint32_t dst = c.genome.links[k].dst;
+            if (dst == output_id(out::kPitch) || dst == output_id(out::kTone)) pitch_tone += std::fabs(b.e[k]);
+            if (dst == output_id(out::kThrust)) thrust += std::fabs(b.e[k]);
         }
-        for (int i = 0; i < kInputs; ++i) thrust += std::fabs(b.e_direct[static_cast<size_t>(out::kThrust * kInputs + i)]);
         return std::pair<double, double>{pitch_tone, thrust};
     };
     const auto silent = traces(false), calling = traces(true);
@@ -270,10 +272,14 @@ TEST(a_silent_learner_lays_no_traces_on_call_pitch_or_tone) {
     CHECK(calling.first > 0.0);   // a caller's pitch and tone do get credit
 }
 
-TEST(learned_amount_averages_over_the_senses_that_exist) {
+TEST(learned_amount_averages_over_the_links_into_the_actions) {
+    Genome g;
+    g.add_node(kHiddenId0);
+    for (int i = 0; i < 20; ++i) g.set_direct(out::kThrust, i, 0.5f);
+    g.set_link(input_id(in::kBias), kHiddenId0, 1.0f);  // not into an action: never learns
+    g.set_link(kHiddenId0, output_id(out::kBite), 1.0f);
     Brain b;
-    for (int o = 0; o < kOutputs; ++o)
-        for (int i = 0; i < kUsedInputs; ++i) b.dw_direct[static_cast<size_t>(o * kInputs + i)] = 1.0f;
-    const float expect = static_cast<float>(kOutputs * kUsedInputs) / static_cast<float>(kOutputs * kMaxHidden + kOutputs * kUsedInputs);
-    CHECK(std::fabs(b.learned_amount() - expect) < 1e-5f);
+    for (int k = 0; k < g.n_links; ++k) b.dw[k] = 1.0f;
+    // 21 links into actions plus 10 drives, of which the 21 links are 1.
+    CHECK(std::fabs(b.learned_amount(g) - 21.0f / 31.0f) < 1e-5f);
 }

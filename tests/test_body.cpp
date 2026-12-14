@@ -169,7 +169,7 @@ TEST(grab_carries_a_stone_and_letting_go_throws_it) {
     World w2(cfg);
     w2.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
     Genome g = doing(0.8f, false, true);
-    g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;  // drop it as soon as it is held
+    g.set_direct(out::kGrab, in::kHeldHardness, -40.0f);  // drop it as soon as it is held
     w2.add_creature(g, {80, 80}, 0.0f, 0.8f);
     bool flew = false;
     for (int t = 0; t < 30; ++t) {
@@ -189,7 +189,7 @@ TEST(a_thrown_stone_hurts_a_wolf) {
     w.add_wolf(still, {86, 80}, 0.0f);
     w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
     Genome g = doing(0.8f, false, true);
-    g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;
+    g.set_direct(out::kGrab, in::kHeldHardness, -40.0f);
     w.add_creature(g, {80, 80}, 0.0f, 0.8f);
     w.run_ticks(30);
     CHECK(w.wolves()[0].health < cfg.wolf_health);
@@ -261,7 +261,7 @@ TEST(creature_does_not_immediately_regrab_its_own_thrown_stone) {
     World w(cfg);
     w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
     Genome g = doing(0.5f, false, true);
-    g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;  // drops immediately upon holding
+    g.set_direct(out::kGrab, in::kHeldHardness, -40.0f);  // drops immediately upon holding
     w.add_creature(g, {80, 80}, 0.0f, 0.8f);
     w.run_ticks(15);
     CHECK(!w.stats().empty());
@@ -296,7 +296,7 @@ TEST(a_thrown_stone_cracks_a_nut_into_food) {
     w.add_object(obj::kNut, {85.0f, 80});
     w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
     Genome g = doing(0.8f, false, true);
-    g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;  // throw as soon as it is held
+    g.set_direct(out::kGrab, in::kHeldHardness, -40.0f);  // throw as soon as it is held
     w.add_creature(g, {80, 80}, 0.0f, 0.8f);
     w.run_ticks(30);
     bool nut_left = false;
@@ -436,7 +436,7 @@ TEST(letting_go_while_still_sets_an_object_down) {
         World w(cfg);
         const uint64_t stone = w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
         Genome g = doing(0.0f, false, true);
-        g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;  // let go once held
+        g.set_direct(out::kGrab, in::kHeldHardness, -40.0f);  // let go once held
         w.add_creature(g, {80, 80}, 0.0f, 0.8f);
         bool moved_fast = false, was_held = false;
         for (int t = 0; t < 30; ++t) {
@@ -454,7 +454,7 @@ TEST(letting_go_while_still_sets_an_object_down) {
         World w(cfg);
         w.add_object(obj::kStone, {80 + 0.8f + 0.4f, 80});
         Genome g = doing(0.8f, false, true);
-        g.w_direct[out::kGrab * kInputs + in::kHeldHardness] = -40.0f;
+        g.set_direct(out::kGrab, in::kHeldHardness, -40.0f);
         w.add_creature(g, {80, 80}, 0.0f, 0.8f);
         w.run_ticks(30);
         CHECK(!w.stats().empty() && w.stats().back().throws == 1);

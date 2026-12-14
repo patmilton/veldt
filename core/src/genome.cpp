@@ -7,51 +7,37 @@ namespace veldt {
 
 namespace {
 
-template <size_t N>
-void fill_normal(std::array<float, N>& a, Rng& rng, float scale) {
-    for (auto& w : a) w = rng.normal() * scale;
-}
+float clamp_w(float w) { return std::clamp(w, -8.0f, 8.0f); }
 
-void mutate_weight(float& w, Rng& rng, const Config& cfg) {
-    if (rng.chance(cfg.mut_weight_prob)) w += rng.normal() * cfg.mut_weight_sigma;
-    if (rng.chance(cfg.mut_weight_reset_prob)) w = rng.normal() * 0.5f;
-    w = std::clamp(w, -8.0f, 8.0f);
-}
-
-template <size_t N>
-void mutate_array(std::array<float, N>& a, Rng& rng, const Config& cfg) {
-    for (auto& w : a) mutate_weight(w, rng, cfg);
-}
-
-// Weights laid out [row][kInputs]: only the senses that exist mutate; the
-// spare columns stay zero.
-template <size_t N>
-void mutate_input_rows(std::array<float, N>& a, Rng& rng, const Config& cfg) {
-    for (size_t r = 0; r < N / kInputs; ++r)
-        for (int i = 0; i < kUsedInputs; ++i) mutate_weight(a[r * kInputs + static_cast<size_t>(i)], rng, cfg);
-}
-
-template <size_t N>
-void zero_spare_inputs(std::array<float, N>& a) {
-    for (size_t r = 0; r < N / kInputs; ++r)
-        for (int i = kUsedInputs; i < kInputs; ++i) a[r * kInputs + static_cast<size_t>(i)] = 0.0f;
+void mutate_value(float& w, Rng& rng, float prob, float sigma, float reset_prob) {
+    if (rng.chance(prob)) w += rng.normal() * sigma;
+    if (rng.chance(reset_prob)) w = rng.normal() * 0.5f;
+    w = clamp_w(w);
 }
 
 float mutate_gene(float v, Rng& rng, float sigma, float lo, float hi) {
     return std::clamp(v * (1.0f + rng.normal() * sigma), lo, hi);
 }
 
-}  // namespace
+// Time constant of a new neuron: mostly instant (like the v17 founders), now
+// and then a slow memory, log-spread from 1 s to about 30 s at 30 Hz.
+float new_leak(Rng& rng) {
+    if (!rng.chance(0.2f)) return 1.0f;
+    const float fast = std::log(1.0f / 30.0f), slowest = std::log(1.0f / 900.0f);
+    return std::clamp(std::exp(fast + (slowest - fast) * rng.uniform()), 1.0f / 900.0f, 1.0f);
+}
 
-Genome Genome::random(Rng& rng, int hidden_count) {
-    Genome g;
-    fill_normal(g.w_in, rng, 0.5f);
-    fill_normal(g.w_rec, rng, 0.3f);
-    fill_normal(g.b_hidden, rng, 0.3f);
-    fill_normal(g.w_out, rng, 0.5f);
-    fill_normal(g.w_direct, rng, 0.5f);
-    fill_normal(g.b_out, rng, 0.3f);
-    g.hidden = std::clamp(hidden_count, kMinHidden, kMaxHidden);
+// A uniformly random possible link: any sense or hidden neuron to any hidden
+// neuron or action. Returns false when it already exists.
+bool random_link(const Genome& g, Rng& rng, uint32_t& src, uint32_t& dst) {
+    const int ns = kUsedInputs + g.hidden, nd = g.hidden + kOutputs;
+    const int a = rng.below(ns), b = rng.below(nd);
+    src = a < kUsedInputs ? input_id(a) : g.nodes[static_cast<size_t>(a - kUsedInputs)].id;
+    dst = b < g.hidden ? g.nodes[static_cast<size_t>(b)].id : output_id(b - g.hidden);
+    return g.find_link(src, dst) == nullptr;
+}
+
+void set_body_defaults(Genome& g, Rng& rng) {
     g.size = std::clamp(1.0f + rng.normal() * 0.05f, 0.5f, 2.0f);
     g.speed = std::clamp(1.0f + rng.normal() * 0.05f, 0.4f, 2.0f);
     g.vision = std::clamp(14.0f + rng.normal() * 1.0f, 6.0f, 24.0f);
@@ -59,42 +45,243 @@ Genome Genome::random(Rng& rng, int hidden_count) {
     for (auto& t : g.kin_tag) t = rng.normal() * 10.0f;  // unrelated to everyone
     g.coat = std::clamp(0.3f + rng.normal() * 0.05f, 0.0f, 1.5f);
     g.diet = std::clamp(0.2f + rng.normal() * 0.05f, 0.0f, 1.0f);
-    // Mostly fast founders (v17): about 80% of neurons are instant (leak 1),
-    // the rest log-spread slow memories from 1 s to about 30 s at 30 Hz
-    // (leak 1/30 .. 1/900). A brain of half-slow neurons acted sluggishly
-    // while a new world was being founded. Golden-ratio steps keep any prefix
-    // of neurons (the active ones) well mixed; a little jitter on top.
-    constexpr float kFastShare = 0.8f;
-    const float fast = std::log(1.0f / 30.0f), slowest = std::log(1.0f / 900.0f);
-    for (int j = 0; j < kMaxHidden; ++j) {
-        float u = static_cast<float>(j) * 0.6180340f + rng.range(-0.05f, 0.05f);
-        u -= std::floor(u);
-        float leak = 1.0f;
-        if (u >= kFastShare) leak = std::exp(fast + (slowest - fast) * (u - kFastShare) / (1.0f - kFastShare));
-        g.leak[static_cast<size_t>(j)] = std::clamp(leak, 1.0f / 900.0f, 1.0f);
-    }
     g.fov = std::clamp(2.4f * (1.0f + rng.normal() * 0.05f), 0.8f, 4.5f);
-    zero_spare_inputs(g.w_in);
-    zero_spare_inputs(g.w_direct);
+}
+
+// Keeps only hidden neurons that some link still touches.
+void prune_orphans(Genome& g) {
+    int keep = 0;
+    for (int j = 0; j < g.hidden; ++j) {
+        const uint32_t id = g.nodes[static_cast<size_t>(j)].id;
+        bool used = false;
+        for (int k = 0; k < g.n_links && !used; ++k) used = g.links[static_cast<size_t>(k)].src == id || g.links[static_cast<size_t>(k)].dst == id;
+        if (used) g.nodes[static_cast<size_t>(keep++)] = g.nodes[static_cast<size_t>(j)];
+    }
+    for (int j = keep; j < g.hidden; ++j) g.nodes[static_cast<size_t>(j)] = NodeGene{};
+    g.hidden = keep;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Editing
+// ---------------------------------------------------------------------------
+
+int Genome::node_index(uint32_t id) const {
+    int lo = 0, hi = hidden;
+    while (lo < hi) {
+        const int m = (lo + hi) / 2;
+        const uint32_t v = nodes[static_cast<size_t>(m)].id;
+        if (v == id) return m;
+        if (v < id) lo = m + 1; else hi = m;
+    }
+    return -1;
+}
+
+const LinkGene* Genome::find_link(uint32_t src, uint32_t dst) const {
+    const uint64_t key = (static_cast<uint64_t>(dst) << 32) | src;
+    int lo = 0, hi = n_links;
+    while (lo < hi) {
+        const int m = (lo + hi) / 2;
+        const uint64_t v = links[static_cast<size_t>(m)].key();
+        if (v == key) return &links[static_cast<size_t>(m)];
+        if (v < key) lo = m + 1; else hi = m;
+    }
+    return nullptr;
+}
+
+void Genome::index() {
+    hidden = std::clamp(hidden, 0, kMaxHidden);
+    n_links = std::clamp(n_links, 0, kMaxLinks);
+    // Nodes: sorted by id, valid ids only, no duplicates.
+    std::sort(nodes.begin(), nodes.begin() + hidden, [](const NodeGene& a, const NodeGene& b) { return a.id < b.id; });
+    int nn = 0;
+    for (int j = 0; j < hidden; ++j) {
+        const NodeGene& n = nodes[static_cast<size_t>(j)];
+        if (!is_hidden_id(n.id) || (nn > 0 && nodes[static_cast<size_t>(nn - 1)].id == n.id)) continue;
+        NodeGene v = n;
+        if (!(v.leak > 0.0f) || v.leak > 1.0f) v.leak = 1.0f;
+        nodes[static_cast<size_t>(nn++)] = v;
+    }
+    for (int j = nn; j < kMaxHidden; ++j) nodes[static_cast<size_t>(j)] = NodeGene{};
+    hidden = nn;
+    // Links: sorted by key, ends that exist, no duplicates.
+    std::sort(links.begin(), links.begin() + n_links, [](const LinkGene& a, const LinkGene& b) { return a.key() < b.key(); });
+    int nl = 0;
+    for (int k = 0; k < n_links; ++k) {
+        LinkGene l = links[static_cast<size_t>(k)];
+        if (nl > 0 && links[static_cast<size_t>(nl - 1)].key() == l.key()) continue;
+        if (is_input_id(l.src)) {
+            if (l.src >= static_cast<uint32_t>(kUsedInputs)) continue;
+            l.s = static_cast<uint16_t>(l.src);
+        } else if (is_hidden_id(l.src)) {
+            const int j = node_index(l.src);
+            if (j < 0) continue;
+            l.s = static_cast<uint16_t>(kInputs + j);
+        } else {
+            continue;  // outputs are never sources
+        }
+        if (is_output_id(l.dst)) {
+            l.d = static_cast<uint16_t>(kMaxHidden + static_cast<int>(l.dst - kOutputId0));
+        } else if (is_hidden_id(l.dst)) {
+            const int j = node_index(l.dst);
+            if (j < 0) continue;
+            l.d = static_cast<uint16_t>(j);
+        } else {
+            continue;  // senses are never targets
+        }
+        if (!std::isfinite(l.w)) l.w = 0.0f;
+        links[static_cast<size_t>(nl++)] = l;
+    }
+    for (int k = nl; k < kMaxLinks; ++k) links[static_cast<size_t>(k)] = LinkGene{};
+    n_links = nl;
+}
+
+bool Genome::set_link(uint32_t src, uint32_t dst, float w) {
+    const bool src_ok = (is_input_id(src) && src < static_cast<uint32_t>(kUsedInputs)) || (is_hidden_id(src) && node_index(src) >= 0);
+    const bool dst_ok = is_output_id(dst) || (is_hidden_id(dst) && node_index(dst) >= 0);
+    if (!src_ok || !dst_ok) return false;
+    for (int k = 0; k < n_links; ++k) {
+        auto& l = links[static_cast<size_t>(k)];
+        if (l.src == src && l.dst == dst) { l.w = w; return true; }
+    }
+    if (n_links >= kMaxLinks) return false;
+    LinkGene l;
+    l.src = src;
+    l.dst = dst;
+    l.w = w;
+    links[static_cast<size_t>(n_links++)] = l;
+    index();
+    return true;
+}
+
+bool Genome::remove_link(uint32_t src, uint32_t dst) {
+    for (int k = 0; k < n_links; ++k) {
+        if (links[static_cast<size_t>(k)].src != src || links[static_cast<size_t>(k)].dst != dst) continue;
+        for (int m = k; m + 1 < n_links; ++m) links[static_cast<size_t>(m)] = links[static_cast<size_t>(m + 1)];
+        --n_links;
+        index();
+        return true;
+    }
+    return false;
+}
+
+int Genome::add_node(uint32_t id, float bias, float leak) {
+    if (!is_hidden_id(id) || hidden >= kMaxHidden) return -1;
+    if (const int j = node_index(id); j >= 0) return j;
+    NodeGene n;
+    n.id = id;
+    n.bias = bias;
+    n.leak = leak;
+    nodes[static_cast<size_t>(hidden++)] = n;
+    index();
+    return node_index(id);
+}
+
+uint32_t Genome::max_node_id() const {
+    return hidden > 0 ? nodes[static_cast<size_t>(hidden - 1)].id : kHiddenId0 - 1;
+}
+
+int Genome::output_links() const {
+    int n = 0;
+    for (int k = 0; k < n_links; ++k) n += links[static_cast<size_t>(k)].to_output();
+    return n;
+}
+
+// ---------------------------------------------------------------------------
+// Evolution
+// ---------------------------------------------------------------------------
+
+Genome Genome::random(Rng& rng, const Config& cfg, uint32_t& next_node) {
+    Genome g;
+    set_body_defaults(g, rng);
+    const int nh = std::clamp(cfg.founder_hidden, 0, kMaxHidden);
+    for (int j = 0; j < nh; ++j) {
+        NodeGene n;
+        n.id = next_node++;
+        n.bias = rng.normal() * 0.3f;
+        n.leak = new_leak(rng);
+        g.nodes[static_cast<size_t>(g.hidden++)] = n;
+    }
+    for (auto& b : g.b_out) b = rng.normal() * cfg.founder_bias_sigma;
+    const int lo = std::max(0, cfg.founder_links_min), hi = std::max(lo, cfg.founder_links_max);
+    const int want = std::min(kMaxLinks, lo + rng.below(hi - lo + 1));
+    // Uniform over every possible (source, target) pair: draw until enough
+    // distinct ones are found (there are about a thousand to choose from).
+    for (int tries = 0; g.n_links < want && tries < 20 * want + 100; ++tries) {
+        uint32_t src = 0, dst = 0;
+        bool fresh = true;
+        {
+            const int ns = kUsedInputs + g.hidden, nd = g.hidden + kOutputs;
+            const int a = rng.below(ns), b = rng.below(nd);
+            src = a < kUsedInputs ? input_id(a) : g.nodes[static_cast<size_t>(a - kUsedInputs)].id;
+            dst = b < g.hidden ? g.nodes[static_cast<size_t>(b)].id : output_id(b - g.hidden);
+            for (int k = 0; k < g.n_links && fresh; ++k)
+                fresh = !(g.links[static_cast<size_t>(k)].src == src && g.links[static_cast<size_t>(k)].dst == dst);
+        }
+        const float w = rng.normal() * cfg.founder_weight_sigma;
+        if (!fresh) continue;
+        LinkGene l;
+        l.src = src;
+        l.dst = dst;
+        l.w = clamp_w(w);
+        g.links[static_cast<size_t>(g.n_links++)] = l;
+    }
+    g.index();
     return g;
+}
+
+Genome Genome::random(Rng& rng) {
+    static const Config cfg{};
+    uint32_t next = kHiddenId0;
+    return random(rng, cfg, next);
 }
 
 Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
     Genome c = a;
-    for (int j = 0; j < kMaxHidden; ++j) {
-        if (!rng.chance(0.5f)) continue;
-        for (int i = 0; i < kInputs; ++i) c.w_in[static_cast<size_t>(j * kInputs + i)] = b.w_in[static_cast<size_t>(j * kInputs + i)];
-        for (int k = 0; k < kMaxHidden; ++k) c.w_rec[static_cast<size_t>(j * kMaxHidden + k)] = b.w_rec[static_cast<size_t>(j * kMaxHidden + k)];
-        c.b_hidden[static_cast<size_t>(j)] = b.b_hidden[static_cast<size_t>(j)];
-        c.leak[static_cast<size_t>(j)] = b.leak[static_cast<size_t>(j)];
-        for (int o = 0; o < kOutputs; ++o) c.w_out[static_cast<size_t>(o * kMaxHidden + j)] = b.w_out[static_cast<size_t>(o * kMaxHidden + j)];
+    // Links: walk both sorted lists together.
+    c.n_links = 0;
+    int i = 0, j = 0;
+    auto push = [&](const LinkGene& l) {
+        if (c.n_links < kMaxLinks) c.links[static_cast<size_t>(c.n_links++)] = l;
+    };
+    while (i < a.n_links || j < b.n_links) {
+        const uint64_t ka = i < a.n_links ? a.links[static_cast<size_t>(i)].key() : ~0ull;
+        const uint64_t kb = j < b.n_links ? b.links[static_cast<size_t>(j)].key() : ~0ull;
+        if (ka == kb) {
+            push(rng.chance(0.5f) ? b.links[static_cast<size_t>(j)] : a.links[static_cast<size_t>(i)]);
+            ++i;
+            ++j;
+        } else if (ka < kb) {
+            if (rng.chance(0.5f)) push(a.links[static_cast<size_t>(i)]);
+            ++i;
+        } else {
+            if (rng.chance(0.5f)) push(b.links[static_cast<size_t>(j)]);
+            ++j;
+        }
     }
-    for (int o = 0; o < kOutputs; ++o) {
-        if (!rng.chance(0.5f)) continue;
-        for (int i = 0; i < kInputs; ++i) c.w_direct[static_cast<size_t>(o * kInputs + i)] = b.w_direct[static_cast<size_t>(o * kInputs + i)];
-        c.b_out[static_cast<size_t>(o)] = b.b_out[static_cast<size_t>(o)];
+    // Hidden neurons: those the kept links touch, lined up by id.
+    c.hidden = 0;
+    i = j = 0;
+    while (i < a.hidden || j < b.hidden) {
+        const uint32_t ia = i < a.hidden ? a.nodes[static_cast<size_t>(i)].id : ~0u;
+        const uint32_t ib = j < b.hidden ? b.nodes[static_cast<size_t>(j)].id : ~0u;
+        NodeGene n;
+        if (ia == ib) {
+            n = rng.chance(0.5f) ? b.nodes[static_cast<size_t>(j)] : a.nodes[static_cast<size_t>(i)];
+            ++i;
+            ++j;
+        } else if (ia < ib) {
+            n = a.nodes[static_cast<size_t>(i++)];
+        } else {
+            n = b.nodes[static_cast<size_t>(j++)];
+        }
+        bool used = false;
+        for (int k = 0; k < c.n_links && !used; ++k) used = c.links[static_cast<size_t>(k)].src == n.id || c.links[static_cast<size_t>(k)].dst == n.id;
+        if (used && c.hidden < kMaxHidden) c.nodes[static_cast<size_t>(c.hidden++)] = n;
     }
-    if (rng.chance(0.5f)) c.hidden = b.hidden;
+    for (int o = 0; o < kOutputs; ++o)
+        if (rng.chance(0.5f)) c.b_out[static_cast<size_t>(o)] = b.b_out[static_cast<size_t>(o)];
     if (rng.chance(0.5f)) c.size = b.size;
     if (rng.chance(0.5f)) c.speed = b.speed;
     if (rng.chance(0.5f)) c.vision = b.vision;
@@ -103,31 +290,47 @@ Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
     if (rng.chance(0.5f)) c.diet = b.diet;
     if (rng.chance(0.5f)) c.plasticity = b.plasticity;
     if (rng.chance(0.5f)) c.fov = b.fov;
-    for (size_t i = 0; i < c.kin_tag.size(); ++i) c.kin_tag[i] = 0.5f * (a.kin_tag[i] + b.kin_tag[i]);
+    for (size_t k = 0; k < c.kin_tag.size(); ++k) c.kin_tag[k] = 0.5f * (a.kin_tag[k] + b.kin_tag[k]);
+    c.index();  // drops links to a neuron that did not fit
     return c;
 }
 
-Genome Genome::mutated(Rng& rng, const Config& cfg) const {
+Genome Genome::mutated(Rng& rng, const Config& cfg, uint32_t& next_node) const {
     Genome c = *this;
-    mutate_input_rows(c.w_in, rng, cfg);
-    mutate_array(c.w_rec, rng, cfg);
-    mutate_array(c.b_hidden, rng, cfg);
-    mutate_array(c.w_out, rng, cfg);
-    mutate_input_rows(c.w_direct, rng, cfg);
-    mutate_array(c.b_out, rng, cfg);
-
-    if (rng.chance(cfg.mut_hidden_prob)) {
-        const int delta = rng.chance(0.5f) ? 1 : -1;
-        const int next = std::clamp(c.hidden + delta, kMinHidden, kMaxHidden);
-        if (next > c.hidden) {
-            // A newly switched-on neuron starts silent toward the outputs, so
-            // growing the brain is neutral until evolution finds a use for it.
-            const int j = next - 1;
-            for (int o = 0; o < kOutputs; ++o) c.w_out[static_cast<size_t>(o * kMaxHidden + j)] = 0.0f;
-            for (int k = 0; k < kMaxHidden; ++k) c.w_rec[static_cast<size_t>(k * kMaxHidden + j)] = 0.0f;
-        }
-        c.hidden = next;
+    const float p = cfg.mut_link_prob, sigma = cfg.mut_weight_sigma, reset = cfg.mut_weight_reset_prob;
+    for (int k = 0; k < c.n_links; ++k) mutate_value(c.links[static_cast<size_t>(k)].w, rng, p, sigma, reset);
+    // Time constants drift in log space (an instant neuron can slow down, a
+    // slow one can speed up), never slower than leak_slowest_s.
+    const float slowest = 1.0f / std::max(1.0f, cfg.leak_slowest_s * cfg.ticks_per_second);
+    for (int j = 0; j < c.hidden; ++j) {
+        auto& n = c.nodes[static_cast<size_t>(j)];
+        mutate_value(n.bias, rng, p, sigma, reset);
+        if (rng.chance(cfg.mut_weight_prob)) n.leak = std::clamp(n.leak * std::exp(rng.normal() * cfg.mut_leak_sigma), slowest, 1.0f);
     }
+    for (auto& b : c.b_out) mutate_value(b, rng, p, sigma, reset);
+
+    // Structure.
+    if (rng.chance(cfg.mut_add_link_prob) && c.n_links < kMaxLinks) {
+        uint32_t src = 0, dst = 0;
+        if (random_link(c, rng, src, dst)) c.set_link(src, dst, clamp_w(rng.normal() * cfg.mut_new_link_sigma));
+    }
+    if (rng.chance(cfg.mut_split_prob) && c.n_links > 0 && c.hidden < kMaxHidden && c.n_links + 1 < kMaxLinks) {
+        // A new neuron in the middle of a link: in at weight 1, out at the
+        // old weight, so the child acts much like the parent at first.
+        const LinkGene old = c.links[static_cast<size_t>(rng.below(c.n_links))];
+        const uint32_t id = next_node++;
+        const float leak = new_leak(rng);
+        c.remove_link(old.src, old.dst);
+        c.add_node(id, 0.0f, leak);
+        c.set_link(old.src, id, 1.0f);
+        c.set_link(id, old.dst, old.w);
+    }
+    if (rng.chance(cfg.mut_drop_link_prob) && c.n_links > 0) {
+        const LinkGene old = c.links[static_cast<size_t>(rng.below(c.n_links))];
+        c.remove_link(old.src, old.dst);
+    }
+    prune_orphans(c);
+    c.index();
 
     c.size = mutate_gene(size, rng, cfg.mut_body_sigma, 0.5f, 2.0f);
     c.speed = mutate_gene(speed, rng, cfg.mut_body_sigma, 0.4f, 2.0f);
@@ -138,50 +341,40 @@ Genome Genome::mutated(Rng& rng, const Config& cfg) const {
     c.coat = std::clamp(coat + rng.normal() * cfg.mut_body_sigma * 0.5f, 0.0f, 1.5f);
     c.diet = std::clamp(diet + rng.normal() * cfg.mut_body_sigma * 0.5f, 0.0f, 1.0f);
     c.plasticity = std::clamp(plasticity + rng.normal() * cfg.mut_body_sigma * 2.0f, 0.0f, 4.0f);
-    // v16: time constants drift in log space (an instant neuron can slow
-    // down, a slow one can speed up), and the sight cone widens or narrows.
-    const float slowest = 1.0f / std::max(1.0f, cfg.leak_slowest_s * cfg.ticks_per_second);
-    for (auto& l : c.leak)
-        if (rng.chance(cfg.mut_weight_prob)) l = std::clamp(l * std::exp(rng.normal() * cfg.mut_leak_sigma), slowest, 1.0f);
     c.fov = mutate_gene(fov, rng, cfg.mut_body_sigma, cfg.fov_min, cfg.fov_max);
     return c;
 }
 
 float Genome::distance(const Genome& o) const {
-    const int h = std::min(hidden, o.hidden);
-    double sum = 0.0;
-    size_t n = 0;
-    auto add = [&](float a, float b) { sum += std::fabs(a - b); ++n; };
-    for (int j = 0; j < h; ++j) {
-        for (int i = 0; i < kUsedInputs; ++i) {
-            const size_t k = static_cast<size_t>(j * kInputs + i);
-            add(w_in[k], o.w_in[k]);
-        }
-        for (int k2 = 0; k2 < h; ++k2) {
-            const size_t k = static_cast<size_t>(j * kMaxHidden + k2);
-            add(w_rec[k], o.w_rec[k]);
-        }
-        add(b_hidden[static_cast<size_t>(j)], o.b_hidden[static_cast<size_t>(j)]);
-        for (int oi = 0; oi < kOutputs; ++oi) {
-            const size_t k = static_cast<size_t>(oi * kMaxHidden + j);
-            add(w_out[k], o.w_out[k]);
+    // Links: the share the two do not share (NEAT's disjoint + excess) and
+    // the mean weight difference over those they do.
+    int i = 0, j = 0, apart = 0, shared = 0;
+    double wdiff = 0.0;
+    while (i < n_links || j < o.n_links) {
+        const uint64_t ka = i < n_links ? links[static_cast<size_t>(i)].key() : ~0ull;
+        const uint64_t kb = j < o.n_links ? o.links[static_cast<size_t>(j)].key() : ~0ull;
+        if (ka == kb) {
+            wdiff += std::fabs(links[static_cast<size_t>(i)].w - o.links[static_cast<size_t>(j)].w);
+            ++shared;
+            ++i;
+            ++j;
+        } else if (ka < kb) {
+            ++apart;
+            ++i;
+        } else {
+            ++apart;
+            ++j;
         }
     }
-    for (int oi = 0; oi < kOutputs; ++oi)
-        for (int i = 0; i < kUsedInputs; ++i) {
-            const size_t k = static_cast<size_t>(oi * kInputs + i);
-            add(w_direct[k], o.w_direct[k]);
-        }
-    for (size_t k = 0; k < b_out.size(); ++k) add(b_out[k], o.b_out[k]);
-    add(static_cast<float>(hidden) * 0.1f, static_cast<float>(o.hidden) * 0.1f);
-    add(size, o.size);
-    add(speed, o.speed);
-    add(vision * 0.1f, o.vision * 0.1f);
-    add(coat, o.coat);
-    add(diet, o.diet);
-    add(plasticity * 0.25f, o.plasticity * 0.25f);
-    add(fov * 0.25f, o.fov * 0.25f);
-    return n ? static_cast<float>(sum / static_cast<double>(n)) : 0.0f;
+    const float topo = static_cast<float>(apart) / static_cast<float>(std::max({n_links, o.n_links, 1}));
+    const float weights = shared ? static_cast<float>(wdiff / shared) : 0.0f;
+    float bias = 0.0f;
+    for (size_t k = 0; k < b_out.size(); ++k) bias += std::fabs(b_out[k] - o.b_out[k]);
+    bias /= static_cast<float>(b_out.size());
+    const float body = (std::fabs(size - o.size) + std::fabs(speed - o.speed) + 0.1f * std::fabs(vision - o.vision) +
+                        std::fabs(coat - o.coat) + std::fabs(diet - o.diet) + 0.25f * std::fabs(plasticity - o.plasticity) +
+                        0.25f * std::fabs(fov - o.fov)) / 7.0f;
+    return topo + 0.4f * weights + 0.2f * bias + body;
 }
 
 float Genome::kinship(const Genome& o) const {

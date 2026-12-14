@@ -7,11 +7,13 @@
 //               learn_explore=0.1 fire=0 food_rate_end=16
 //   threads=N   think on N threads (runtime only; the world is the same bit for bit)
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
+#include "veldt/assay.hpp"
 #include "veldt/world.hpp"
 using namespace veldt;
 
@@ -29,8 +31,12 @@ namespace {
     X(shade_cooling) X(thermal_comfort_reward) X(enclosure_warmth) X(heat_trap) \
     X(world_size) X(food_cold_keep) X(windfall_rate) X(fiber_rate) X(wear_warmth) X(wear_heat_hold) X(wear_cost) X(coat_band) X(coat_band_days) \
     X(pelt_rot_days) X(pelt_cure_days) X(pelt_wear_days) X(pelt_cured_days) X(lifespan_days) \
-    X(place_fade_days) X(place_drift) X(social_rate) X(social_adult) X(trace_leak_match) X(explore_while_holding)
-#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion) X(wearing) X(renewable_wood) X(stone_outcrops) X(place_memory) X(social_learning)
+    X(place_fade_days) X(place_drift) X(social_rate) X(social_adult) X(trace_leak_match) X(explore_while_holding) \
+    X(synapse_cost) X(mut_link_prob) X(mut_add_link_prob) X(mut_split_prob) X(mut_drop_link_prob) X(mut_new_link_sigma) \
+    X(founder_weight_sigma) X(founder_bias_sigma) X(wolf_reseed_interval_s) X(wolf_stomach_size) X(wolf_digest_s) \
+    X(wolf_full_slow) X(wolf_full_burn) X(wolf_home_fade_days)
+#define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion) X(wearing) X(renewable_wood) X(stone_outcrops) X(place_memory) X(social_learning) \
+    X(rain) X(tubers) X(carcasses) X(trampling) X(torpor) X(knapping) X(creature_combat)
 
 bool apply_override(Config& c, const std::string& kv) {
     const auto eq = kv.find('=');
@@ -44,6 +50,11 @@ bool apply_override(Config& c, const std::string& kv) {
     VELDT_BENCH_BOOLS(X)
 #undef X
     if (k == "hard_year_from_year") { c.hard_year_from_year = static_cast<int>(v); return true; }
+    if (k == "founder_links_min") { c.founder_links_min = static_cast<int>(v); return true; }
+    if (k == "founder_links_max") { c.founder_links_max = static_cast<int>(v); return true; }
+    if (k == "founder_hidden") { c.founder_hidden = static_cast<int>(v); return true; }
+    if (k == "min_wolves") { c.min_wolves = static_cast<int>(v); return true; }
+    if (k == "initial_creatures") { c.initial_creatures = static_cast<int>(v); return true; }
     return false;
 }
 }  // namespace
@@ -176,6 +187,38 @@ int main(int argc, char** argv) {
         const double k = std::max<size_t>(1, b - a);
         std::printf("          %d     %5.1f    %6.1f    %5.1f     %7.2f     %5.2f\n", t + 1, 100 * ho / k, nn ? 100 * nh / nn : -1.0,
                     100 * da / k, im / k, nl ? la / nl : -1.0);
+    }
+    // Stage 1 gate (v23): foraging skill alone, thirst deaths, how full and
+    // how saturated the brains are, species, and the wolves.
+    {
+        double deaths = 0, thirst = 0, wk = 0, wre = 0, belly = 0, home = 0; int bn = 0, hn = 0;
+        for (const auto& s : st) {
+            deaths += s.deaths; thirst += s.thirst_deaths; wk += s.wolf_kills; wre += s.wolf_reseeds;
+            if (s.wolves > 0) { belly += s.wolf_stomach; ++bn; }
+            if (s.wolves_near_home >= 0) { home += s.wolves_near_home; ++hn; }
+        }
+        double flat = 0, neurons = 0, links = 0; int maxl = 0;
+        for (const auto& cr : w.creatures()) {
+            for (int j = 0; j < cr.genome.hidden; ++j) { flat += std::fabs(cr.brain.h[static_cast<size_t>(j)]) > 0.99f; ++neurons; }
+            links += cr.genome.n_links;
+            maxl = std::max(maxl, cr.genome.n_links);
+        }
+        int big = 0;
+        for (const auto& sp : w.species()) big += sp.members >= 5;
+        AssaySummary a{};
+        if (!w.creatures().empty()) {
+            std::vector<Genome> gs;
+            const auto& cs = w.creatures();
+            const size_t m = std::min<size_t>(cs.size(), 40);
+            for (size_t i = 0; i < m; ++i) gs.push_back(cs[i * cs.size() / m].genome);
+            a = summarize_assay(gs, c);
+        }
+        const double pop = std::max<size_t>(1, w.creatures().size());
+        std::printf("  stage1: assay %.1f pellets/min (eating %.0f%%) | thirst deaths %.1f%% of %.0f | links mean %.1f max %d, hidden flat %.0f%% of %.0f "
+                    "| species>=5: %d | wolves now %zu, kills %.0f, edge arrivals %.0f, belly %.2f, near den %.0f%%\n",
+                    a.mean, 100.0 * a.share_eating, deaths > 0 ? 100.0 * thirst / deaths : 0.0, deaths, links / pop, maxl,
+                    neurons > 0 ? 100.0 * flat / neurons : 0.0, neurons, big, w.wolves().size(), wk, wre, bn ? belly / bn : 0.0,
+                    hn ? 100.0 * home / hn : -1.0);
     }
     // Longer-horizon brains (v16): genes at the last sample with creatures.
     for (size_t i = st.size(); i-- > 0;)

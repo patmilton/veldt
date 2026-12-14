@@ -542,7 +542,7 @@ void World::update_objects(float dt) {
                     const float r = kObjectRadius[o.kind] + kObjectRadius[t.kind];
                     if ((t.pos - o.pos).len2() > r * r) continue;
                     if (fire_n_ && rng_.chance(0.3f * std::min(1.0f, impact))) spark(o.pos);
-                    if (o.sharpness < 0.95f && rng_.chance(0.35f * std::min(1.0f, impact))) {
+                    if (cfg_.knapping && o.sharpness < 0.95f && rng_.chance(0.35f * std::min(1.0f, impact))) {
                         o.sharpness = std::min(0.95f, o.sharpness + 0.15f);
                         ++win_knaps_;
                     }

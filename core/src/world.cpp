@@ -74,7 +74,7 @@ World::World(const Config& cfg)
     init_trampling();
     for (int i = 0; i < cfg_.initial_food; ++i) add_food(random_food_position());
     for (int i = 0; i < cfg_.initial_creatures; ++i) {
-        const Genome g = Genome::random(rng_);
+        const Genome g = Genome::random(rng_, cfg_, next_node_id_);
         add_creature(g, {rng_.range(2.0f, s - 2.0f), rng_.range(2.0f, s - 2.0f)},
                      rng_.range(-kPi, kPi), 0.6f);
     }
@@ -906,6 +906,7 @@ std::optional<BrainSnapshot> World::inspect_brain(uint64_t id) const {
         BrainSnapshot snap;
         snap.id = c.id;
         snap.hidden = c.genome.hidden;
+        snap.links = c.genome.n_links;
         snap.inputs = sense(c, 0.0f, false);
         snap.hidden_act = c.brain.h;
         snap.act = c.act;
@@ -1390,6 +1391,20 @@ void World::think_wolf(Wolf& w) {
         x[win::kHearLeft] = std::tanh(hl);
         x[win::kHearRight] = std::tanh(hr);
     }
+    // Belly and den (v23).
+    x[win::kStomach] = w.stomach;
+    if (const float sal = w.home[2]; sal > 0.0f) {
+        const Vec2 d = Vec2{w.home[0], w.home[1]} - w.pos;
+        const float dist = std::sqrt(d.len2());
+        float lean = 0.0f;
+        if (dist > 0.5f) {
+            const float side = d.dot(left) / dist, ahead = d.dot(fwd) / dist;
+            lean = ahead > 0.0f ? side : (side >= 0.0f ? 1.0f : -1.0f);
+        }
+        x[win::kHomeLeft] = sal * 0.5f * (1.0f + lean);
+        x[win::kHomeRight] = sal * 0.5f * (1.0f - lean);
+        x[win::kHomeNear] = sal / (1.0f + dist / std::max(0.1f, cfg_.wolf_home_near));
+    }
     x[win::kEnergy] = w.energy / cfg_.wolf_capacity;
     x[win::kHealth] = w.health / cfg_.wolf_health;
     x[win::kHurt] = w.pain;
@@ -1405,8 +1420,10 @@ void World::think_wolf(Wolf& w) {
 void World::act_wolf(Wolf& w, float dt) {
     if (!w.alive) return;  // killed by creatures earlier this tick
     w.heading = wrap_angle(w.heading + w.act[wout::kTurn] * cfg_.wolf_turn_rate * dt);
+    // A full belly slows the chase (v23).
     const float target = w.act[wout::kThrust] * cfg_.wolf_max_speed * (in_water(w.pos) ? cfg_.wade_factor : 1.0f) *
-                         slope_factor(w.pos, Vec2::from_angle(w.heading));
+                         slope_factor(w.pos, Vec2::from_angle(w.heading)) *
+                         (1.0f - cfg_.wolf_full_slow * std::clamp(w.stomach, 0.0f, 1.0f));
     w.speed += (target - w.speed) * std::min(1.0f, 4.0f * dt);
     const Vec2 fwd = Vec2::from_angle(w.heading);
     bool hit = false;
@@ -1456,6 +1473,7 @@ void World::act_wolf(Wolf& w, float dt) {
                 best_z->alive = false;
                 drop_pelt(best_z->pos);  // what the wolves leave of it (v20)
                 w.energy = std::min(cfg_.wolf_capacity, w.energy + cfg_.grazer_kill_energy);
+                wolf_ate(w, cfg_.grazer_kill_energy);
                 ++w.kills;
                 ++win_grazers_caught_;
                 ++total_grazers_caught_;
@@ -1468,8 +1486,9 @@ void World::act_wolf(Wolf& w, float dt) {
             if (best->health <= 0.0f) {
                 best->alive = false;
                 best->killed_by_wolf = true;
-                w.energy = std::min(cfg_.wolf_capacity,
-                                    w.energy + cfg_.wolf_kill_energy * body_size(*best) * body_size(*best));
+                const float meal = cfg_.wolf_kill_energy * body_size(*best) * body_size(*best);
+                w.energy = std::min(cfg_.wolf_capacity, w.energy + meal);
+                wolf_ate(w, meal);
                 ++w.kills;
                 ++win_wolf_kills_;
                 ++total_wolf_kills_;
@@ -1496,13 +1515,38 @@ void World::act_wolf(Wolf& w, float dt) {
         pup.heading = rng_.range(-kPi, kPi);
         pup.energy = cfg_.wolf_child_energy * 0.9f;
         pup.health = cfg_.wolf_health;
+        // A pup's den is where it was born (v23).
+        pup.home = {pup.pos.x, pup.pos.y, cfg_.wolf_birth_salience};
         wolf_births_.push_back(pup);
     }
 }
 
+// A kill fills the belly and pulls the den toward the kill site (v23), with
+// the same weighted move as a creature's remembered places.
+void World::wolf_ate(Wolf& w, float energy) {
+    w.stomach = std::min(1.0f, w.stomach + energy / std::max(1.0f, cfg_.wolf_stomach_size));
+    const float sal = w.home[2], s = cfg_.wolf_kill_salience;
+    const float k = sal <= 0.0f ? 1.0f : s / (sal + s);
+    w.home[0] += (w.pos.x - w.home[0]) * k;
+    w.home[1] += (w.pos.y - w.home[1]) * k;
+    w.home[2] = std::max(sal, s);
+}
+
+void World::feed_wolf(uint64_t id, float energy) {
+    for (auto& w : wolves_)
+        if (w.id == id) wolf_ate(w, energy);
+}
+
 void World::metabolize_wolf(Wolf& w, float dt) {
     if (!w.alive) return;
-    w.energy -= (cfg_.wolf_metabolism + cfg_.wolf_move_cost * std::fabs(w.act[wout::kThrust])) * dt;
+    // Running on a full belly costs more (v23); the belly empties as it digests.
+    const float full = std::clamp(w.stomach, 0.0f, 1.0f);
+    w.energy -= (cfg_.wolf_metabolism + cfg_.wolf_move_cost * (1.0f + cfg_.wolf_full_burn * full) * std::fabs(w.act[wout::kThrust])) * dt;
+    w.stomach = std::max(0.0f, w.stomach - dt / std::max(1.0f, cfg_.wolf_digest_s));
+    if (w.home[2] > 0.0f) {
+        w.home[2] *= std::exp(-dt / std::max(1.0f, cfg_.wolf_home_fade_days * cfg_.seconds_per_day));
+        if (w.home[2] < 0.02f) w.home = {0.0f, 0.0f, 0.0f};
+    }
     w.health = std::min(cfg_.wolf_health, w.health + cfg_.wolf_regen * dt);
     if (fire_n_) {  // flames burn wolves too
         const float f = flames_at(w.pos, cfg_.wolf_radius);
@@ -1539,13 +1583,12 @@ void World::reseed_wolves(float dt) {
     // one wolf per 12 prey. Without it, a few surviving creatures in a world
     // that allows extinction were hunted down by wolves that kept arriving.
     const int floor = std::min(cfg_.min_wolves, static_cast<int>((creatures_.size() + grazers_.size()) / 12));
-    if (!wolves_active() || static_cast<int>(wolves_.size()) >= floor) {
-        wolf_reseed_timer_ = 0.0f;
-        return;
-    }
-    wolf_reseed_timer_ -= dt;
-    if (wolf_reseed_timer_ > 0.0f) return;
+    // v23: at most one wolf from the edge per wolf_reseed_interval_s, so a
+    // small band of creatures gets real breathing room between arrivals.
+    wolf_reseed_timer_ = std::max(0.0f, wolf_reseed_timer_ - dt);
+    if (!wolves_active() || static_cast<int>(wolves_.size()) >= floor || wolf_reseed_timer_ > 0.0f) return;
     wolf_reseed_timer_ = cfg_.wolf_reseed_interval_s;
+    ++win_wolf_reseeds_;
     WolfGenome g;
     uint32_t gen = 0;
     if (!wolf_hall_of_fame_.empty() && rng_.chance(0.8f)) {
@@ -1725,9 +1768,9 @@ void World::try_reproduce(Creature& c) {
     c.repro_cooldown_s = cfg_.repro_cooldown_s;
     ++c.children;
 
-    Genome child_genome = !cfg_.heredity ? Genome::random(rng_)
-                          : mate        ? Genome::cross(c.genome, mate->genome, rng_).mutated(rng_, cfg_)
-                                        : c.genome.mutated(rng_, cfg_);
+    Genome child_genome = !cfg_.heredity ? Genome::random(rng_, cfg_, next_node_id_)
+                          : mate        ? Genome::cross(c.genome, mate->genome, rng_).mutated(rng_, cfg_, next_node_id_)
+                                        : c.genome.mutated(rng_, cfg_, next_node_id_);
     Creature child;
     child.id = next_id_++;
     child.parent_id = c.id;
@@ -1836,7 +1879,7 @@ void World::metabolize(Creature& c, float dt) {
         const float cold = chill() * cfg_.winter_cold * curriculum() * (year_event_ == 2 ? 2.0f : 1.0f);
         cost *= 1.0f + cold;
     }
-    cost += cfg_.neuron_cost * static_cast<float>(g.hidden);
+    cost += cfg_.neuron_cost * static_cast<float>(g.hidden) + cfg_.synapse_cost * static_cast<float>(g.n_links);
     cost += vision_upkeep(g);
     cost += cfg_.move_cost * std::fabs(c.act[out::kThrust]) * g.speed * g.speed * bs;
     // Biting's effort eases in over the curriculum (v15): a new world's random
@@ -1883,10 +1926,10 @@ void World::reseed_if_needed() {
     uint32_t gen = 0;
     if (cfg_.heredity && !hall_of_fame_.empty() && rng_.chance(0.85f)) {
         const auto& e = hall_of_fame_[static_cast<size_t>(rng_.below(static_cast<int>(hall_of_fame_.size())))];
-        g = e.genome.mutated(rng_, cfg_);
+        g = e.genome.mutated(rng_, cfg_, next_node_id_);
         gen = e.generation + 1;
     } else {
-        g = Genome::random(rng_);
+        g = Genome::random(rng_, cfg_, next_node_id_);
     }
     const float s = cfg_.world_size;
     add_creature(g, {rng_.range(2.0f, s - 2.0f), rng_.range(2.0f, s - 2.0f)}, rng_.range(-kPi, kPi), 0.6f, gen);
@@ -2049,7 +2092,7 @@ void World::record_stats() {
             co += c.genome.coat;
             di += c.genome.diet;
             pl += c.genome.plasticity;
-            le += c.brain.learned_amount();
+            le += c.brain.learned_amount(c.genome);
             s.holding += c.held != 0;
         }
         const double n = static_cast<double>(creatures_.size());
@@ -2071,10 +2114,12 @@ void World::record_stats() {
         s.food_per_creature_min = static_cast<float>(static_cast<double>(win_eaten_) / minutes);
     }
     if (!creatures_.empty()) {
-        double gen = 0, hid = 0, size = 0, spd = 0, vis = 0, en = 0;
+        double gen = 0, hid = 0, size = 0, spd = 0, vis = 0, en = 0, links = 0, max_links = 0;
         for (const auto& c : creatures_) {
             gen += c.generation;
             hid += c.genome.hidden;
+            links += c.genome.n_links;
+            max_links = std::max(max_links, static_cast<double>(c.genome.n_links));
             size += c.genome.size;
             spd += c.genome.speed;
             vis += c.genome.vision;
@@ -2084,6 +2129,8 @@ void World::record_stats() {
         const double n = static_cast<double>(creatures_.size());
         s.mean_generation = static_cast<float>(gen / n);
         s.mean_hidden = static_cast<float>(hid / n);
+        s.mean_links = static_cast<float>(links / n);
+        s.max_links = static_cast<float>(max_links);
         s.mean_size = static_cast<float>(size / n);
         s.mean_speed = static_cast<float>(spd / n);
         s.mean_vision = static_cast<float>(vis / n);
@@ -2111,7 +2158,19 @@ void World::record_stats() {
         double g = 0;
         for (const auto& w : wolves_) g += w.generation;
         s.wolf_mean_generation = static_cast<float>(g / static_cast<double>(wolves_.size()));
+        double belly = 0.0;
+        int dens = 0, near = 0;
+        for (const auto& w : wolves_) {
+            belly += w.stomach;
+            if (w.home[2] <= 0.0f) continue;
+            ++dens;
+            near += (Vec2{w.home[0], w.home[1]} - w.pos).len2() < 30.0f * 30.0f;
+        }
+        s.wolf_stomach = static_cast<float>(belly / static_cast<double>(wolves_.size()));
+        s.wolves_near_home = dens ? static_cast<float>(near) / static_cast<float>(dens) : -1.0f;
     }
+    s.wolf_reseeds = win_wolf_reseeds_;
+    win_wolf_reseeds_ = 0;
     if (creatures_.size() > 1) {
         creature_hash_.build(creatures_.size(), [&](size_t i) { return creatures_[i].pos; });
         double total = 0.0, kin = 0.0;

@@ -16,8 +16,9 @@ namespace veldt {
 constexpr int kWolfSectors = 5;
 // Laid out for kWolfInputs senses, kWolfUsedInputs in use; spare columns
 // stay zero so a later sense needs no save-format change.
-constexpr int kWolfInputs = 20;
-constexpr int kWolfUsedInputs = 19;
+// 24 since v23 (stomach and home), 4 more than v22.
+constexpr int kWolfInputs = 24;
+constexpr int kWolfUsedInputs = 23;
 constexpr float kWolfScentRange = 40.0f;  // prey scent carries further than sight
 constexpr int kWolfHidden = 8;
 constexpr int kWolfOutputs = 3;
@@ -38,6 +39,13 @@ constexpr int kHeatLeft = 15;    // radiant heat of fire by side (v14)
 constexpr int kHeatRight = 16;
 constexpr int kHearLeft = 17;    // creature calls heard by side (v17), same carry as creatures hear
 constexpr int kHearRight = 18;
+// Ecological wolves (v23): how full the belly is (0 empty .. 1 gorged; a full
+// belly slows the wolf and makes running dearer, fading as it digests), and
+// the den it remembers (bearing by side and closeness, place-memory math).
+constexpr int kStomach = 19;
+constexpr int kHomeLeft = 20;
+constexpr int kHomeRight = 21;
+constexpr int kHomeNear = 22;
 }  // namespace win
 
 namespace wout {
@@ -66,6 +74,9 @@ struct WolfGenome {
     static void add_fire_instinct(WolfGenome& g);
     // Adds a small pull toward calls heard (v17).
     static void add_hearing_instinct(WolfGenome& g);
+    // Adds a weak pull toward the remembered den (v23), weaker than scent:
+    // wolves range around home unless prey draws them off.
+    static void add_home_instinct(WolfGenome& g);
     WolfGenome mutated(Rng& rng, const Config& cfg) const;
 };
 
@@ -97,6 +108,9 @@ struct Wolf {
     uint32_t kills = 0;
     uint32_t children = 0;
     bool alive = true;
+    // v23 (new fields go at the end).
+    float stomach = 0.0f;               // belly fullness 0..1, digests over Config::wolf_digest_s
+    std::array<float, 3> home{};        // den: x, y, salience (0 = none yet)
 };
 
 struct WolfHallOfFameEntry {

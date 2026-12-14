@@ -1,14 +1,27 @@
-// World save and load (clean v22 overhaul format).
+// World save and load (save format v23, chunked).
 //
-// Straight binary dump of trivially copyable structs with a header, version,
-// and layout fingerprint. Legacy v1-v21 converters were retired at v22 (they
-// remain in git history / backup-v21 if ever needed).
+// File: the magic, a u32 version, then chunks until one named "end":
+//   [u16 name length][name][u64 byte length][payload]
+// The loader reads every chunk into a table first and then looks up what it
+// knows by name. A chunk it does not find keeps the world's default, and one
+// it does not know is skipped, so later versions can add state without
+// breaking older saves. Plain structs (Config, Object, Tree, StatsSample,
+// wolves, ...) are stored with their size and read by prefix copy: new fields
+// go at the END of those structs. Genomes and brains are tagged records
+// (serial.hpp), stored link by link. A creature is its CreatureState block,
+// then its genome, then its brain.
+//
+// v22 and older saves (raw struct dumps) are not read: v23 replaced the
+// dense brains. The v22 code is on the `backup-v22` tag.
 
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <type_traits>
 
+#include "serial.hpp"
 #include "veldt/world.hpp"
 
 namespace veldt {
@@ -16,63 +29,74 @@ namespace veldt {
 namespace {
 
 constexpr char kMagic[8] = {'V', 'E', 'L', 'D', 'T', 'S', 'N', 'P'};
-constexpr uint32_t kVersion = 22;
+constexpr uint32_t kVersion = 23;
 
 static_assert(std::is_trivially_copyable_v<Config>);
+static_assert(std::is_trivially_copyable_v<CreatureState>);
 static_assert(std::is_trivially_copyable_v<Creature>);
 static_assert(std::is_trivially_copyable_v<Wolf>);
 static_assert(std::is_trivially_copyable_v<Grazer>);
 static_assert(std::is_trivially_copyable_v<Food>);
 static_assert(std::is_trivially_copyable_v<FoodPatch>);
-static_assert(std::is_trivially_copyable_v<HallOfFameEntry>);
 static_assert(std::is_trivially_copyable_v<WolfHallOfFameEntry>);
 static_assert(std::is_trivially_copyable_v<StatsSample>);
 static_assert(std::is_trivially_copyable_v<Object>);
 static_assert(std::is_trivially_copyable_v<Pond>);
 static_assert(std::is_trivially_copyable_v<Boulder>);
-static_assert(std::is_trivially_copyable_v<Species>);
 static_assert(std::is_trivially_copyable_v<Tree>);
 
-class Writer {
-public:
-    explicit Writer(std::ofstream& f) : f_(f) {}
-    template <class T>
-    void value(const T& v) { f_.write(reinterpret_cast<const char*>(&v), sizeof(T)); }
-    template <class T>
-    void vec(const std::vector<T>& v) {
-        value(static_cast<uint64_t>(v.size()));
-        if (!v.empty()) f_.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(sizeof(T) * v.size()));
-    }
-private:
-    std::ofstream& f_;
-};
-
-class Reader {
-public:
-    explicit Reader(std::ifstream& f) : f_(f) {}
-    template <class T>
-    bool value(T& v) { return static_cast<bool>(f_.read(reinterpret_cast<char*>(&v), sizeof(T))); }
-    template <class T>
-    bool vec(std::vector<T>& v) {
-        uint64_t n = 0;
-        if (!value(n) || n > (1ull << 28)) return false;
-        v.resize(static_cast<size_t>(n));
-        if (n == 0) return true;
-        return static_cast<bool>(f_.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(sizeof(T) * n)));
-    }
-private:
-    std::ifstream& f_;
-};
+// Wolves and grazers keep their small dense brains inside their structs. A
+// change to that brain's size would shift the fields after it, so the save
+// records it and refuses a mismatch rather than misreading.
+constexpr uint32_t wolf_brain_layout() {
+    return static_cast<uint32_t>(sizeof(WolfGenome) * 1000u + sizeof(WolfBrain) * 7u + kWolfInputs);
+}
 
 void set_error(std::string* error, const std::string& msg) {
     if (error) *error = msg;
 }
 
-uint32_t layout_v22() {
-    return static_cast<uint32_t>(sizeof(Config) * 31u + sizeof(Creature) * 7u + sizeof(Wolf) * 3u + sizeof(StatsSample) +
-                                 sizeof(Grazer) * 5u + sizeof(Object) * 11u + sizeof(Species) * 13u + sizeof(Food) * 17u +
-                                 sizeof(Tree) * 19u + sizeof(Pond) * 23u + sizeof(Boulder) * 29u);
-}
+// The world's plain counters and scalars, saved one chunk each by name.
+#define VELDT_WORLD_SCALARS(X)                                                                                       \
+    X(tick_) X(next_id_) X(next_node_id_) X(food_accumulator_) X(win_eaten_) X(win_creature_ticks_) X(win_births_)  \
+    X(win_two_parent_births_) X(year_event_) X(year_event_for_) X(win_deaths_) X(win_reseeds_) X(total_births_)     \
+    X(total_reseeds_) X(wolf_reseed_timer_) X(win_wolf_reseeds_) X(win_wolf_kills_) X(win_wolves_killed_)          \
+    X(total_wolf_kills_) X(total_wolves_killed_) X(grazer_reseed_timer_) X(win_grazers_caught_)                   \
+    X(win_grazers_hunted_) X(total_grazers_caught_) X(total_grazers_hunted_) X(next_species_)                    \
+    X(features_from_day_) X(fruit_accumulator_) X(win_thirst_deaths_) X(win_throws_) X(win_stone_hits_)            \
+    X(win_meat_eaten_) X(win_nuts_cracked_) X(win_nuts_smashed_) X(win_fruit_knocked_) X(win_knaps_)              \
+    X(win_butchered_) X(win_tubers_dug_) X(win_creature_fights_) X(win_creature_kills_) X(soil_n_) X(soil_timer_) \
+    X(wind_angle_) X(wind_strength_) X(win_sprouted_) X(win_trees_died_) X(win_drops_) X(win_cold_deaths_)        \
+    X(fire_n_) X(fire_timer_) X(win_cells_ignited_) X(win_lightning_fires_) X(win_spark_fires_) X(win_sparks_)    \
+    X(win_burn_deaths_) X(win_cooked_eaten_) X(win_seeds_carried_) X(win_nuts_roasted_) X(win_juvenile_deaths_)   \
+    X(win_nursed_) X(win_pelts_dropped_) X(win_death_age_s_) X(trail_n_) X(rain_) X(rain_timer_)
+
+// Plain vectors, saved one chunk each by name.
+#define VELDT_WORLD_VECTORS(X)                                                                                 \
+    X(food_) X(patches_) X(stats_) X(wolves_) X(wolf_hall_of_fame_) X(grazers_) X(grazer_hall_of_fame_) X(ponds_) \
+    X(boulders_) X(objects_) X(trees_) X(moisture_) X(fertility_) X(fuel_) X(flame_) X(trampling_)
+
+class FileOut {
+public:
+    explicit FileOut(std::ofstream& f) : f_(f) {}
+    void chunk(std::string_view name, const serial::Out& body) {
+        const auto len = static_cast<uint16_t>(name.size());
+        f_.write(reinterpret_cast<const char*>(&len), sizeof len);
+        f_.write(name.data(), static_cast<std::streamsize>(name.size()));
+        const auto n = static_cast<uint64_t>(body.buf.size());
+        f_.write(reinterpret_cast<const char*>(&n), sizeof n);
+        f_.write(body.buf.data(), static_cast<std::streamsize>(body.buf.size()));
+    }
+    template <class T>
+    void scalar(std::string_view name, const T& v) {
+        serial::Out o;
+        o.put(v);
+        chunk(name, o);
+    }
+
+private:
+    std::ofstream& f_;
+};
 
 }  // namespace
 
@@ -88,95 +112,60 @@ World::World(const Config& cfg, NoInit)
 bool World::save(const std::string& path, std::string* error) const {
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     if (!f) { set_error(error, "cannot open " + path + " for writing"); return false; }
-    Writer w(f);
     f.write(kMagic, sizeof kMagic);
-    w.value(kVersion);
-    w.value(layout_v22());
-    w.value(cfg_);
-    w.value(rng_.state());
-    w.value(rng_.increment());
-    w.value(tick_);
-    w.value(next_id_);
-    w.value(food_accumulator_);
-    w.value(win_eaten_);
-    w.value(win_creature_ticks_);
-    w.value(win_births_);
-    w.value(win_two_parent_births_);
-    w.value(year_event_);
-    w.value(year_event_for_);
-    w.value(win_deaths_);
-    w.value(win_reseeds_);
-    w.value(total_births_);
-    w.value(total_reseeds_);
-    w.value(wolf_reseed_timer_);
-    w.value(win_wolf_kills_);
-    w.value(win_wolves_killed_);
-    w.value(total_wolf_kills_);
-    w.value(total_wolves_killed_);
-    w.vec(creatures_);
-    w.vec(food_);
-    w.vec(patches_);
-    w.vec(hall_of_fame_);
-    w.vec(stats_);
-    w.vec(wolves_);
-    w.vec(wolf_hall_of_fame_);
-    w.value(grazer_reseed_timer_);
-    w.value(win_grazers_caught_);
-    w.value(win_grazers_hunted_);
-    w.value(total_grazers_caught_);
-    w.value(total_grazers_hunted_);
-    w.vec(grazers_);
-    w.vec(grazer_hall_of_fame_);
-    w.vec(ponds_);
-    w.vec(boulders_);
-    w.vec(objects_);
-    w.vec(species_);
-    w.value(next_species_);
-    w.value(features_from_day_);
-    w.value(fruit_accumulator_);
-    w.value(win_thirst_deaths_);
-    w.value(win_throws_);
-    w.value(win_stone_hits_);
-    w.value(win_meat_eaten_);
-    w.vec(trees_);
-    w.value(win_nuts_cracked_);
-    w.value(win_nuts_smashed_);
-    w.value(win_fruit_knocked_);
-    w.value(win_knaps_);
-    w.value(win_butchered_);
-    w.value(win_tubers_dug_);
-    w.value(win_creature_fights_);
-    w.value(win_creature_kills_);
-    w.value(soil_n_);
-    w.vec(moisture_);
-    w.vec(fertility_);
-    w.value(soil_timer_);
-    w.value(wind_angle_);
-    w.value(wind_strength_);
-    w.value(win_sprouted_);
-    w.value(win_trees_died_);
-    w.value(win_drops_);
-    w.value(win_cold_deaths_);
-    w.value(fire_n_);
-    w.vec(fuel_);
-    w.vec(flame_);
-    w.value(fire_timer_);
-    w.value(win_cells_ignited_);
-    w.value(win_lightning_fires_);
-    w.value(win_spark_fires_);
-    w.value(win_sparks_);
-    w.value(win_burn_deaths_);
-    w.value(win_cooked_eaten_);
-    w.value(win_seeds_carried_);
-    w.value(win_nuts_roasted_);
-    w.value(win_juvenile_deaths_);
-    w.value(win_nursed_);
-    w.value(win_pelts_dropped_);
-    w.value(win_death_age_s_);
-    w.value(trail_n_);
-    w.vec(trampling_);
-    w.value(rain_);
-    w.value(rain_timer_);
+    f.write(reinterpret_cast<const char*>(&kVersion), sizeof kVersion);
+    FileOut out(f);
+    {
+        serial::Out o;
+        serial::pod(o, cfg_);
+        out.chunk("config", o);
+    }
+    {
+        serial::Out o;
+        o.put(rng_.state());
+        o.put(rng_.increment());
+        out.chunk("rng", o);
+    }
+    out.scalar("wolf_brain_layout", wolf_brain_layout());
+#define VELDT_SAVE_SCALAR(name) out.scalar(#name, name);
+    VELDT_WORLD_SCALARS(VELDT_SAVE_SCALAR)
+#undef VELDT_SAVE_SCALAR
+#define VELDT_SAVE_VECTOR(name) { serial::Out o; serial::pod_vec(o, name); out.chunk(#name, o); }
+    VELDT_WORLD_VECTORS(VELDT_SAVE_VECTOR)
+#undef VELDT_SAVE_VECTOR
+    {
+        serial::Out o;
+        o.put(static_cast<uint64_t>(creatures_.size()));
+        for (const auto& c : creatures_) {
+            serial::pod(o, static_cast<const CreatureState&>(c));
+            serial::genome(o, c.genome);
+            serial::brain(o, c.brain, c.genome);
+        }
+        out.chunk("creatures_", o);
+    }
+    {
+        serial::Out o;
+        o.put(static_cast<uint64_t>(hall_of_fame_.size()));
+        for (const auto& e : hall_of_fame_) {
+            o.put(e.score);
+            o.put(e.generation);
+            serial::genome(o, e.genome);
+        }
+        out.chunk("hall_of_fame_", o);
+    }
+    {
+        serial::Out o;
+        o.put(static_cast<uint64_t>(species_.size()));
+        for (const auto& s : species_) {
+            o.put(s.id);
+            o.put(s.members);
+            o.put(s.born_day);
+            o.put(s.hue);
+            serial::genome(o, s.rep);
+        }
+        out.chunk("species_", o);
+    }
+    out.chunk("end", serial::Out{});
     if (!f) { set_error(error, "write failed for " + path); return false; }
     return true;
 }
@@ -184,59 +173,108 @@ bool World::save(const std::string& path, std::string* error) const {
 std::optional<World> World::load(const std::string& path, std::string* error) {
     std::ifstream f(path, std::ios::binary);
     if (!f) { set_error(error, "cannot open " + path); return std::nullopt; }
-    Reader r(f);
+    const std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    serial::In in(data.data(), data.size());
     char magic[8] = {};
-    f.read(magic, sizeof magic);
-    if (!f || std::memcmp(magic, kMagic, sizeof kMagic) != 0) { set_error(error, path + " is not a Veldt snapshot"); return std::nullopt; }
-    uint32_t version = 0, layout = 0;
-    if (!r.value(version) || version != kVersion) { set_error(error, "unsupported snapshot version (expected v22)"); return std::nullopt; }
-    if (!r.value(layout) || layout != layout_v22()) {
-        set_error(error, "snapshot was written by a different build of Veldt");
+    uint32_t version = 0;
+    if (!in.bytes(magic, sizeof magic) || std::memcmp(magic, kMagic, sizeof kMagic) != 0) {
+        set_error(error, path + " is not a Veldt snapshot");
         return std::nullopt;
     }
+    if (!in.get(version) || version < 23) {
+        set_error(error, "this world was saved by an older Veldt (save format v" + std::to_string(version) +
+                             "); v23 replaced the creatures' brains and cannot read it. Start a new world (the old file is kept)");
+        return std::nullopt;
+    }
+    if (version > kVersion) {
+        set_error(error, "this world was saved by a newer Veldt (save format v" + std::to_string(version) + ")");
+        return std::nullopt;
+    }
+    std::map<std::string, serial::In, std::less<>> chunks;
+    for (;;) {
+        uint16_t len = 0;
+        uint64_t n = 0;
+        std::string name;
+        if (!in.get(len)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+        name.assign(in.here(), std::min<size_t>(len, in.left()));
+        serial::In skip, body;
+        if (!in.view(len, skip) || !in.get(n) || n > in.left() || !in.view(static_cast<size_t>(n), body)) {
+            set_error(error, "truncated snapshot");
+            return std::nullopt;
+        }
+        if (name == "end") break;
+        chunks[name] = body;
+    }
+    auto chunk = [&](std::string_view name) -> serial::In* {
+        auto it = chunks.find(name);
+        return it == chunks.end() ? nullptr : &it->second;
+    };
+    auto corrupt = [&](const std::string& what) {
+        set_error(error, "corrupt snapshot (" + what + ")");
+        return std::nullopt;
+    };
 
     Config cfg;
-    if (!r.value(cfg)) { set_error(error, "truncated snapshot"); return std::nullopt; }
+    if (serial::In* c = chunk("config"); !c || !serial::pod(*c, cfg)) return corrupt("config");
+    if (serial::In* c = chunk("wolf_brain_layout")) {
+        uint32_t layout = 0;
+        if (!c->get(layout) || layout != wolf_brain_layout()) {
+            set_error(error, "this world's wolves were saved by a build of Veldt with a different wolf brain");
+            return std::nullopt;
+        }
+    }
 
     World w(cfg, NoInit{});
     uint64_t rng_state = 0, rng_inc = 0;
-    bool ok = r.value(rng_state) && r.value(rng_inc) && r.value(w.tick_) && r.value(w.next_id_) &&
-              r.value(w.food_accumulator_) && r.value(w.win_eaten_) && r.value(w.win_creature_ticks_) &&
-              r.value(w.win_births_) && r.value(w.win_two_parent_births_) &&
-              r.value(w.year_event_) && r.value(w.year_event_for_) &&
-              r.value(w.win_deaths_) && r.value(w.win_reseeds_) && r.value(w.total_births_) &&
-              r.value(w.total_reseeds_) && r.value(w.wolf_reseed_timer_) && r.value(w.win_wolf_kills_) &&
-              r.value(w.win_wolves_killed_) && r.value(w.total_wolf_kills_) && r.value(w.total_wolves_killed_) &&
-              r.vec(w.creatures_) && r.vec(w.food_) && r.vec(w.patches_) && r.vec(w.hall_of_fame_) &&
-              r.vec(w.stats_) && r.vec(w.wolves_) && r.vec(w.wolf_hall_of_fame_) &&
-              r.value(w.grazer_reseed_timer_) && r.value(w.win_grazers_caught_) && r.value(w.win_grazers_hunted_) &&
-              r.value(w.total_grazers_caught_) && r.value(w.total_grazers_hunted_) && r.vec(w.grazers_) &&
-              r.vec(w.grazer_hall_of_fame_) && r.vec(w.ponds_) && r.vec(w.boulders_) && r.vec(w.objects_) &&
-              r.vec(w.species_) && r.value(w.next_species_) && r.value(w.features_from_day_) &&
-              r.value(w.fruit_accumulator_) && r.value(w.win_thirst_deaths_) && r.value(w.win_throws_) &&
-              r.value(w.win_stone_hits_) && r.value(w.win_meat_eaten_) && r.vec(w.trees_) &&
-              r.value(w.win_nuts_cracked_) && r.value(w.win_nuts_smashed_) && r.value(w.win_fruit_knocked_) &&
-              r.value(w.win_knaps_) && r.value(w.win_butchered_) && r.value(w.win_tubers_dug_) &&
-              r.value(w.win_creature_fights_) && r.value(w.win_creature_kills_) &&
-              r.value(w.soil_n_) && r.vec(w.moisture_) && r.vec(w.fertility_) && r.value(w.soil_timer_) &&
-              r.value(w.wind_angle_) && r.value(w.wind_strength_) && r.value(w.win_sprouted_) &&
-              r.value(w.win_trees_died_) && r.value(w.win_drops_) && r.value(w.win_cold_deaths_) &&
-              r.value(w.fire_n_) && r.vec(w.fuel_) && r.vec(w.flame_) && r.value(w.fire_timer_) &&
-              r.value(w.win_cells_ignited_) && r.value(w.win_lightning_fires_) && r.value(w.win_spark_fires_) &&
-              r.value(w.win_sparks_) && r.value(w.win_burn_deaths_) && r.value(w.win_cooked_eaten_) &&
-              r.value(w.win_seeds_carried_) && r.value(w.win_nuts_roasted_) &&
-              r.value(w.win_juvenile_deaths_) && r.value(w.win_nursed_) &&
-              r.value(w.win_pelts_dropped_) && r.value(w.win_death_age_s_) &&
-              r.value(w.trail_n_) && r.vec(w.trampling_) && r.value(w.rain_) && r.value(w.rain_timer_);
+    if (serial::In* c = chunk("rng"); !c || !c->get(rng_state) || !c->get(rng_inc)) return corrupt("rng");
+#define VELDT_LOAD_SCALAR(name)                                                                  \
+    if (serial::In* c = chunk(#name)) {                                                          \
+        if (c->left() != sizeof(w.name) || !c->get(w.name)) return corrupt(#name);               \
+    }
+    VELDT_WORLD_SCALARS(VELDT_LOAD_SCALAR)
+#undef VELDT_LOAD_SCALAR
+#define VELDT_LOAD_VECTOR(name) \
+    if (serial::In* c = chunk(#name); c && !serial::pod_vec(*c, w.name)) return corrupt(#name);
+    VELDT_WORLD_VECTORS(VELDT_LOAD_VECTOR)
+#undef VELDT_LOAD_VECTOR
+    if (serial::In* c = chunk("creatures_")) {
+        uint64_t n = 0;
+        if (!c->get(n) || n > (1u << 24)) return corrupt("creatures");
+        w.creatures_.assign(static_cast<size_t>(n), Creature{});
+        for (auto& cr : w.creatures_) {
+            CreatureState st;
+            if (!serial::pod(*c, st) || !serial::genome(*c, cr.genome) || !serial::brain(*c, cr.brain)) return corrupt("creature");
+            static_cast<CreatureState&>(cr) = st;
+        }
+    }
+    if (serial::In* c = chunk("hall_of_fame_")) {
+        uint64_t n = 0;
+        if (!c->get(n) || n > (1u << 20)) return corrupt("hall of fame");
+        w.hall_of_fame_.assign(static_cast<size_t>(n), HallOfFameEntry{});
+        for (auto& e : w.hall_of_fame_)
+            if (!c->get(e.score) || !c->get(e.generation) || !serial::genome(*c, e.genome)) return corrupt("hall of fame");
+    }
+    if (serial::In* c = chunk("species_")) {
+        uint64_t n = 0;
+        if (!c->get(n) || n > (1u << 20)) return corrupt("species");
+        w.species_.assign(static_cast<size_t>(n), Species{});
+        for (auto& s : w.species_)
+            if (!c->get(s.id) || !c->get(s.members) || !c->get(s.born_day) || !c->get(s.hue) || !serial::genome(*c, s.rep))
+                return corrupt("species");
+    }
+
     const size_t soil_cells = static_cast<size_t>(std::max(0, w.soil_n_) * std::max(0, w.soil_n_));
     const size_t fire_cells = static_cast<size_t>(std::max(0, w.fire_n_) * std::max(0, w.fire_n_));
     const size_t trail_cells = static_cast<size_t>(std::max(0, w.trail_n_) * std::max(0, w.trail_n_));
-    if (ok && (w.moisture_.size() != soil_cells || w.fertility_.size() != soil_cells ||
-               w.fuel_.size() != fire_cells || w.flame_.size() != fire_cells ||
-               w.trampling_.size() != trail_cells)) {
-        ok = false;
-    }
-    if (!ok) { set_error(error, "truncated or corrupt snapshot"); return std::nullopt; }
+    if (w.moisture_.size() != soil_cells || w.fertility_.size() != soil_cells || w.fuel_.size() != fire_cells ||
+        w.flame_.size() != fire_cells || w.trampling_.size() != trail_cells)
+        return corrupt("grid sizes");
+    // Never hand out a hidden-neuron id that is already in use.
+    uint32_t top = kHiddenId0;
+    for (const auto& c : w.creatures_) top = std::max(top, c.genome.max_node_id() + 1);
+    for (const auto& e : w.hall_of_fame_) top = std::max(top, e.genome.max_node_id() + 1);
+    for (const auto& s : w.species_) top = std::max(top, s.rep.max_node_id() + 1);
+    w.next_node_id_ = std::max(w.next_node_id_, top);
     w.rng_.restore(rng_state, rng_inc);
     w.rebuild_fire_sources();
     return w;

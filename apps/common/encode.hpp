@@ -21,7 +21,7 @@ inline int q(float v, float scale) { return static_cast<int>(std::lround(v * sca
 inline const char* creature_fields() {
     return "[\"id\",\"x10\",\"y10\",\"heading100\",\"radius100\",\"hue\",\"energy_pct\",\"generation\",\"flags\","
            "\"age_days100\",\"food_eaten\",\"children\",\"hidden\",\"vision10\",\"speed10\",\"turn100\",\"parent\",\"health_pct\",\"pain100\",\"parent2\",\"mates\","
-           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\",\"pitch100\",\"tone100\",\"worn_kind\",\"wetness100\",\"torpor100\"]";
+           "\"hydration_pct\",\"temp100\",\"fat_pct\",\"stamina_pct\",\"coat100\",\"diet100\",\"species\",\"held_kind\",\"family\",\"plasticity100\",\"learned1000\",\"fov100\",\"sight10\",\"memory100\",\"slow_pct\",\"pitch100\",\"tone100\",\"worn_kind\",\"wetness100\",\"torpor100\",\"links\"]";
 }
 
 inline const char* wolf_fields() {
@@ -58,7 +58,7 @@ inline std::string frame(const World& w) {
           << q(c.pain, 100) << ',' << c.parent2_id << ',' << c.mates << ',' << q(c.hydration, 100) << ','
           << q(c.body_temp, 100) << ',' << q(fat_cap > 0.0f ? c.fat / fat_cap : 0.0f, 100) << ',' << q(c.stamina, 100)
           << ',' << q(c.genome.coat, 100) << ',' << q(c.genome.diet, 100) << ',' << c.species << ',' << held_kind << ',' << static_cast<int>(c.family)
-          << ',' << q(c.genome.plasticity, 100) << ',' << q(c.brain.learned_amount(), 1000);
+          << ',' << q(c.genome.plasticity, 100) << ',' << q(c.brain.learned_amount(c.genome), 1000);
         float mem = 0.0f;
         int slow = 0;
         for (int j = 0; j < c.genome.hidden; ++j) {
@@ -69,7 +69,7 @@ inline std::string frame(const World& w) {
         const int nh = std::max(1, c.genome.hidden);
         s << ',' << q(c.genome.fov, 100) << ',' << q(w.sight_range(c.genome), 10) << ',' << q(mem / static_cast<float>(nh), 100)
           << ',' << q(static_cast<float>(slow) / static_cast<float>(nh), 100) << ',' << q(c.act[out::kPitch], 100) << ',' << q(c.act[out::kTone], 100)
-          << ',' << worn_kind << ',' << q(c.wetness, 100) << ',' << q(c.torpor, 100);
+          << ',' << worn_kind << ',' << q(c.wetness, 100) << ',' << q(c.torpor, 100) << ',' << c.genome.n_links;
     }
     s << "],\"f\":[";
     first = true;
@@ -236,6 +236,11 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("mean_generation", [](const StatsSample& x) { return std::round(x.mean_generation * 10) / 10; });
     series("max_generation", [](const StatsSample& x) { return x.max_generation; });
     series("mean_hidden", [](const StatsSample& x) { return std::round(x.mean_hidden * 100) / 100; });
+    series("mean_links", [](const StatsSample& x) { return std::round(x.mean_links * 10) / 10; });
+    series("max_links", [](const StatsSample& x) { return x.max_links; });
+    series("wolf_stomach", [](const StatsSample& x) { return std::round(x.wolf_stomach * 100) / 100; });
+    series("wolf_reseeds", [](const StatsSample& x) { return x.wolf_reseeds; });
+    series("wolves_near_home", [](const StatsSample& x) { return x.wolves_near_home < 0 ? -1.0f : std::round(x.wolves_near_home * 1000) / 10; });
     series("mean_size", [](const StatsSample& x) { return std::round(x.mean_size * 1000) / 1000; });
     series("mean_speed", [](const StatsSample& x) { return std::round(x.mean_speed * 1000) / 1000; });
     series("mean_vision", [](const StatsSample& x) { return std::round(x.mean_vision * 100) / 100; });
@@ -448,7 +453,7 @@ inline std::string assay_summary(const AssaySummary& a) {
 
 inline std::string brain(const BrainSnapshot& b) {
     std::ostringstream s;
-    s << "{\"id\":" << b.id << ",\"hidden\":" << b.hidden << ",\"in\":[";
+    s << "{\"id\":" << b.id << ",\"hidden\":" << b.hidden << ",\"links\":" << b.links << ",\"in\":[";
     for (int i = 0; i < kUsedInputs; ++i) s << (i ? "," : "") << q(b.inputs[static_cast<size_t>(i)], 100);
     s << "],\"h\":[";
     for (int j = 0; j < b.hidden; ++j) s << (j ? "," : "") << q(b.hidden_act[static_cast<size_t>(j)], 100);

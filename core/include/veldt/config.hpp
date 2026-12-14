@@ -136,6 +136,9 @@ struct Config {
     float energy_capacity = 100.0f;   // at size gene 1 (scales with size^2)
     float base_metabolism = 1.0f;     // energy/s at size 1 (scales with size^1.5)
     float neuron_cost = 0.004f;       // energy/s per active hidden neuron (was 0.015)
+    // v23: every link in the brain costs a little upkeep, so links that do
+    // nothing useful are pruned by selection rather than by a decay rule.
+    float synapse_cost = 0.0015f;     // energy/s per link
     float vision_cost = 0.01f;        // energy/s per unit of vision range
     float move_cost = 0.8f;           // energy/s at full thrust, size 1, speed 1
     float bite_cost = 0.30f;          // energy/s while biting (0.1, then 0.55 until v16); biting also slows you
@@ -169,9 +172,11 @@ struct Config {
     // min_wolves around so neither side wipes the other out for good.
     bool  wolves_enabled = true;
     float wolves_from_day = 3.0f;
-    int   min_wolves = 7;
+    // v23 ecological wolves: only a small floor comes in from the edge, and
+    // slowly; any more must be born to wolves that hunted well.
+    int   min_wolves = 2;
     int   max_wolves = 22;
-    float wolf_reseed_interval_s = 5.0f;
+    float wolf_reseed_interval_s = 180.0f;  // 1.5 days (was 5 s)
     float wolf_radius = 1.1f;
     float wolf_max_speed = 5.5f;      // creatures top out near 5, so a chase is close
     float wolf_turn_rate = 2.5f;      // but wolves turn more slowly
@@ -241,11 +246,25 @@ struct Config {
     float mate_energy_fraction = 0.5f;  // a partner pays half, so it needs only this share of capacity
 
     // --- Mutation ---------------------------------------------------------
-    float mut_weight_prob = 0.05f;    // chance each weight is nudged
+    float mut_weight_prob = 0.05f;    // wolves' and grazers' weights; time constants (per neuron)
     float mut_weight_sigma = 0.3f;
     float mut_weight_reset_prob = 0.005f;
-    float mut_hidden_prob = 0.05f;    // chance hidden count changes by +-1
     float mut_body_sigma = 0.05f;
+    // Sparse growing brains (v23). Per child: each existing link and bias is
+    // nudged with mut_link_prob (sigma mut_weight_sigma); then, each with its
+    // own chance, one new link between any sense or neuron and any neuron or
+    // action, one link split by a new hidden neuron, one link dropped.
+    float mut_link_prob = 0.2f;
+    float mut_add_link_prob = 0.25f;
+    float mut_split_prob = 0.03f;
+    float mut_drop_link_prob = 0.15f;
+    float mut_new_link_sigma = 0.5f;  // weight of a new link
+    // Founders (v23): uniform random links, no sense or action favoured.
+    int   founder_links_min = 25;
+    int   founder_links_max = 30;
+    int   founder_hidden = 0;          // hidden neurons a founder starts with
+    float founder_weight_sigma = 1.0f;
+    float founder_bias_sigma = 0.6f;   // output biases (0.3 for the dense v22 brains)
 
     // --- Stats ------------------------------------------------------------
     int stats_interval_ticks = 300;   // one sample every 10 simulated seconds
@@ -621,7 +640,7 @@ struct Config {
     float torch_burn_dps = 18.0f;
     // Desire paths (trampling): repeated footsteps clear grass fuel (camp
     // firebreaks) and give faster footing along worn trails.
-    bool  trampling = true;
+    bool  trampling = false;   // v23: off by default (v22 extra)
     float trample_rate = 0.025f;      // wear added per unit walked
     float trample_regrow = 0.007f;    // recovery per second on lush ground
     float trail_speed_bonus = 0.18f;  // top-speed boost on fully worn trails
@@ -629,7 +648,7 @@ struct Config {
     // chill until dried by sun, wind or fire), damp exposed flames while
     // sheltered/alcove fires survive, refill soil moisture, and cured pelts
     // shed rain. Droughts shrink ponds.
-    bool  rain = true;
+    bool  rain = false;   // v23: off by default (v22 extra)
     float rain_rate = 0.6f;           // expected storms per simulated day
     float rain_duration_s = 35.0f;    // mean storm length, seconds
     float wet_chill = 0.35f;          // target temp drop when soaked in wind
@@ -638,21 +657,42 @@ struct Config {
     float drought_pond_shrink = 0.32f; // share of pond radius lost in droughts
     // Toolmaking (sharpness), carcasses, smoke-curing and buried tubers (v22).
     float sharp_bite_bonus = 0.9f;     // extra melee/thrown damage share at full sharpness
-    bool  carcasses = true;            // kills leave a heavy butcherable carcass
+    bool  carcasses = false;           // kills leave a heavy butcherable carcass (v23: off by default)
     float carcass_rot_days = 1.2f;     // how long an unbutchered carcass lasts
     float meat_chunk_energy = 55.0f;   // carryable meat haunch energy (before diet/cooking)
     float cure_days = 15.0f;           // lifespan of smoke/dry-cured meat, fruit and tubers
-    bool  tubers = true;               // fertile ground hides diggable roots
+    bool  tubers = false;   // v23: off by default (v22 extra)               // fertile ground hides diggable roots
     float dig_rate = 0.06f;            // tubers unearthed per second with a digging tool on rich soil
     float tuber_energy = 35.0f;        // raw tuber plant calories
     float tuber_cook_bonus = 0.7f;     // extra calorie share when roasted
     // Biological play, winter torpor and non-kin conflict (v22).
     float play_explore_tau = 2.0f;     // sustained exploration drift (s) for safe, well-fed juveniles (0 = off)
-    bool  torpor = true;               // deep rest when sheltered/warm: low burn, slow wake-up & dulled awareness
+    bool  torpor = false;   // v23: off by default (v22 extra)               // deep rest when sheltered/warm: low burn, slow wake-up & dulled awareness
     float torpor_factor = 0.18f;       // metabolism share at full torpor (vs rest_factor 0.5)
     float torpor_ramp_s = 8.0f;        // seconds of sheltered rest to reach full torpor
     bool  creature_combat = false;     // off by default: low-kinship biting deals damage & knockback
     float combat_kinship = 0.35f;      // kinship below which biting hurts an unrelated creature
+
+    // --- Cognitive Core, Stage 1 (save format v23) ------------------------
+    // v22 extras behind switches (all default OFF in v23 until the new brains
+    // beat the core sandbox): rain, tubers, carcasses (above), trampling,
+    // torpor, and knapping (stone-on-stone sharpening).
+    bool  knapping = false;
+    // Ecological wolves: a kill fills the belly (wolf_stomach_size energy is
+    // a full belly). A full belly slows the wolf (top speed x (1 -
+    // wolf_full_slow x fullness)) and makes running dearer (move cost x (1 +
+    // wolf_full_burn x fullness)); it empties over wolf_digest_s. No rule
+    // tells a wolf to stop hunting: it can sense its belly (win::kStomach).
+    float wolf_stomach_size = 150.0f;
+    float wolf_digest_s = 90.0f;
+    float wolf_full_slow = 0.45f;
+    float wolf_full_burn = 1.0f;
+    // A loose home: a wolf remembers a den (where it was born, pulled toward
+    // where it kills), fading over wolf_home_fade_days unless refreshed.
+    float wolf_home_fade_days = 4.0f;
+    float wolf_home_near = 15.0f;       // distance at which the closeness sense halves
+    float wolf_birth_salience = 0.6f;
+    float wolf_kill_salience = 0.5f;
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

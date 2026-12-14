@@ -75,6 +75,7 @@ WolfGenome WolfGenome::instinct(Rng& rng) {
     add_scent_instinct(g);
     add_fire_instinct(g);
     add_hearing_instinct(g);
+    add_home_instinct(g);
     zero_spare(g.w_in);
     zero_spare(g.w_direct);
     return g;
@@ -96,6 +97,12 @@ void WolfGenome::add_fire_instinct(WolfGenome& g) {
     direct(wout::kTurn, win::kHeatRight) += 4.0f;
     direct(wout::kThrust, win::kHeatLeft) -= 0.5f;
     direct(wout::kThrust, win::kHeatRight) -= 0.5f;
+}
+
+void WolfGenome::add_home_instinct(WolfGenome& g) {
+    auto direct = [&](int o, int i) -> float& { return g.w_direct[static_cast<size_t>(o * kWolfInputs + i)]; };
+    direct(wout::kTurn, win::kHomeLeft) += 1.2f;
+    direct(wout::kTurn, win::kHomeRight) -= 1.2f;
 }
 
 void WolfGenome::add_hearing_instinct(WolfGenome& g) {

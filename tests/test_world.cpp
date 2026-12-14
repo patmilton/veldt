@@ -199,22 +199,6 @@ TEST(two_willing_creatures_that_touch_have_a_child_together) {
     }
 }
 
-TEST(crossover_takes_each_neuron_from_one_parent) {
-    Rng rng(5);
-    Genome a = Genome::random(rng), b = Genome::random(rng);
-    const Genome c = Genome::cross(a, b, rng);
-    int from_a = 0, from_b = 0;
-    for (int j = 0; j < kMaxHidden; ++j) {
-        const bool fa = c.b_hidden[j] == a.b_hidden[j] && c.w_in[j * kInputs] == a.w_in[j * kInputs];
-        const bool fb = c.b_hidden[j] == b.b_hidden[j] && c.w_in[j * kInputs] == b.w_in[j * kInputs];
-        CHECK(fa || fb);
-        from_a += fa;
-        from_b += fb;
-    }
-    CHECK(from_a > 0 && from_b > 0);
-    CHECK(std::fabs(c.kin_tag[0] - 0.5f * (a.kin_tag[0] + b.kin_tag[0])) < 1e-5f);
-}
-
 TEST(seasons_change_food_growth_and_are_sensed) {
     Config cfg = empty_config();
     cfg.food_rate_start = cfg.food_rate_end = 10.0f;

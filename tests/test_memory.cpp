@@ -33,13 +33,12 @@ Config bare() {
 
 TEST(a_slow_neuron_holds_a_memory_for_seconds_while_a_fast_one_follows_at_once) {
     const Config cfg;
-    Genome g;  // all weights zero
-    g.hidden = 2;
-    g.leak[0] = 1.0f;            // instant
-    g.leak[1] = 1.0f / 900.0f;   // about 30 s at 30 Hz
+    Genome g;  // no links yet
+    g.add_node(kHiddenId0, 0.0f, 1.0f);              // instant
+    g.add_node(kHiddenId0 + 1, 0.0f, 1.0f / 900.0f); // about 30 s at 30 Hz
     const int cue = in::kFoodSector0;
-    g.w_in[0 * kInputs + cue] = 3.0f;
-    g.w_in[1 * kInputs + cue] = 3.0f;
+    g.set_link(input_id(cue), kHiddenId0, 3.0f);
+    g.set_link(input_id(cue), kHiddenId0 + 1, 3.0f);
     CHECK(std::fabs(g.memory_s(1, cfg.ticks_per_second) - 30.0f) < 0.01f);
     Brain b;
     std::array<float, kInputs> x{};
@@ -57,32 +56,39 @@ TEST(a_slow_neuron_holds_a_memory_for_seconds_while_a_fast_one_follows_at_once) 
     CHECK(std::fabs(b.h[0]) < 1e-6f);
 }
 
-TEST(leak_one_is_the_old_instant_neuron_and_random_brains_mix_time_constants) {
+TEST(leak_one_is_an_instant_neuron_and_new_neurons_mix_time_constants) {
     Rng rng(5);
-    const Genome g = Genome::random(rng, 12);
+    Config cfg;
+    cfg.founder_hidden = 40;
+    cfg.founder_links_min = cfg.founder_links_max = 200;
+    uint32_t next = kHiddenId0;
+    const Genome g = Genome::random(rng, cfg, next);
     int fast = 0, slow = 0;
-    for (int j = 0; j < 12; ++j) {
+    for (int j = 0; j < g.hidden; ++j) {
         const float m = g.memory_s(j, 30.0f);
-        CHECK(g.leak[j] > 0.0f && g.leak[j] <= 1.0f);
+        CHECK(g.nodes[j].leak > 0.0f && g.nodes[j].leak <= 1.0f);
         fast += m < 0.2f;
         slow += m > 0.9f;  // slow ones are log-spread from 1 s up
     }
-    CHECK(fast >= 2 && slow >= 2);  // the first neurons alone already hold both kinds
-    // Leak 1 gives exactly tanh of the input, as before v16.
-    Genome one = g;
-    one.leak = Genome::filled_leak();
+    CHECK(fast >= 20 && slow >= 2);  // mostly instant, a few memories
+    // Leak 1 gives exactly tanh of the input.
+    Genome one;
+    one.add_node(kHiddenId0, 0.3f, 1.0f);
+    one.set_link(input_id(2), kHiddenId0, 0.5f);
+    one.set_link(input_id(7), kHiddenId0, -1.5f);
     Brain b;
     std::array<float, kInputs> x{};
     for (int i = 0; i < kUsedInputs; ++i) x[i] = std::sin(static_cast<float>(i));
     b.step(one, x);
-    float a = one.b_hidden[0];
-    for (int i = 0; i < kUsedInputs; ++i) a += one.w_in[i] * x[i];
-    CHECK(b.h[0] == std::tanh(a));
+    float a = 0.3f;
+    a += 0.5f * x[2];
+    a += -1.5f * x[7];
+    CHECK(std::fabs(b.h[0] - std::tanh(a)) < 1e-6f);
     // Mutation keeps leaks in range.
-    Config cfg;
     Genome m = g;
-    for (int k = 0; k < 300; ++k) m = m.mutated(rng, cfg);
-    for (float l : m.leak) CHECK(l >= 1.0f / (cfg.leak_slowest_s * cfg.ticks_per_second) - 1e-7f && l <= 1.0f);
+    for (int k = 0; k < 300; ++k) m = m.mutated(rng, cfg, next);
+    for (int j = 0; j < m.hidden; ++j)
+        CHECK(m.nodes[j].leak >= 1.0f / (cfg.leak_slowest_s * cfg.ticks_per_second) - 1e-7f && m.nodes[j].leak <= 1.0f);
 }
 
 TEST(the_value_predictor_learns_to_expect_a_delayed_reward_and_stays_bounded) {

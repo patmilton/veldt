@@ -43,9 +43,7 @@ Config bare() {
 Genome doing(float thrust, bool grab, bool bite, bool rest = false) {
     Genome g;
     g.hidden = 1;
-    g.w_in.fill(0.0f);
-    g.w_direct.fill(0.0f);
-    g.w_out.fill(0.0f);
+    g.clear_links();
     for (int o = 0; o < kOutputs; ++o) g.b_out[o] = -10.0f;
     g.b_out[out::kThrust] = std::atanh(std::clamp(thrust, -0.29f, 0.999f));
     g.b_out[out::kTurn] = 0.0f;
@@ -190,7 +188,7 @@ std::pair<float, float> watch_a_tool_user(bool social) {
     }
     const Creature* c = by_id(w, v);
     if (!c) return {0.0f, 0.0f};
-    return {c->brain.dw_direct[static_cast<size_t>(out::kGrab * kInputs + in::kBias)], c->imitated};
+    return {c->brain.dw_b[out::kGrab], c->imitated};
 }
 }  // namespace
 
@@ -230,9 +228,9 @@ TEST(grab_exploration_does_not_drop_a_held_tool) {
 TEST(slow_neurons_keep_their_learning_traces_longer) {
     Config cfg;
     Genome g;
-    g.leak[0] = 1.0f;                                    // instant
-    g.leak[1] = 1.0f / (10.0f * cfg.ticks_per_second);   // a 10 s memory
-    g.leak[2] = 1.0f / (600.0f * cfg.ticks_per_second);  // slower than the cap
+    g.add_node(kHiddenId0, 0.0f, 1.0f);                                    // instant
+    g.add_node(kHiddenId0 + 1, 0.0f, 1.0f / (10.0f * cfg.ticks_per_second));   // a 10 s memory
+    g.add_node(kHiddenId0 + 2, 0.0f, 1.0f / (600.0f * cfg.ticks_per_second));  // slower than the cap
     CHECK(trace_keep(g, 0, cfg) == cfg.learn_trace);
     CHECK(std::fabs(trace_keep(g, 1, cfg) - (1.0f - 1.0f / (10.0f * cfg.ticks_per_second))) < 1e-5f);
     CHECK(std::fabs(trace_keep(g, 2, cfg) - (1.0f - 1.0f / (cfg.trace_slowest_s * cfg.ticks_per_second))) < 1e-5f);

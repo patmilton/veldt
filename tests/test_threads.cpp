@@ -128,7 +128,7 @@ TEST(multicore_wave_order_propagates_resting_chain_like_one_thread) {
                 g.b_out[out::kRest] = 10.0f;
             } else {
                 g.b_out[out::kRest] = -5.0f;
-                g.w_direct[static_cast<size_t>(out::kRest) * kInputs + in::kNeighborResting] = 10.0f;
+                g.set_direct(out::kRest, in::kNeighborResting, 10.0f);
             }
             w.add_creature(g, {20.0f + 3.0f * static_cast<float>(i), 50.0f}, 3.14159265f, 0.8f);
         }

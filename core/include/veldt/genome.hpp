@@ -1,7 +1,10 @@
 #pragma once
-// A creature's heritable description: brain weights plus body genes.
-// Weights are stored for the maximum brain size. Only the first `hidden`
-// neurons are active; the rest are latent and drift neutrally.
+// A creature's heritable description: a sparse, growing brain plus body genes.
+// Save format v23 (Cognitive Core, Stage 1): the brain is a list of links
+// keyed by (source node id, target node id), NEAT style. Inputs and outputs
+// have fixed ids; hidden neurons get a fresh id from the world's counter when
+// a link is split, so the same id in two genomes means the same ancestral
+// neuron and two parents' brains line up gene by gene when they mate.
 
 #include <array>
 #include <cstdint>
@@ -23,9 +26,17 @@ constexpr int kUsedInputs = 101;
 // 8 since save format v17 (call pitch), 9 since v18 (call tone), 10 since
 // v20 (wear).
 constexpr int kOutputs = 10;
-// Raised from 24 to 40 in save format v16 (neurons are cheap since neuron_cost 0.004).
+// At most this many hidden neurons and links (v23). Fixed capacities keep a
+// Creature a plain, copyable block (fast for the deterministic multi-core
+// think), but only the links that exist are evaluated, saved and mutated.
 constexpr int kMaxHidden = 40;
-constexpr int kMinHidden = 1;
+constexpr int kMaxLinks = 400;
+
+// Node ids (v23): inputs are 0..kInputs-1, outputs kOutputId0.., and hidden
+// neurons kHiddenId0 and up, handed out by World::next_node_id_.
+constexpr uint32_t kOutputId0 = 128;
+constexpr uint32_t kHiddenId0 = 256;
+static_assert(kOutputId0 >= static_cast<uint32_t>(kInputs));
 
 // Sense layout (see World::think).
 namespace in {
@@ -170,15 +181,46 @@ constexpr int kTone = 8;
 constexpr int kWear = 9;
 }  // namespace out
 
-struct Genome {
-    std::array<float, kMaxHidden * kInputs> w_in{};     // [hidden][input]
-    std::array<float, kMaxHidden * kMaxHidden> w_rec{};  // [hidden][hidden]
-    std::array<float, kMaxHidden> b_hidden{};
-    std::array<float, kOutputs * kMaxHidden> w_out{};    // [output][hidden]
-    std::array<float, kOutputs * kInputs> w_direct{};    // [output][input]
-    std::array<float, kOutputs> b_out{};
+inline constexpr uint32_t input_id(int i) { return static_cast<uint32_t>(i); }
+inline constexpr uint32_t output_id(int o) { return kOutputId0 + static_cast<uint32_t>(o); }
+inline constexpr bool is_input_id(uint32_t id) { return id < static_cast<uint32_t>(kInputs); }
+inline constexpr bool is_output_id(uint32_t id) { return id >= kOutputId0 && id < kOutputId0 + static_cast<uint32_t>(kOutputs); }
+inline constexpr bool is_hidden_id(uint32_t id) { return id >= kHiddenId0; }
 
-    int hidden = 8;        // active hidden neurons
+// A hidden neuron: its id, resting drive (bias) and blend rate per tick,
+// in (0, 1]: h = (1 - leak) h + leak tanh(a). 1 is an instant neuron; small
+// values hold state for seconds (time constant about 1 / (leak x 30 Hz)).
+struct NodeGene {
+    uint32_t id = 0;
+    float bias = 0.0f;
+    float leak = 1.0f;
+};
+
+// A link from node `src` to node `dst` with weight w. Sources are inputs or
+// hidden neurons; targets are hidden neurons or outputs. Hidden-to-hidden
+// links read the previous tick (recurrence), so any topology runs in one pass.
+// s and d are derived slots (Genome::index): s < kInputs is a sense, else
+// kInputs + hidden index; d < kMaxHidden is a hidden index, else kMaxHidden +
+// output. Not part of the gene: recomputed on load.
+struct LinkGene {
+    uint32_t src = 0;
+    uint32_t dst = 0;
+    float w = 0.0f;
+    uint16_t s = 0;
+    uint16_t d = 0;
+    uint64_t key() const { return (static_cast<uint64_t>(dst) << 32) | src; }
+    bool to_output() const { return d >= kMaxHidden; }
+};
+
+struct Genome {
+    // Hidden neurons sorted by id (the first `hidden` entries are real).
+    std::array<NodeGene, kMaxHidden> nodes{};
+    int hidden = 0;
+    // Links sorted by key() (target, then source); the first n_links are real.
+    std::array<LinkGene, kMaxLinks> links{};
+    int n_links = 0;
+    std::array<float, kOutputs> b_out{};   // each output's resting drive
+
     float size = 1.0f;     // body scale: radius, capacity, metabolism
     float speed = 1.0f;    // leg gene: top speed vs movement cost
     float vision = 14.0f;  // sight range, costs energy
@@ -189,34 +231,70 @@ struct Genome {
     float coat = 0.3f;     // insulation: warm in winter, hot in summer
     float diet = 0.2f;     // 0 plants only .. 1 meat only
     // How strongly experience reshapes this brain during its life (x the
-    // world's learn_rate). 0 is pure instinct. Added in save format v9.
+    // world's learn_rate). 0 is pure instinct.
     float plasticity = 1.0f;
-    // Save format v16. Each hidden neuron's blend rate per tick, in (0, 1]:
-    // h = (1 - leak) h + leak tanh(a). 1 is an instant neuron (the pre-v16
-    // brain); small values hold state for many seconds (time constant about
-    // 1 / (leak x ticks_per_second)). Evolves in log space.
-    std::array<float, kMaxHidden> leak = filled_leak();
     // Width of the sight cone in radians. A wider cone spreads the same eyes
     // thinner: it sees a little less far (see Config "Evolvable sight cone").
     float fov = 2.4f;
 
-    static constexpr std::array<float, kMaxHidden> filled_leak() {
-        std::array<float, kMaxHidden> a{};
-        for (auto& v : a) v = 1.0f;
-        return a;
-    }
     // Time constant of hidden neuron j in seconds.
     float memory_s(int j, float ticks_per_second) const {
-        return 1.0f / (leak[static_cast<size_t>(j)] * ticks_per_second);
+        return 1.0f / (nodes[static_cast<size_t>(j)].leak * ticks_per_second);
     }
 
-    static Genome random(Rng& rng, int hidden = 8);
-    // A child of two parents: each hidden neuron (with all its links), each
-    // output's direct links, and each body gene comes whole from one parent
-    // or the other. The family scent is the average of both. Not mutated.
+    // --- Building and editing (tests, founders, families) -------------------
+    // Sorts nodes and links, drops links whose ends are missing or invalid,
+    // and recomputes the derived slots. Every change to nodes or links must
+    // end with index().
+    void index();
+    void clear_links() { n_links = 0; }
+    int node_index(uint32_t id) const;          // -1 if there is no such hidden neuron
+    const LinkGene* find_link(uint32_t src, uint32_t dst) const;
+    // Adds the link or sets its weight. False when it cannot exist or the
+    // genome is full.
+    bool set_link(uint32_t src, uint32_t dst, float w);
+    bool remove_link(uint32_t src, uint32_t dst);
+    // A direct sense -> action link (the common case in tests).
+    bool set_direct(int o, int i, float w) { return set_link(input_id(i), output_id(o), w); }
+    float direct(int o, int i) const {
+        const LinkGene* l = find_link(input_id(i), output_id(o));
+        return l ? l->w : 0.0f;
+    }
+    // Adds a hidden neuron with this id (kept sorted). Its index, or -1.
+    int add_node(uint32_t id, float bias = 0.0f, float leak = 1.0f);
+    uint32_t max_node_id() const;               // kHiddenId0 - 1 when there are none
+    // Renumbers every hidden neuron through `map` (old id -> new id).
+    template <class F>
+    void renumber(F&& map) {
+        for (int j = 0; j < hidden; ++j) nodes[static_cast<size_t>(j)].id = map(nodes[static_cast<size_t>(j)].id);
+        for (int k = 0; k < n_links; ++k) {
+            auto& l = links[static_cast<size_t>(k)];
+            if (is_hidden_id(l.src)) l.src = map(l.src);
+            if (is_hidden_id(l.dst)) l.dst = map(l.dst);
+        }
+        index();
+    }
+    int output_links() const;                   // links into the actions
+
+    // --- Evolution ------------------------------------------------------------
+    // A founder: no hidden neurons unless cfg.founder_hidden > 0, and a
+    // uniform random handful of links (cfg.founder_links_min..max) with no
+    // preference for any sense or action. Hidden ids come from next_node.
+    static Genome random(Rng& rng, const Config& cfg, uint32_t& next_node);
+    // Same with default settings and private ids (assay controls, tests).
+    static Genome random(Rng& rng);
+    // A child of two parents, NEAT style: links with the same (source,
+    // target) come from one parent or the other at random; a link only one
+    // parent has is kept with even odds. Hidden neurons with the same id
+    // line up; body genes come whole from one parent or the other; the
+    // family scent is the average of both. Not mutated.
     static Genome cross(const Genome& a, const Genome& b, Rng& rng);
-    Genome mutated(Rng& rng, const Config& cfg) const;
-    // Mean absolute difference over active weights and body genes.
+    // Nudges weights, biases, time constants and body genes; may add a
+    // link, split a link with a new hidden neuron (id from next_node) or
+    // drop a link.
+    Genome mutated(Rng& rng, const Config& cfg, uint32_t& next_node) const;
+    // Compatibility distance for the species census: the share of links
+    // the two do not share, plus weight and body-gene differences.
     float distance(const Genome& other) const;
     // 1 for identical family scent, about 0.8 for siblings, near 0 for
     // creatures more than about 15 generations apart.

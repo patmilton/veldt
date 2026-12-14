@@ -44,9 +44,7 @@ Config bare() {
 Genome doing(float thrust, bool grab, bool wear) {
     Genome g;
     g.hidden = 1;
-    g.w_in.fill(0.0f);
-    g.w_direct.fill(0.0f);
-    g.w_out.fill(0.0f);
+    g.clear_links();
     for (int o = 0; o < kOutputs; ++o) g.b_out[o] = -10.0f;
     g.b_out[out::kThrust] = std::atanh(std::clamp(thrust, -0.29f, 0.999f));
     g.b_out[out::kTurn] = 0.0f;

@@ -165,13 +165,14 @@ struct FoodPatch {
     float richness = 1.0f;  // current share weight, recomputed every tick
 };
 
-struct Creature {
+// Everything about a creature but its genome and brain. Saved as one block
+// (v23 chunked format): new fields go at the END, and older saves load them
+// at their defaults.
+struct CreatureState {
     uint64_t id = 0;
     uint64_t parent_id = 0;
     uint64_t parent2_id = 0;   // the other parent, 0 if bred alone
     uint32_t generation = 0;
-    Genome genome;
-    Brain brain;
 
     Vec2 pos;
     float heading = 0.0f;  // radians
@@ -233,6 +234,11 @@ struct Creature {
     // Save format v22.
     float wetness = 0.0f;                   // 0 dry .. 1 soaked (rain or wading)
     float torpor = 0.0f;                    // 0 awake .. 1 deep sheltered rest
+};
+
+struct Creature : CreatureState {
+    Genome genome;   // saved gene by gene (snapshot.cpp)
+    Brain brain;     // saved field by field (snapshot.cpp)
 };
 
 struct HallOfFameEntry {
@@ -388,11 +394,18 @@ struct StatsSample {
     float torpor_share = 0.0f;         // share of creatures in deep rest (torpor >= 0.5)
     int creature_fights = 0;           // non-kin bite hits in the window
     int creature_kills = 0;            // creatures killed by non-kin in the window
+    // v23: sparse brains and ecological wolves.
+    float mean_links = 0.0f;           // links per creature brain
+    float max_links = 0.0f;            // largest brain, in links
+    float wolf_stomach = 0.0f;         // mean wolf belly fullness 0..1
+    int wolf_reseeds = 0;              // wolves brought in from the edge in the window
+    float wolves_near_home = -1.0f;    // share of wolves with a den within 30 units (-1 none has one)
 };
 
 struct BrainSnapshot {
     uint64_t id = 0;
     int hidden = 0;
+    int links = 0;
     std::array<float, kInputs> inputs{};
     std::array<float, kMaxHidden> hidden_act{};
     std::array<float, kOutputs> act{};
@@ -511,6 +524,10 @@ public:
     void set_fire(bool on);
     // For tests and tools: give a creature a memory of a place (v21).
     void remember_place(uint64_t id, int slot, Vec2 spot, float salience);
+    // Test/god helper (v23): a wolf eats `energy` where it stands (fills its
+    // belly and pulls its den here), as after a kill.
+    void feed_wolf(uint64_t id, float energy);
+    uint32_t next_node_id() const { return next_node_id_; }
     // For tests and tools: plant a tree (it starts full of fruit or nuts).
     void add_tree(Vec2 pos, uint8_t kind);
     const std::vector<Species>& species() const { return species_; }
@@ -637,6 +654,7 @@ private:
     void metabolize_wolf(Wolf& w, float dt);
     void consider_wolf_hall_of_fame(const Wolf& w);
     void reseed_wolves(float dt);
+    void wolf_ate(Wolf& w, float energy);
     bool wolves_active() const;
     bool grazers_active() const;
     void think_grazer(Grazer& g);
@@ -727,6 +745,7 @@ private:
     Rng rng_;
     uint64_t tick_ = 0;
     uint64_t next_id_ = 1;
+    uint32_t next_node_id_ = kHiddenId0;  // next hidden-neuron id (v23), handed out in creature order
 
     std::vector<Creature> creatures_;
     std::vector<Creature> births_;  // appended after the act phase
@@ -785,6 +804,7 @@ private:
     int win_grazers_caught_ = 0, win_grazers_hunted_ = 0;
     uint64_t total_grazers_caught_ = 0, total_grazers_hunted_ = 0;
     float wolf_reseed_timer_ = 0.0f;
+    int win_wolf_reseeds_ = 0;
 
     SpatialHash food_hash_;
     SpatialHash creature_hash_;

@@ -1,6 +1,32 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through the v22 Overhaul (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through v23 Cognitive Core (newest first).
+
+---
+
+## v23 Cognitive Core, Stage 1: sparse growing brains, chunked saves, ecological wolves (save format v23)
+
+Plan agreed by Patrick (with Gemini and Claude) on Dec 14: keep the physics, replace the brain, evolution and wolf ecology in three gated stages. This is Step 0 plus Stage 1. v22 saves and families do not load (the dense brains are gone); the v22 code is tagged `backup-v22`.
+
+- **Step 0, world safety (`apps/live/main.cpp`):** normal startup still refuses an unreadable `world.veldt`. `--new` now copies the old file to a unique `<world>-before-new.veldt` (then `-2`, `-3`, ...; never overwrites) and stops with an error if the copy fails. The page's *Start new world* and *Load* refuse to replace a living world when its backup copy fails. `Veldt.app` shows a **Start a new world** button when the world file cannot be read.
+- **Sparse, growing brains (`genome.hpp/.cpp`, `brain.hpp/.cpp`):**
+  - A brain is a sorted list of links keyed by (source id, target id), NEAT style. Senses have ids 0..127, actions 128..137, hidden neurons 256 and up. A hidden neuron's id comes from `World::next_node_id_` (saved), handed out in creature order during the single-threaded reproduction pass, so 1 and 4 threads number neurons identically.
+  - Links: sense or neuron → neuron or action. Neuron → neuron links read the last tick (recurrence), so any topology runs in one pass. Fixed capacities (`kMaxHidden` 40, `kMaxLinks` 400) keep `Creature` a plain block; only real links are evaluated, saved and mutated.
+  - Mutation per child: each link and bias nudged with `mut_link_prob` 0.2 (σ 0.3); then one new link (`mut_add_link_prob` 0.25, uniform over all possible pairs), one split by a new neuron (`mut_split_prob` 0.03; in at weight 1, out at the old weight; mostly instant, sometimes a 1–30 s memory) and one dropped link (`mut_drop_link_prob` 0.15). Neurons no link touches are pruned. `mut_hidden_prob` is gone.
+  - **Crossover** lines links and neurons up by id: a link both parents have comes whole from either; a link only one has is kept with even odds.
+  - **Upkeep:** `synapse_cost` 0.0015 energy/s per link, on top of `neuron_cost`. There is no decay rule on weights: selection prunes.
+  - **Founders:** 25–30 uniform random links (`founder_links_min/max`), no hidden neurons (`founder_hidden` 0), weights σ 1.0 (`founder_weight_sigma`), output biases σ 0.6 (`founder_bias_sigma`, was 0.3). No sense or action is favoured.
+  - **Species census:** `Genome::distance` is now NEAT-like: share of links not shared + 0.4 × mean weight gap on shared links + 0.2 × output-bias gap + body genes.
+  - **Lifetime learning** works on the links into the actions (`Brain::dw`, `e` per link) plus a learned change on each action's drive (`dw_b`, `e_b`). A sense with no link can no longer be learned onto an action within a lifetime; Stage 2 revisits learning. Value critic unchanged (dense over neurons and senses).
+- **Chunked save format (`snapshot.cpp`, `serial.hpp`):** magic, version, then named chunks (`[u16 name][u64 length][payload]`) until `end`. Unknown chunks are skipped, missing ones keep their defaults. Plain structs (Config, Object, Tree, StatsSample, Wolf, ...) carry their size and load by prefix copy, so fields appended at the END of a struct load at defaults from older saves. Genomes and brains are tagged records, link by link. A creature is its `CreatureState` block (everything but genome and brain) + genome + brain. Wolves keep their small dense brains; a `wolf_brain_layout` chunk makes a mismatch fail loudly. Families (`.vfam`) are version 3 with the same genome records; `World::founded` gives each family's neurons fresh ids.
+- **Ecological wolves (`world.cpp`, `wolf.hpp/.cpp`):**
+  - `min_wolves` 2 (was 7) and at most one edge wolf per `wolf_reseed_interval_s` 180 s (was 5 s). More wolves must be born to wolves that hunted well.
+  - **Full belly, as physics:** a kill fills `Wolf::stomach` (`wolf_stomach_size` 150 energy = full). Top speed × (1 − 0.45 × fullness) (`wolf_full_slow`), running cost × (1 + fullness) (`wolf_full_burn`), emptying over `wolf_digest_s` 90 s. No rule stops a full wolf hunting; it senses its belly (`win::kStomach` 19).
+  - **Loose den:** `Wolf::home` (x, y, salience) with the creatures' place-memory math: a pup's den is where it was born, each kill pulls it there, it fades over `wolf_home_fade_days` 4. Senses `win::kHomeLeft/Right/Near` (20–22); `kWolfInputs` 24 (23 used). New wolves get a weak home-pull instinct (`add_home_instinct`, turn ±1.2, weaker than scent).
+- **v22 extras off by default:** `rain`, `tubers`, `carcasses`, `trampling`, `torpor` and the new `knapping` switch (stone-on-stone sharpening). Their code is unchanged.
+- **Stats and viewer:** `mean_links`, `max_links`, `wolf_stomach`, `wolf_reseeds`, `wolves_near_home`; the Bodies chart shows brain links; the wolves chart has edge arrivals, belly and den lines (hidden by default); the creature card shows links and neurons. `veldt_bench` prints a `stage1:` line (assay pellets/min, thirst-death share, links, saturated neurons, species with ≥ 5 members, wolf kills, edge arrivals, belly, near den) and accepts the new knobs.
+- **Tests:** 190 (`tests/test_core23.cpp` plus rewritten brain, memory and sound tests): sparse evaluation, founders uniform, mutation invariants, split, add/drop, NEAT crossover alignment, link upkeep, 1-vs-4-thread brain growth, chunked save round trip and resume, missing-chunk defaults, refusal of v22 saves, family round trip with fresh ids, full-belly slowdown and digestion, den pull, edge-wolf interval.
+- **Quick check (8 days, `reseed=0`, seeds 101/202/303, single core):** v23 kept all three alive at day 8 (143, 2 and 25 creatures). v22 (`backup-v22`) lost two of three by day 8 (0, 104, 0). Both crash from 220 to about 35 creatures on day 1. At day 8 v23 brains hold ~27 links (max 31), no saturated neurons, and the assay is 0–1.5 pellets/min: the Stage 1 gate (15–20 pellets/min over 150 days) has not been tested.
 
 ---
 

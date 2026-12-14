@@ -21,7 +21,7 @@ const VV = (() => {
       creatures.push({
         id: g('id'), x: g('x10') / 10, y: g('y10') / 10, h: g('heading100') / 100, r: g('radius100') / 100,
         hue: g('hue'), energy: g('energy_pct') / 100, gen: g('generation'), flags: g('flags'),
-        age: g('age_days100') / 100, eaten: g('food_eaten'), children: g('children'), hidden: g('hidden'),
+        age: g('age_days100') / 100, eaten: g('food_eaten'), children: g('children'), hidden: g('hidden'), links: F.links != null ? g('links') : null,
         vision: g('vision10') / 10, speed: g('speed10') / 10, turn: g('turn100') / 100, parent: g('parent'), parent2: F.parent2 != null ? g('parent2') : 0, mates: F.mates != null ? g('mates') : 0,
         health: F.health_pct != null ? g('health_pct') / 100 : 1, pain: F.pain100 != null ? g('pain100') / 100 : 0,
         body: F.hydration_pct != null ? { hyd: g('hydration_pct') / 100, temp: g('temp100') / 100, fat: g('fat_pct') / 100,
@@ -620,7 +620,7 @@ const VV = (() => {
         <span>Age</span><span>${c.age.toFixed(2)} of ${life} days max<div class="bar"><div style="width:${Math.min(100, c.age / life * 100)}%"></div></div></span>
         <span>Pellets eaten</span><span>${c.eaten}</span>
         <span>Children</span><span>${c.children}</span>
-        <span>Brain</span><span>${c.hidden} neurons</span>
+        <span>Brain</span><span>${c.links != null ? `${c.links} links, ` : ''}${c.hidden} neurons</span>
         <span>Sight range</span><span>${c.sight != null ? `${c.sight.toFixed(1)} units (eye gene ${c.vision.toFixed(1)})` : `${c.vision.toFixed(1)} units`}</span>
         ${c.fov != null ? `<span>Sight cone</span><span>${Math.round(c.fov * 180 / Math.PI)}° (${c.fov.toFixed(2)} rad, started at 2.40)</span>` : ''}
         ${c.memory != null ? `<span>Neuron memory</span><span>${c.memory < 1 ? `${(c.memory * 1000).toFixed(0)} ms` : `${c.memory.toFixed(1)} s`} average, ${Math.round(c.slow * 100)}% slower than 1 s</span>` : ''}
@@ -917,6 +917,11 @@ const VV = (() => {
         line('grazers caught by wolves a day', perDay(s.grazers_caught), '#8a5a3c', '', { extra: true }),
         line('grazers hunted by creatures a day', perDay(s.grazers_hunted), '#4f9a7d', '', { extra: true }),
       ] : []),
+      ...(has(s, 'wolf_reseeds') ? [
+        line('wolves arriving from the edge a day', perDay(s.wolf_reseeds), '#9a8a7a', '', { extra: true }),
+        line('wolf belly fullness %', s.wolf_stomach.map(v => v * 100), '#a8475f', '%', { extra: true }),
+        line('wolves near their den %', s.wolves_near_home, '#5f7fa8', '%', { extra: true }),
+      ] : []),
     ] : []);
     def(ids.deaths, s => {
       if (!has(s, 'deaths', 'wolf_kills')) return [];
@@ -967,7 +972,8 @@ const VV = (() => {
     ] : []);
 
     // ---- Bodies
-    def(ids.genes, s => [['brain size', s.mean_hidden, '#c07a3c'], ['body size', s.mean_size, '#3d6b8f'],
+    def(ids.genes, s => [...(has(s, 'mean_links') ? [['brain links', s.mean_links, '#c07a3c']] : [['brain size', s.mean_hidden, '#c07a3c']]),
+                         ['body size', s.mean_size, '#3d6b8f'],
                          ['leg speed', s.mean_speed, '#8a5fa8'], ['sight range', s.mean_vision, '#4f9a7d'],
                          ...(has(s, 'mean_fov') ? [['sight cone', s.mean_fov, '#2f7f9a', true], ['neuron memory', s.mean_memory_s, '#a8475f', true]] : [])]
                          // Relative to the first sample that has a value (v16 genes are 0 in older samples).
