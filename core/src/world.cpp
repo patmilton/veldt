@@ -1769,7 +1769,7 @@ void World::try_reproduce(Creature& c) {
     ++c.children;
 
     Genome child_genome = !cfg_.heredity ? Genome::random(rng_, cfg_, next_node_id_)
-                          : mate        ? Genome::cross(c.genome, mate->genome, rng_).mutated(rng_, cfg_, next_node_id_)
+                          : mate        ? Genome::cross(c.genome, mate->genome, rng_, cfg_.cross_keep_disjoint).mutated(rng_, cfg_, next_node_id_)
                                         : c.genome.mutated(rng_, cfg_, next_node_id_);
     Creature child;
     child.id = next_id_++;

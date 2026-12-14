@@ -237,7 +237,7 @@ Genome Genome::random(Rng& rng) {
     return random(rng, cfg, next);
 }
 
-Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
+Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng, float keep_disjoint) {
     Genome c = a;
     // Links: walk both sorted lists together.
     c.n_links = 0;
@@ -253,10 +253,10 @@ Genome Genome::cross(const Genome& a, const Genome& b, Rng& rng) {
             ++i;
             ++j;
         } else if (ka < kb) {
-            if (rng.chance(0.5f)) push(a.links[static_cast<size_t>(i)]);
+            if (rng.chance(keep_disjoint)) push(a.links[static_cast<size_t>(i)]);
             ++i;
         } else {
-            if (rng.chance(0.5f)) push(b.links[static_cast<size_t>(j)]);
+            if (rng.chance(keep_disjoint)) push(b.links[static_cast<size_t>(j)]);
             ++j;
         }
     }

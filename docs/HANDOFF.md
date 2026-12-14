@@ -27,7 +27,7 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 190 tests today (about 3 min)
+cmake --build build && ./build/veldt_tests                 # 191 tests today (about 3 min)
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
@@ -309,7 +309,7 @@ Details in docs/CHANGELOG.md. Pointers:
 - **Mutation and ids:** `Genome::mutated(rng, cfg, next_node)` and `Genome::random(rng, cfg, next_node)` take the world's counter. `Genome::random(rng)` (no counter) is for assay controls and tests.
 - **Wolves:** `World::wolf_ate()` fills the belly and pulls the den; `World::feed_wolf()` is the test/god helper. Edge wolves: the timer always counts down; a wolf arrives when below the floor and the timer is 0.
 - **Quick check:** v23 kept 3/3 seeds alive at day 8 vs v22's 1/3, but both lose ~85% of founders on day 1, and day-8 assays are 0–1.5 pellets/min. The day-1 crash is the next thing to look at if the 150-day gate fails; the agreed fallback is a larger founder pool (350–400), not a sense bias.
-- **Not done in Stage 1:** the 150-day multi-seed gate (Patrick decides when), any Stage 2 learning work.
+- **Gate 1 (Gemini, `docs/v23-stage1-review.md`):** failed on foraging (mean 7.3 pellets/min) and `reseed=0` survival (1/4). Fixes and tuning followed (380 founders, add-link 0.45, split 0.06, drop 0.10, `cross_keep_disjoint` 0.75, `species_distance` 0.9); 8-day checks improved on all three seeds. Re-running the 150-day gate is Patrick's call each time; Stage 2 waits for his go.
 
 ## Open ideas (not started)
 

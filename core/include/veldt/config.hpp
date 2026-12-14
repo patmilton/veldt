@@ -115,11 +115,11 @@ struct Config {
     float head_down_hearing = 0.3f;   // share of wolf sense behind you while eating
 
     // --- Species ----------------------------------------------------------------
-    float species_distance = 0.35f;   // genome distance that splits a species
+    float species_distance = 0.9f;    // genome distance that splits a species (link-topology part ranges 0..2)
     int   census_every_ticks = 900;   // every 30 simulated seconds
 
     // --- Population -------------------------------------------------------
-    int  initial_creatures = 220;
+    int  initial_creatures = 380;
     int  min_creatures = 45;          // below this, reseed from the hall of fame
     bool reseed = true;               // false: no refilling, so the creatures can die out
     // Founding families of a world started from saved families (up to 4),
@@ -255,9 +255,9 @@ struct Config {
     // own chance, one new link between any sense or neuron and any neuron or
     // action, one link split by a new hidden neuron, one link dropped.
     float mut_link_prob = 0.2f;
-    float mut_add_link_prob = 0.25f;
-    float mut_split_prob = 0.03f;
-    float mut_drop_link_prob = 0.15f;
+    float mut_add_link_prob = 0.45f;
+    float mut_split_prob = 0.06f;
+    float mut_drop_link_prob = 0.10f;
     float mut_new_link_sigma = 0.5f;  // weight of a new link
     // Founders (v23): uniform random links, no sense or action favoured.
     int   founder_links_min = 25;
@@ -693,6 +693,8 @@ struct Config {
     float wolf_home_near = 15.0f;       // distance at which the closeness sense halves
     float wolf_birth_salience = 0.6f;
     float wolf_kill_salience = 0.5f;
+    // Crossover: chance to keep a link only one parent has (NEAT uses 0.5).
+    float cross_keep_disjoint = 0.75f;
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

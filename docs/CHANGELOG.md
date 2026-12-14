@@ -4,6 +4,17 @@ Chronological log of features, balance passes, and early experiments from Phase 
 
 ---
 
+## v23 Stage 1 review fixes and tuning (Dec 14, still save format v23)
+
+Gemini's review (`docs/v23-stage1-review.md`) ran the 150-day gate on Stage 1: it failed on foraging (assay 3.0–12.6, mean 7.3 pellets/min vs 15–20) and `reseed=0` survival (1/4 to day 150, same as v19–v22). Hidden neurons never saturated and the wolves held up. Most founders had no food-sense link at all, and new links were lost again through crossover, drops and upkeep.
+
+- **Bugs fixed:** `knapping = false` now also stops melee stone-on-stone flaking and spear sharpening (`world.cpp`; new test `knapping_off_leaves_struck_stones_blunt`). A split is allowed at 399 links (net +1 fits). *Start new world* and *Load* refuse when saving the current world fails, before copying the backup. The live brain panel shows the link count.
+- **Tuning (no sense bias, nothing scripted):** `initial_creatures` 220 → 380 (the agreed fallback), `mut_add_link_prob` 0.25 → 0.45, `mut_split_prob` 0.03 → 0.06, `mut_drop_link_prob` 0.15 → 0.10, new `cross_keep_disjoint` 0.75 (a link only one parent has is kept 75% of the time; was 0.5), `species_distance` 0.35 → 0.9 (the link part of `Genome::distance` runs 0..2).
+- **Quick check (8 days, `reseed=0`, seeds 101/202/303, one core):** alive 198 / 65 / 95 (before: 143 / 2 / 25), day-1 low 51 / 47 / 56 (before ~35), assay 5.6 / 3.0 / 3.0 pellets/min (before 1.5 / 0 / 1.5), thirst deaths 0–5.5%, links mean ~30 (max 45–51). The 150-day gate has not been re-run (Patrick decides).
+- **Tests:** 191.
+
+---
+
 ## v23 Cognitive Core, Stage 1: sparse growing brains, chunked saves, ecological wolves (save format v23)
 
 Plan agreed by Patrick (with Gemini and Claude) on Dec 14: keep the physics, replace the brain, evolution and wolf ecology in three gated stages. This is Step 0 plus Stage 1. v22 saves and families do not load (the dense brains are gone); the v22 code is tagged `backup-v22`.

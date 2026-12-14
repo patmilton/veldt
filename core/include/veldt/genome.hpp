@@ -288,7 +288,7 @@ struct Genome {
     // parent has is kept with even odds. Hidden neurons with the same id
     // line up; body genes come whole from one parent or the other; the
     // family scent is the average of both. Not mutated.
-    static Genome cross(const Genome& a, const Genome& b, Rng& rng);
+    static Genome cross(const Genome& a, const Genome& b, Rng& rng, float keep_disjoint = 0.5f);
     // Nudges weights, biases, time constants and body genes; may add a
     // link, split a link with a new hidden neuron (id from next_node) or
     // drop a link.
