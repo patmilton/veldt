@@ -285,7 +285,8 @@ struct Genome {
     static Genome random(Rng& rng);
     // A child of two parents, NEAT style: links with the same (source,
     // target) come from one parent or the other at random; a link only one
-    // parent has is kept with even odds. Hidden neurons with the same id
+    // parent has is kept with chance keep_disjoint (worlds use
+    // Config::cross_keep_disjoint). Hidden neurons with the same id
     // line up; body genes come whole from one parent or the other; the
     // family scent is the average of both. Not mutated.
     static Genome cross(const Genome& a, const Genome& b, Rng& rng, float keep_disjoint = 0.5f);

@@ -2,7 +2,7 @@
 
 - **Reviewed commits:** `9d1973a` (Step 0 world safety) + `7085d49` (v23 Stage 1) on `claude/project-thread-rexprz`
 - **Build & unit tests:** Clean Ninja Release build; `veldt_tests` passed **190 tests, 0 failed checks** (2m37s), including 1-vs-4 thread determinism for growing sparse brains, chunked save/load & resume, `.vfam` v3 renumbering, and wolf belly/den/edge-interval tests.
-- **Stage 1 gate verdict:** **FAIL — do not start Stage 2 yet.** Zero hidden-neuron saturation and ecological wolves both look strong, but foraging skill (`3.0–12.6`, mean `7.3` pellets/min vs. `15–20` target) and `reseed=0` survival (`1/4` to Day 150) fall short, and one real toggle bug (`cfg.knapping`) was found in code review.
+- **Stage 1 gate verdict:** **FAIL — do not start Stage 2 yet.** Patrick wants **real organic `reseed=0` runs only** for gating (no artificial `reseed=1` refilling propping dead worlds up to Day 150). On `reseed=0`, only **1 of 4** seeds survived to Day 150 (dipping to `6` creatures on day 53.6 and reaching only `8.4` pellets/min vs. the `15–20` target, with `14.8%` thirst deaths). Zero hidden-neuron saturation and ecological wolves both look strong, and one real toggle bug (`cfg.knapping`) was found in code review.
 
 ---
 
@@ -45,9 +45,11 @@
 
 ## 2. 150-Day Multi-Seed Gate Summary
 
-Ran single-core sequential (`veldt_bench 150 SEED on`, seeds `101, 202, 303, 404`) both with `reseed=0` (organic survival) and default `reseed=1` (full 150-day evolution metrics across all 4 seeds).
+Ran single-core sequential (`veldt_bench 150 SEED on`, seeds `101, 202, 303, 404`).
 
-### A. Organic survival (`reseed=0`)
+> **Note for Claude (Patrick's preference):** The real Stage 1 gate is **`reseed=0` only**. The `reseed=1` runs below were only included as a diagnostic after 3 of 4 `reseed=0` seeds died early, and they clearly show why `reseed=1` is not a valid gate: seeds `303` (`4,225` reseeds vs. `3,938` births) and `404` (`1,731` reseeds) were just artificially propped up at the `45`-creature floor to Day 150. Future gates should pass cleanly on `reseed=0`.
+
+### A. Real Gate: Organic survival (`reseed=0`)
 | Seed | Outcome | End Pop | Min Pop (Day) | Births | Assay (p/min) | Thirst Deaths | Links (mean/max) | Hidden (flat%) | Species ≥5 | Wolves (now / kills / edge / belly / den) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | 101 | **Alive d150** | 162 | 6 (d53.6) | 10,925 | **8.4** (100%) | 14.8% | 32.5 / 38 | 4.2 (0%) | 9 | 1 / 354 / 87 / 0.16 / 63% |
@@ -55,7 +57,7 @@ Ran single-core sequential (`veldt_bench 150 SEED on`, seeds `101, 202, 303, 404
 | 303 | Extinct d13 | 0 | 0 (d12.4) | 186 | — | 7.1% | — | — | 0 | 2 / 22 / 5 / 0.23 / 63% |
 | 404 | Extinct d50 | 0 | 0 (d49.9) | 2,112 | — | 4.2% | — | 1.3 (d49.8) | 0 | 4 / 889 / 3 / 0.48 / 69% |
 
-### B. Default refilling (`reseed=1`)
+### B. Diagnostic only — Default refilling (`reseed=1`, not a passing gate)
 | Seed | End Pop | Births | Reseeds | Assay (p/min) | Thirst Deaths | Links (mean/max) | Hidden (flat%) | Memory / Slow% | Species ≥5 (young avg) | Wolves (now / kills / edge / belly / den) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | 101 | 96 | 7,880 | 3,178 | **12.6** (100%) | 4.4% | 31.1 / 37 | 0.6 (0%) | 0.31s / 16% | 7 (13.7) | 9 / 2,679 / 19 / 0.51 / 76% |
@@ -88,7 +90,7 @@ Ran single-core sequential (`veldt_bench 150 SEED on`, seeds `101, 202, 303, 404
    - Raise `initial_creatures` to `350–400` (agreed fallback in `docs/HANDOFF.md` for the Day-1 crash).
    - Increase structural discovery and retention: test higher `mut_add_link_prob` (`0.40–0.50`) and `mut_split_prob` (`0.05–0.08`), and revisit the `50%` disjoint-link drop in `Genome::cross()` (e.g., inherit disjoint links from the fitter/higher-energy parent or raise retention above `0.5` so rare beneficial links survive mating).
    - Recalibrate `species_distance` (e.g. `0.8–1.0`) for the `0..2` NEAT topology distance.
-3. **Re-run the 150-day 4-seed gate (`101, 202, 303, 404`)** to confirm `15–20` pellets/min assay, low thirst deaths, and healthier organic survival before moving to Stage 2.
+3. **Re-run the 150-day 4-seed gate with `reseed=0` only (`101, 202, 303, 404`)** to confirm organic survival, `15–20` pellets/min assay, and low thirst deaths before moving to Stage 2.
 
 ---
 

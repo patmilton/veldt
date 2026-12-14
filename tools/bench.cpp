@@ -54,6 +54,7 @@ bool apply_override(Config& c, const std::string& kv) {
     if (k == "founder_links_max") { c.founder_links_max = static_cast<int>(v); return true; }
     if (k == "founder_hidden") { c.founder_hidden = static_cast<int>(v); return true; }
     if (k == "min_wolves") { c.min_wolves = static_cast<int>(v); return true; }
+    if (k == "species_distance") { c.species_distance = static_cast<float>(v); return true; }
     if (k == "cross_keep_disjoint") { c.cross_keep_disjoint = static_cast<float>(v); return true; }
     if (k == "initial_creatures") { c.initial_creatures = static_cast<int>(v); return true; }
     return false;

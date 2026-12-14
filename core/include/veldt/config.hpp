@@ -115,7 +115,7 @@ struct Config {
     float head_down_hearing = 0.3f;   // share of wolf sense behind you while eating
 
     // --- Species ----------------------------------------------------------------
-    float species_distance = 0.9f;    // genome distance that splits a species (link-topology part ranges 0..2)
+    float species_distance = 0.62f;    // genome distance that splits a species (link-topology part ranges 0..2)
     int   census_every_ticks = 900;   // every 30 simulated seconds
 
     // --- Population -------------------------------------------------------

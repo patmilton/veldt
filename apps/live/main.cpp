@@ -781,7 +781,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 if (keep) {
                     std::error_code ec;
                     backup = unique_backup_path(o, world.day());
-                    if (!do_save()) backup_error = "could not save the current world first";
+                    if (!do_save()) { std::lock_guard<std::mutex> lk(sh.mu); backup_error = "could not save the current world first (" + sh.save_error + ")"; }
                     else {
                         const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
                         if (ec || !copied) backup_error = ec ? ec.message() : "copy failed";
@@ -864,7 +864,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                         if (keep) {
                             std::error_code ec;
                             const fs::path backup = unique_backup_path(o, world.day());
-                            if (!do_save()) backup_error = "could not save the current world first";
+                            if (!do_save()) { std::lock_guard<std::mutex> lk(sh.mu); backup_error = "could not save the current world first (" + sh.save_error + ")"; }
                             else {
                                 const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
                                 if (ec || !copied) backup_error = ec ? ec.message() : "copy failed";

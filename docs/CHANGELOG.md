@@ -12,6 +12,7 @@ Gemini's review (`docs/v23-stage1-review.md`) ran the 150-day gate on Stage 1: i
 - **Tuning (no sense bias, nothing scripted):** `initial_creatures` 220 → 380 (the agreed fallback), `mut_add_link_prob` 0.25 → 0.45, `mut_split_prob` 0.03 → 0.06, `mut_drop_link_prob` 0.15 → 0.10, new `cross_keep_disjoint` 0.75 (a link only one parent has is kept 75% of the time; was 0.5), `species_distance` 0.35 → 0.9 (the link part of `Genome::distance` runs 0..2).
 - **Quick check (8 days, `reseed=0`, seeds 101/202/303, one core):** alive 198 / 65 / 95 (before: 143 / 2 / 25), day-1 low 51 / 47 / 56 (before ~35), assay 5.6 / 3.0 / 3.0 pellets/min (before 1.5 / 0 / 1.5), thirst deaths 0–5.5%, links mean ~30 (max 45–51). The 150-day gate has not been re-run (Patrick decides).
 - **Tests:** 191.
+- **Gate 2 (Gemini, `docs/v23-stage1-fix-review.md`, 150 days, `reseed=0`):** 2/4 seeds alive at day 150 (101, 303; 202 to day 92, 404 to day 20), mean 103.5 days vs 57, assay 8.8 and 16.1 on the survivors, links 52–75 with no saturated neurons. `species_distance` 0.9 under-split (1–2 species), so it is now **0.62**; `species_distance` is a `veldt_bench` override; the save-failure notice includes the reason. 8-day check at 0.62: alive 244 / 64 / 126, assay 9.4 / 6.7 / 2.5.
 
 ---
 
