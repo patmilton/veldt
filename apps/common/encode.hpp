@@ -237,6 +237,9 @@ inline std::string stats(const std::vector<StatsSample>& st, size_t from = 0) {
     series("max_generation", [](const StatsSample& x) { return x.max_generation; });
     series("mean_hidden", [](const StatsSample& x) { return std::round(x.mean_hidden * 100) / 100; });
     series("mean_links", [](const StatsSample& x) { return std::round(x.mean_links * 10) / 10; });
+    series("mean_intent", [](const StatsSample& x) { return std::round(x.mean_intent * 1000) / 10; });
+    series("replays_per_day", [](const StatsSample& x) { return std::round(x.replays_per_day * 10) / 10; });
+    series("curiosity", [](const StatsSample& x) { return std::round(x.curiosity * 100) / 100; });
     series("max_links", [](const StatsSample& x) { return x.max_links; });
     series("wolf_stomach", [](const StatsSample& x) { return std::round(x.wolf_stomach * 100) / 100; });
     series("wolf_reseeds", [](const StatsSample& x) { return x.wolf_reseeds; });

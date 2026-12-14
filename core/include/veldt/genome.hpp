@@ -22,7 +22,11 @@ constexpr int kSectors = 5;      // vision sectors across the field of view
 // for bilateral fire glow, wind direction, held insulation/sharpness, wetness,
 // torpor, and future experiments.
 constexpr int kInputs = 128;
-constexpr int kUsedInputs = 101;
+constexpr int kUsedInputs = 105;
+// The last kIntents used senses are the slow intent units (v23 Stage 2,
+// Config::slow_intent). With the switch off they read zero and no link is
+// drawn from them.
+constexpr int kIntents = 4;
 // 8 since save format v17 (call pitch), 9 since v18 (call tone), 10 since
 // v20 (wear).
 constexpr int kOutputs = 10;
@@ -147,7 +151,12 @@ constexpr int kHeldInsulation = 97;
 constexpr int kHeldSharpness = 98;
 constexpr int kWetness = 99;
 constexpr int kTorpor = 100;
+// v23 Stage 2: the creature's own slow intent units (Brain::z).
+constexpr int kIntent0 = 101;  // 101..104
 }  // namespace in
+
+// Senses that new links may come from under this config.
+inline int sense_count(const Config& cfg) { return cfg.slow_intent ? kUsedInputs : kUsedInputs - kIntents; }
 
 // The remembered places (v21), in Creature::place.
 namespace place {

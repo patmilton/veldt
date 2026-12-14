@@ -139,9 +139,17 @@ struct Shared {
     bool social_learning = true;  // v21
     bool rain = true;             // v22
     bool creature_combat = false; // v22 (off by default)
+    std::string mind = "{}";     // v23 Stage 2 switches, as JSON
     bool multicore = false;      // think on several cores (runtime only, off by default to stay cool)
     uint64_t world_number = 0;   // changes when a new world starts, so the page reloads
 };
+
+// The v23 Stage 2 mind switches, for the page.
+std::string mind_json(const veldt::Config& c) {
+    auto b = [](bool v) { return v ? "true" : "false"; };
+    return std::string("{\"normalized_td\":") + b(c.normalized_td) + ",\"nonlinear_critic\":" + b(c.nonlinear_critic) +
+           ",\"slow_intent\":" + b(c.slow_intent) + ",\"rest_replay\":" + b(c.rest_replay) + ",\"curiosity\":" + b(c.curiosity) + "}";
+}
 
 fs::path world_dir(const Options& o) {
     const fs::path p(o.world_path);
@@ -654,12 +662,14 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.wearing = world.config().wearing;
                 sh.place_memory = world.config().place_memory;
                 sh.social_learning = world.config().social_learning;
+                sh.mind = mind_json(world.config());
             } else if (part[0] == "wearing" && part.size() == 2) {
                 world.set_wearing(part[1] == "1");
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.wearing = world.config().wearing;
                 sh.place_memory = world.config().place_memory;
                 sh.social_learning = world.config().social_learning;
+                sh.mind = mind_json(world.config());
             } else if (part[0] == "place_memory" && part.size() == 2) {
                 world.set_place_memory(part[1] == "1");
                 std::lock_guard<std::mutex> lk(sh.mu);
@@ -668,6 +678,11 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 world.set_social_learning(part[1] == "1");
                 std::lock_guard<std::mutex> lk(sh.mu);
                 sh.social_learning = world.config().social_learning;
+                sh.mind = mind_json(world.config());
+            } else if (part[0] == "mind" && part.size() == 3) {
+                world.set_mind_switch(part[1], part[2] == "1");
+                std::lock_guard<std::mutex> lk(sh.mu);
+                sh.mind = mind_json(world.config());
             } else if (part[0] == "rain" && part.size() == 2) {
                 world.set_rain(part[1] == "1");
                 std::lock_guard<std::mutex> lk(sh.mu);
@@ -683,6 +698,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.wearing = world.config().wearing;
                 sh.place_memory = world.config().place_memory;
                 sh.social_learning = world.config().social_learning;
+                sh.mind = mind_json(world.config());
             } else if (c == "lightning") {
                 // A god-tool strike at a random spot: tries a few spots and
                 // stops at the first that catches.
@@ -840,6 +856,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.wearing = world.config().wearing;
                 sh.place_memory = world.config().place_memory;
                 sh.social_learning = world.config().social_learning;
+                sh.mind = mind_json(world.config());
                 sh.rain = world.config().rain;
                 sh.creature_combat = world.config().creature_combat;
                 ++sh.world_number;
@@ -907,6 +924,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.wearing = world.config().wearing;
                 sh.place_memory = world.config().place_memory;
                 sh.social_learning = world.config().social_learning;
+                sh.mind = mind_json(world.config());
                 sh.rain = world.config().rain;
                 sh.creature_combat = world.config().creature_combat;
                         sh.paused = false;
@@ -1088,7 +1106,7 @@ std::string status_json(Shared& sh, const Options& o) {
       << ",\"save_error\":" << encode::json_string(sh.save_error) << ",\"world_path\":" << encode::json_string(o.world_path)
       << ",\"stats_count\":" << sh.stats.size() << ",\"assay_running\":" << (sh.assay_running ? "true" : "false")
       << ",\"assay_day\":" << sh.assay_day << ",\"assay\":" << sh.assay_json
-      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"learning\":" << (sh.learning ? "true" : "false") << ",\"fire\":" << (sh.fire ? "true" : "false") << ",\"wearing\":" << (sh.wearing ? "true" : "false") << ",\"place_memory\":" << (sh.place_memory ? "true" : "false") << ",\"social_learning\":" << (sh.social_learning ? "true" : "false") << ",\"rain\":" << (sh.rain ? "true" : "false") << ",\"creature_combat\":" << (sh.creature_combat ? "true" : "false") << ",\"extinct_day\":" << sh.extinct_day
+      << ",\"reseed\":" << (sh.reseed ? "true" : "false") << ",\"learning\":" << (sh.learning ? "true" : "false") << ",\"fire\":" << (sh.fire ? "true" : "false") << ",\"wearing\":" << (sh.wearing ? "true" : "false") << ",\"place_memory\":" << (sh.place_memory ? "true" : "false") << ",\"social_learning\":" << (sh.social_learning ? "true" : "false") << ",\"rain\":" << (sh.rain ? "true" : "false") << ",\"creature_combat\":" << (sh.creature_combat ? "true" : "false") << ",\"mind\":" << sh.mind << ",\"extinct_day\":" << sh.extinct_day
       << ",\"multicore\":" << (sh.multicore ? "true" : "false") << ",\"cores\":" << multicore_threads()
       << ",\"world_number\":" << sh.world_number << ",\"highlights_count\":" << sh.highlights_count
       << ",\"notice\":" << encode::json_string(sh.notice) << '}';
@@ -1193,6 +1211,11 @@ void handle(int fd, Shared& sh, const Options& o) {
         else if (cmd == "wearing") sh.commands.push_back("wearing\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "place_memory") sh.commands.push_back("place_memory\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "social_learning") sh.commands.push_back("social_learning\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
+        else if (cmd == "mind") {
+            const std::string name = query_param(query, "name");
+            if (name == "normalized_td" || name == "nonlinear_critic" || name == "slow_intent" || name == "rest_replay" || name == "curiosity")
+                sh.commands.push_back("mind\t" + name + "\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
+        }
         else if (cmd == "rain") sh.commands.push_back("rain\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "creature_combat") sh.commands.push_back("creature_combat\t" + std::string(query_param(query, "on") == "1" ? "1" : "0"));
         else if (cmd == "lightning") sh.commands.push_back("lightning");
@@ -1282,6 +1305,7 @@ int main(int argc, char** argv) {
     sh.wearing = world->config().wearing;
     sh.place_memory = world->config().place_memory;
     sh.social_learning = world->config().social_learning;
+    sh.mind = mind_json(world->config());
     sh.rain = world->config().rain;
     sh.creature_combat = world->config().creature_combat;
     sh.families_json = list_families(o);

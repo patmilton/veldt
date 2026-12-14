@@ -27,7 +27,7 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 191 tests today (about 3 min)
+cmake --build build && ./build/veldt_tests                 # 198 tests today (about 5 min)
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
@@ -310,6 +310,16 @@ Details in docs/CHANGELOG.md. Pointers:
 - **Wolves:** `World::wolf_ate()` fills the belly and pulls the den; `World::feed_wolf()` is the test/god helper. Edge wolves: the timer always counts down; a wolf arrives when below the floor and the timer is 0.
 - **Quick check:** v23 kept 3/3 seeds alive at day 8 vs v22's 1/3, but both lose ~85% of founders on day 1, and day-8 assays are 0–1.5 pellets/min. The day-1 crash is the next thing to look at if the 150-day gate fails; the agreed fallback is a larger founder pool (350–400), not a sense bias.
 - **Gate 1 (Gemini, `docs/v23-stage1-review.md`):** failed on foraging (mean 7.3 pellets/min) and `reseed=0` survival (1/4). Fixes and tuning followed (380 founders, add-link 0.45, split 0.06, drop 0.10, `cross_keep_disjoint` 0.75, `species_distance` 0.9, then 0.62 after Gate 2); 8-day checks improved on all three seeds. Gate 2 (`docs/v23-stage1-fix-review.md`): 2/4 to day 150, Gemini rates it a conditional pass. Re-running the 150-day gate is Patrick's call each time; Stage 2 waits for his go.
+
+## v23 Cognitive Core, Stage 2 (Dec 14)
+
+Details in docs/CHANGELOG.md. Pointers:
+
+- **Switches:** `normalized_td`, `nonlinear_critic`, `slow_intent`, `rest_replay`, `curiosity` (Config, all on; `World::set_mind_switch(name, on)`; live page *Mind*; bench `name=0`). Compare them one at a time, and with learning off, before believing any of them.
+- **Where:** all in `core/src/brain.cpp` (`Brain::learn` for normalized TD, critic and storing moments; `Brain::replay`; `Brain::intend`; `Brain::wonder` + `Brain::predict` for curiosity). `World::decide` calls wonder → learn → (actions) → trace → intend → predict. `World::draw_exploration` draws the normals (keep 1- and 4-thread draws identical).
+- **Intent senses:** `in::kIntent0..3` = slots 101–104, `kUsedInputs` 105; `sense_count(cfg)` (101 when `slow_intent` is off) bounds where founders and add-link mutations draw from.
+- **Gotcha:** halving the fast tries when intents are on (`intent_fast_explore` 0.5, as planned) cut births by half or more in 4-day checks; it is 1.0.
+- **Not done:** the Stage 2 150-day gate (Patrick decides when); Stage 3 (turning the v22 extras back on one at a time).
 
 ## Open ideas (not started)
 

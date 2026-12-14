@@ -719,6 +719,8 @@ std::array<float, kInputs> World::sense(const Creature& c, float noise, bool use
     x[in::kNoise] = noise;
     x[in::kBias] = 1.0f;
     fire_senses(c, x);
+    if (cfg_.slow_intent)
+        for (int k = 0; k < kIntents; ++k) x[static_cast<size_t>(in::kIntent0 + k)] = c.brain.z[static_cast<size_t>(k)];
     return x;
 }
 
@@ -726,19 +728,37 @@ void World::think(Creature& c) {
     const bool learn = learns(c);
     int seen = -1;
     const auto x = sense(c, rng_.range(-1.0f, 1.0f), true, &seen);
-    std::array<float, kOutputs> normals{};
-    if (learn)
-        for (auto& v : normals) v = rng_.normal();
+    Draws normals{};
+    draw_exploration(learn, normals);
     decide(c, x, normals, learn, seen);
 }
 
-void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learn, int seen) {
+bool World::set_mind_switch(std::string_view name, bool on) {
+    if (name == "normalized_td") cfg_.normalized_td = on;
+    else if (name == "nonlinear_critic") cfg_.nonlinear_critic = on;
+    else if (name == "slow_intent") cfg_.slow_intent = on;
+    else if (name == "rest_replay") cfg_.rest_replay = on;
+    else if (name == "curiosity") cfg_.curiosity = on;
+    else return false;
+    return true;
+}
+
+void World::draw_exploration(bool learn, Draws& d) {
+    if (!learn) return;
+    for (int o = 0; o < kOutputs; ++o) d[static_cast<size_t>(o)] = rng_.normal();
+    if (cfg_.slow_intent)
+        for (int k = 0; k < kIntents; ++k) d[static_cast<size_t>(kOutputs + k)] = rng_.normal();
+}
+
+void World::decide(Creature& c, const std::array<float, kInputs>& x, const Draws& normals, bool learn, int seen) {
     auto raw = c.brain.step(c.genome, x);
     // Learning (v16) runs after the step, so the surprise is judged against
     // the value of the state just entered. This tick's outputs already used
     // the links as they were.
     if (learn) {
-        c.brain.learn(c.genome, c.health / c.max_health, cfg_);
+        // Curiosity (Stage 2) is felt with this tick's rewards.
+        c.brain.wonder(cfg_);
+        c.brain.learn(c.genome, c.health / c.max_health, cfg_, c.act[out::kRest] > 0.5f);
     }
     // A learner tries small random variations on what its brain says, and
     // learns from which variations turned out well (see Brain::trace).
@@ -756,7 +776,9 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
         const float a = tau > 0.0f ? std::exp(-cfg_.dt() / tau) : 0.0f;
         const float b = std::sqrt(1.0f - a * a);
         const float life = std::min(1.0f, c.age_s / (cfg_.lifespan_days * cfg_.seconds_per_day));
-        const float amp = cfg_.learn_explore * std::min(1.0f, c.genome.plasticity) * (1.0f - (1.0f - cfg_.learn_explore_old) * life);
+        float amp = cfg_.learn_explore * std::min(1.0f, c.genome.plasticity) * (1.0f - (1.0f - cfg_.learn_explore_old) * life);
+        // With slow intent (Stage 2) most exploration happens there.
+        if (cfg_.slow_intent) amp *= cfg_.intent_fast_explore;
         for (int o = 0; o < kOutputs; ++o) {
             float& e = c.explore[static_cast<size_t>(o)];
             e = a * e + b * normals[static_cast<size_t>(o)];
@@ -785,6 +807,12 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const std::
         if (c.act[out::kSignal] <= 0.5f) wobble[out::kPitch] = wobble[out::kTone] = 0.0f;
         c.brain.trace(c.genome, wobble, cfg_);
     }
+    // Stage 2: the slow intent units move on, and curiosity guesses what
+    // these actions will do to the body.
+    std::array<float, kIntents> tries{};
+    for (int k = 0; k < kIntents; ++k) tries[static_cast<size_t>(k)] = normals[static_cast<size_t>(kOutputs + k)];
+    c.brain.intend(c.genome, tries, learn, cfg_);
+    if (learn) c.brain.predict(c.act, cfg_);
 }
 
 // Social learning (v21). The nearest creature in sight, if it is close and
@@ -862,8 +890,7 @@ void World::think_creatures() {
         par_learns_[i] = l ? 1 : 0;
         par_noise_[i] = rng_.range(-1.0f, 1.0f);
         par_normals_[i] = {};
-        if (l)
-            for (auto& v : par_normals_[i]) v = rng_.normal();
+        draw_exploration(l, par_normals_[i]);
     }
     parallel_for(threads_, n, [&](size_t i) {
         int seen = -1;
@@ -2130,6 +2157,16 @@ void World::record_stats() {
         s.mean_generation = static_cast<float>(gen / n);
         s.mean_hidden = static_cast<float>(hid / n);
         s.mean_links = static_cast<float>(links / n);
+        double intent = 0.0, replayed = 0.0, lived = 0.0, cur = 0.0;
+        for (const auto& c : creatures_) {
+            for (float v : c.brain.z) intent += std::fabs(v);
+            replayed += c.brain.replays;
+            lived += c.age_s / cfg_.seconds_per_day;
+            cur += c.brain.curious;
+        }
+        s.mean_intent = static_cast<float>(intent / (n * kIntents));
+        s.replays_per_day = lived > 0.0 ? static_cast<float>(replayed / lived) : 0.0f;
+        s.curiosity = static_cast<float>(1000.0 * cur / n);
         s.max_links = static_cast<float>(max_links);
         s.mean_size = static_cast<float>(size / n);
         s.mean_speed = static_cast<float>(spd / n);

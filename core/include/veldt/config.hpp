@@ -696,6 +696,59 @@ struct Config {
     // Crossover: chance to keep a link only one parent has (NEAT uses 0.5).
     float cross_keep_disjoint = 0.75f;
 
+    // --- v23 Stage 2: the learning mind ------------------------------------
+    // Five mechanisms, each with its own switch so they can be compared.
+    // None names a goal; they change only how a brain learns from what it
+    // feels.
+    //
+    // Normalized surprise: the learning step uses the TD error divided by
+    // its own running size, so a lesson counts the same in a calm life and
+    // a hard one, and a learned change can grow past the evolved weight.
+    bool  normalized_td = true;
+    float td_norm_tau_s = 30.0f;      // how long the running size remembers
+    float td_norm_floor = 0.02f;      // smallest size divided by
+    float td_norm_clip = 3.0f;        // largest normalized surprise
+    float td_norm_learn_max = 2.0f;   // largest learned change per link (learn_max otherwise)
+    // A small nonlinear critic: 16 tanh units over the brain's neurons and
+    // senses, added to the linear value guess, trained by the same surprise.
+    bool  nonlinear_critic = true;
+    float critic_rate = 0.1f;         // step size, divided by 1 + |features|^2
+    float critic_init = 0.3f;         // size of the first-layer starting weights
+    // Slow intent: 4 slow units (time constants intent_tau_min..max) that the
+    // fast brain senses as inputs (in::kIntent0..3; links to them evolve like
+    // any sense). Every 1/intent_hz seconds each unit moves toward
+    // tanh(learned drive + exploration), so a "try" holds for seconds instead
+    // of flickering at 30 Hz; the drive (from the senses) learns from the
+    // surprise that follows. Fast exploration is kept (intent_fast_explore 1;
+    // halving it starved the fast learning in short runs).
+    bool  slow_intent = true;
+    float intent_hz = 2.0f;
+    float intent_tau_min = 5.0f;
+    float intent_tau_max = 60.0f;
+    float intent_explore = 1.0f;      // exploration size on the slow units
+    float intent_rate = 0.1f;         // learning rate of the drive (x plasticity)
+    float intent_trace_s = 3.0f;      // how long an intent keeps credit
+    float intent_fast_explore = 1.0f; // fast (30 Hz) exploration kept, as a share (0.5 starved fast learning)
+    // Replay during rest: moments of large surprise with a real reward or
+    // hurt are kept (16 at most) and replayed while resting, one per
+    // replay_period_s, up to replay_uses times each.
+    bool  rest_replay = true;
+    float replay_threshold = 2.0f;    // normalized surprise needed to keep a moment
+    float replay_period_s = 1.0f;
+    int   replay_uses = 3;
+    float replay_gain = 0.5f;         // share of the original lesson relearned per replay
+    // Curiosity as learning progress: each creature predicts how its own body
+    // (energy, thirst, warmth, health) and what it holds or wears will change
+    // over the next half second, from its senses and actions. When its
+    // prediction errors are shrinking it feels a small reward, fading
+    // with experience (1 / sqrt(1 + n)). Unlearnable flicker gives no
+    // progress, so it holds no attention.
+    bool  curiosity = true;
+    float curiosity_period_s = 0.5f;
+    float curiosity_rate = 0.2f;      // predictor step, divided by 1 + |inputs|^2
+    float curiosity_gain = 0.03f;     // reward per unit of progress
+    float curiosity_max = 0.03f;      // largest reward per update
+
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }
 };

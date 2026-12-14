@@ -29,10 +29,10 @@ float new_leak(Rng& rng) {
 
 // A uniformly random possible link: any sense or hidden neuron to any hidden
 // neuron or action. Returns false when it already exists.
-bool random_link(const Genome& g, Rng& rng, uint32_t& src, uint32_t& dst) {
-    const int ns = kUsedInputs + g.hidden, nd = g.hidden + kOutputs;
+bool random_link(const Genome& g, Rng& rng, int n_in, uint32_t& src, uint32_t& dst) {
+    const int ns = n_in + g.hidden, nd = g.hidden + kOutputs;
     const int a = rng.below(ns), b = rng.below(nd);
-    src = a < kUsedInputs ? input_id(a) : g.nodes[static_cast<size_t>(a - kUsedInputs)].id;
+    src = a < n_in ? input_id(a) : g.nodes[static_cast<size_t>(a - n_in)].id;
     dst = b < g.hidden ? g.nodes[static_cast<size_t>(b)].id : output_id(b - g.hidden);
     return g.find_link(src, dst) == nullptr;
 }
@@ -212,9 +212,10 @@ Genome Genome::random(Rng& rng, const Config& cfg, uint32_t& next_node) {
         uint32_t src = 0, dst = 0;
         bool fresh = true;
         {
-            const int ns = kUsedInputs + g.hidden, nd = g.hidden + kOutputs;
+            const int n_in = sense_count(cfg);
+            const int ns = n_in + g.hidden, nd = g.hidden + kOutputs;
             const int a = rng.below(ns), b = rng.below(nd);
-            src = a < kUsedInputs ? input_id(a) : g.nodes[static_cast<size_t>(a - kUsedInputs)].id;
+            src = a < n_in ? input_id(a) : g.nodes[static_cast<size_t>(a - n_in)].id;
             dst = b < g.hidden ? g.nodes[static_cast<size_t>(b)].id : output_id(b - g.hidden);
             for (int k = 0; k < g.n_links && fresh; ++k)
                 fresh = !(g.links[static_cast<size_t>(k)].src == src && g.links[static_cast<size_t>(k)].dst == dst);
@@ -312,7 +313,7 @@ Genome Genome::mutated(Rng& rng, const Config& cfg, uint32_t& next_node) const {
     // Structure.
     if (rng.chance(cfg.mut_add_link_prob) && c.n_links < kMaxLinks) {
         uint32_t src = 0, dst = 0;
-        if (random_link(c, rng, src, dst)) c.set_link(src, dst, clamp_w(rng.normal() * cfg.mut_new_link_sigma));
+        if (random_link(c, rng, sense_count(cfg), src, dst)) c.set_link(src, dst, clamp_w(rng.normal() * cfg.mut_new_link_sigma));
     }
     if (rng.chance(cfg.mut_split_prob) && c.n_links > 0 && c.hidden < kMaxHidden && c.n_links < kMaxLinks) {
         // A new neuron in the middle of a link: in at weight 1, out at the

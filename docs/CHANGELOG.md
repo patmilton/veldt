@@ -4,6 +4,22 @@ Chronological log of features, balance passes, and early experiments from Phase 
 
 ---
 
+## v23 Cognitive Core, Stage 2: the learning mind (Dec 14, still save format v23)
+
+Patrick's go on Dec 14. Five mechanisms from the plan, each behind its own `Config` switch (all on by default; live page *Mind* group; `veldt_bench` overrides). None names a goal or scripts an action: they only change how a brain learns from what it feels. Stage 1 saves load (missing fields take defaults).
+
+- **Steady learning steps (`normalized_td`):** the actor's step uses the TD error divided by its running size (`td_var`, over `td_norm_tau_s` 30 s, floor `td_norm_floor` 0.02, clipped at ±3) instead of `tanh(10·δ)`, and a learned change may reach ±2 (`td_norm_learn_max`; was `learn_max` 1), so lifetime learning can outweigh a founder weight (σ 1).
+- **Richer expectations (`nonlinear_critic`):** 16 tanh units over the value features (neurons + senses) added to the linear value guess, trained by the same TD(λ) error with their own traces (`critic_rate` 0.1, fixed pseudo-random start `critic_init` 0.3, output weights start at 0).
+- **Slow intentions (`slow_intent`):** 4 slow units per creature (time constants 5, 12, 26, 60 s) that the fast brain senses as new inputs `in::kIntent0..3` (slots 101–104; `kUsedInputs` 105). Twice a second each moves toward `tanh(learned drive + exploration)`; the drive (a learned weighting of the senses plus a resting bias) learns by REINFORCE from the surprise that follows the slow try (`intent_rate` 0.1, `intent_trace_s` 3 s). Links to the intents evolve like any sense; with the switch off no link is drawn from them (`sense_count(cfg)`). The plan also halved the fast 30 Hz tries (`intent_fast_explore`); in 4-day checks that starved fast learning badly, so it is 1.0 (kept).
+- **Replay while resting (`rest_replay`):** a moment with real reward or hurt and a normalized surprise above 2 is kept (16 slots per creature: the state before, the TD target, the strongest 48 action-link traces). While resting, one moment per second is relived (value moved toward its target, the actions that led to it pushed again by `replay_gain` 0.5 of the lesson), up to 3 times each.
+- **Curiosity (`curiosity`):** every half second a creature predicts how 8 of its own senses will change (energy, thirst, body temperature, health, held hardness/edibility/length, worn insulation) from 21 nearby/held senses and its actions, in units of each channel's typical change. Reward = learning progress: slow error minus fast error, above a chance margin, ÷ √(1 + experience), at most 0.03 per update (`curiosity_gain` 0.03). A channel that only flickers gives no progress.
+- **Plumbing:** exploration draws are `World::Draws` (10 action + 4 intent normals, drawn the same way on 1 or 4 threads); new brain fields are tagged save fields (critic stored per unit as neuron part + sense part). Brains are ~33 KB larger: a fresh 380-creature world saves at ~13 MB. All on costs ~18% more time per sim day.
+- **Stats/viewer:** `mean_intent`, `replays_per_day`, `curiosity` (Learning chart, extra lines); the brain panel lists strong slow intentions.
+- **Tests:** 198 (`tests/test_mind.cpp`: normalized steps learn past the old limit and stay quiet without reward, the critic learns an XOR value a line cannot, intents move only twice a second and learn which try pays, replay only while resting, curiosity rewards a learnable channel over noise, switches off leave intents silent).
+- **Quick check (8 days, `reseed=0`, seeds 101/202/303, one core):** all on: alive 138 / 65 / 63, births 789 / 372 / 443. All five off (Stage 1 rules): 108 / 33 / 82, births 505 / 288 / 404. Learning off: 79 / 5 / 4, births 240 / 41 / 84. 4-day one-at-a-time checks (seeds 101/303) put replay as the clearest single help (213/173 alive vs 110/88). The 150-day gate has not been run (Patrick decides).
+
+---
+
 ## v23 Stage 1 review fixes and tuning (Dec 14, still save format v23)
 
 Gemini's review (`docs/v23-stage1-review.md`) ran the 150-day gate on Stage 1: it failed on foraging (assay 3.0–12.6, mean 7.3 pellets/min vs 15–20) and `reseed=0` survival (1/4 to day 150, same as v19–v22). Hidden neurons never saturated and the wolves held up. Most founders had no food-sense link at all, and new links were lost again through crossover, drops and upkeep.

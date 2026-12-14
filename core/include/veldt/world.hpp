@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "veldt/brain.hpp"
@@ -400,6 +401,10 @@ struct StatsSample {
     float wolf_stomach = 0.0f;         // mean wolf belly fullness 0..1
     int wolf_reseeds = 0;              // wolves brought in from the edge in the window
     float wolves_near_home = -1.0f;    // share of wolves with a den within 30 units (-1 none has one)
+    // v23 Stage 2: the learning mind.
+    float mean_intent = 0.0f;          // mean size of the slow intent units (0..1)
+    float replays_per_day = 0.0f;      // moments replayed per creature per day of life
+    float curiosity = 0.0f;            // mean curiosity reward per half second, x1000
 };
 
 struct BrainSnapshot {
@@ -583,6 +588,9 @@ public:
     // Switch wearing (the body slot) on or off; off lets everything worn fall (v20).
     void set_wearing(bool on) { cfg_.wearing = on; }
     void set_place_memory(bool on) { cfg_.place_memory = on; }   // v21
+    // v23 Stage 2 mind switches by name (normalized_td, nonlinear_critic,
+    // slow_intent, rest_replay, curiosity). Returns false for an unknown name.
+    bool set_mind_switch(std::string_view name, bool on);
     void set_social_learning(bool on) { cfg_.social_learning = on; }  // v21
     void set_creature_combat(bool on) { cfg_.creature_combat = on; }  // v22
     void set_torpor(bool on) { cfg_.torpor = on; if (!on) for (auto& c : creatures_) c.torpor = 0.0f; }
@@ -628,7 +636,10 @@ private:
     // The rest of think() after sensing: brain step, learning, outputs.
     // normals are the exploration draws (used only when learns).
     // seen is the index of the nearest creature in sight (-1 if none), for social learning.
-    void decide(Creature& c, const std::array<float, kInputs>& x, const std::array<float, kOutputs>& normals, bool learns, int seen);
+    // Exploration draws: one per action, then one per slow intent unit.
+    using Draws = std::array<float, kOutputs + kIntents>;
+    void decide(Creature& c, const std::array<float, kInputs>& x, const Draws& normals, bool learns, int seen);
+    void draw_exploration(bool learn, Draws& d);
     // Social learning (v21/v22): watching the nearest creature in sight. Reads
     // only state that is not written while creatures decide.
     void imitate(Creature& c, const Creature& o, size_t o_idx);
@@ -784,7 +795,7 @@ private:
     // Multi-core think (runtime only).
     int threads_ = 1;
     std::vector<std::array<float, kInputs>> par_x_;
-    std::vector<std::array<float, kOutputs>> par_normals_;
+    std::vector<Draws> par_normals_;
     std::vector<float> par_noise_;
     std::vector<int> par_seen_, par_level_;
     std::vector<uint8_t> par_learns_;

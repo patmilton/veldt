@@ -266,6 +266,68 @@ inline void brain(Out& o, const Brain& b, const Genome& g) {
     r.array("v_ex", b.v_e.data() + kMaxHidden, kInputs);
     r.value("v_prev", b.v_prev);
     r.value("delta", b.delta);
+    // v23 Stage 2.
+    r.value("td_var", b.td_var);
+    r.array("fprev_h", b.fprev.data(), kMaxHidden);
+    r.array("fprev_x", b.fprev.data() + kMaxHidden, kInputs);
+    r.value("critic_ready", b.critic_ready);
+    if (b.critic_ready) {
+        // Per unit, split into the neuron part and the sense part (like v_w).
+        std::vector<float> wh, wx, eh, ex;
+        for (int k = 0; k < kCriticUnits; ++k) {
+            const float* w = b.c_w.data() + static_cast<size_t>(k) * kFeatures;
+            const float* t = b.c_we.data() + static_cast<size_t>(k) * kFeatures;
+            wh.insert(wh.end(), w, w + kMaxHidden);
+            wx.insert(wx.end(), w + kMaxHidden, w + kFeatures);
+            eh.insert(eh.end(), t, t + kMaxHidden);
+            ex.insert(ex.end(), t + kMaxHidden, t + kFeatures);
+        }
+        r.value("critic_nh", static_cast<int32_t>(kMaxHidden));
+        r.value("critic_nx", static_cast<int32_t>(kInputs));
+        r.array("c_wh", wh.data(), wh.size());
+        r.array("c_wx", wx.data(), wx.size());
+        r.array("c_eh", eh.data(), eh.size());
+        r.array("c_ex", ex.data(), ex.size());
+        r.array("c_b", b.c_b.data(), b.c_b.size());
+        r.array("c_be", b.c_be.data(), b.c_be.size());
+        r.array("c_v", b.c_v.data(), b.c_v.size());
+        r.array("c_ve", b.c_ve.data(), b.c_ve.size());
+    }
+    r.array("z", b.z.data(), b.z.size());
+    r.array("z_try", b.z_try.data(), b.z_try.size());
+    r.value("intent_nx", static_cast<int32_t>(kInputs));
+    r.array("iw", b.iw.data(), b.iw.size());
+    r.array("ie", b.ie.data(), b.ie.size());
+    r.array("ib", b.ib.data(), b.ib.size());
+    r.array("ibe", b.ibe.data(), b.ibe.size());
+    r.value("intent_m", b.intent_m);
+    r.value("intent_clock", b.intent_clock);
+    {
+        // Only the kept moments, each as (slot, moment).
+        std::vector<char> ms;
+        for (int k = 0; k < kReplaySlots; ++k) {
+            const ReplayMoment& mo = b.moments[static_cast<size_t>(k)];
+            if (mo.salience <= 0.0f) continue;
+            const int32_t slot = k;
+            ms.insert(ms.end(), reinterpret_cast<const char*>(&slot), reinterpret_cast<const char*>(&slot) + sizeof slot);
+            ms.insert(ms.end(), reinterpret_cast<const char*>(&mo), reinterpret_cast<const char*>(&mo) + sizeof mo);
+        }
+        r.value("moment_size", static_cast<int32_t>(sizeof(ReplayMoment)));
+        r.array("moments", ms.data(), ms.size());
+    }
+    r.value("replay_clock", b.replay_clock);
+    r.value("replays", b.replays);
+    r.array("p_w", b.p_w.data(), b.p_w.size());
+    r.array("p_in", b.p_in.data(), b.p_in.size());
+    r.array("p_from", b.p_from.data(), b.p_from.size());
+    r.array("err_fast", b.err_fast.data(), b.err_fast.size());
+    r.array("err_slow", b.err_slow.data(), b.err_slow.size());
+    r.array("err_var", b.err_var.data(), b.err_var.size());
+    r.array("cur_var", b.cur_var.data(), b.cur_var.size());
+    r.array("cur_n", b.cur_n.data(), b.cur_n.size());
+    r.value("p_ready", b.p_ready);
+    r.value("cur_clock", b.cur_clock);
+    r.value("curious", b.curious);
     r.end();
     o.put(static_cast<uint32_t>(body.buf.size()));
     o.bytes(body.buf.data(), body.buf.size());
@@ -293,6 +355,71 @@ inline bool brain(In& in, Brain& b) {
     r.array("v_ex", b.v_e.data() + kMaxHidden, kInputs);
     r.value("v_prev", b.v_prev);
     r.value("delta", b.delta);
+    // v23 Stage 2 (missing in Stage 1 saves: defaults).
+    r.value("td_var", b.td_var);
+    r.array("fprev_h", b.fprev.data(), kMaxHidden);
+    r.array("fprev_x", b.fprev.data() + kMaxHidden, kInputs);
+    r.value("critic_ready", b.critic_ready);
+    int32_t cnh = 0, cnx = 0;
+    r.value("critic_nh", cnh);
+    r.value("critic_nx", cnx);
+    if (b.critic_ready && cnh == kMaxHidden && cnx == kInputs) {
+        std::vector<float> wh(kCriticUnits * kMaxHidden), wx(kCriticUnits * kInputs), eh(wh.size()), ex(wx.size());
+        r.array("c_wh", wh.data(), wh.size());
+        r.array("c_wx", wx.data(), wx.size());
+        r.array("c_eh", eh.data(), eh.size());
+        r.array("c_ex", ex.data(), ex.size());
+        for (int k = 0; k < kCriticUnits; ++k) {
+            float* w = b.c_w.data() + static_cast<size_t>(k) * kFeatures;
+            float* t = b.c_we.data() + static_cast<size_t>(k) * kFeatures;
+            std::copy_n(wh.data() + k * kMaxHidden, kMaxHidden, w);
+            std::copy_n(wx.data() + k * kInputs, kInputs, w + kMaxHidden);
+            std::copy_n(eh.data() + k * kMaxHidden, kMaxHidden, t);
+            std::copy_n(ex.data() + k * kInputs, kInputs, t + kMaxHidden);
+        }
+        r.array("c_b", b.c_b.data(), b.c_b.size());
+        r.array("c_be", b.c_be.data(), b.c_be.size());
+        r.array("c_v", b.c_v.data(), b.c_v.size());
+        r.array("c_ve", b.c_ve.data(), b.c_ve.size());
+    } else {
+        b.critic_ready = 0;  // a different layout starts the critic over
+    }
+    r.array("z", b.z.data(), b.z.size());
+    r.array("z_try", b.z_try.data(), b.z_try.size());
+    int32_t inx = 0;
+    r.value("intent_nx", inx);
+    if (inx == kInputs) {
+        r.array("iw", b.iw.data(), b.iw.size());
+        r.array("ie", b.ie.data(), b.ie.size());
+    }
+    r.array("ib", b.ib.data(), b.ib.size());
+    r.array("ibe", b.ibe.data(), b.ibe.size());
+    r.value("intent_m", b.intent_m);
+    r.value("intent_clock", b.intent_clock);
+    int32_t msize = 0;
+    r.value("moment_size", msize);
+    if (msize == static_cast<int32_t>(sizeof(ReplayMoment))) {
+        if (const In* f = r.find("moments")) {
+            In m = *f;
+            int32_t slot = 0;
+            ReplayMoment mo;
+            while (m.left() >= sizeof slot + sizeof mo && m.get(slot) && m.get(mo))
+                if (slot >= 0 && slot < kReplaySlots) b.moments[static_cast<size_t>(slot)] = mo;
+        }
+    }
+    r.value("replay_clock", b.replay_clock);
+    r.value("replays", b.replays);
+    r.array("p_w", b.p_w.data(), b.p_w.size());
+    r.array("p_in", b.p_in.data(), b.p_in.size());
+    r.array("p_from", b.p_from.data(), b.p_from.size());
+    r.array("err_fast", b.err_fast.data(), b.err_fast.size());
+    r.array("err_slow", b.err_slow.data(), b.err_slow.size());
+    r.array("err_var", b.err_var.data(), b.err_var.size());
+    r.array("cur_var", b.cur_var.data(), b.cur_var.size());
+    r.array("cur_n", b.cur_n.data(), b.cur_n.size());
+    r.value("p_ready", b.p_ready);
+    r.value("cur_clock", b.cur_clock);
+    r.value("curious", b.curious);
     return true;
 }
 

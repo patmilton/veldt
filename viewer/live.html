@@ -64,6 +64,12 @@
         <label class="check" title="When on, a young creature that watches a close relative eat while holding something, or stay warm in something worn, is nudged toward doing the same in its own situation. Children learn most. Off: everyone learns only from their own experience."><input type="checkbox" id="social_learning"> Learning by watching</label>
         <label class="check" title="When on, periodic rainstorms wet exposed creatures (cured pelts shed rain), damp open fires while sheltered alcove/hearth fires survive, refill soil moisture, and droughts shrink ponds."><input type="checkbox" id="rain"> Rain</label>
         <label class="check" title="Off by default. When on, biting an unrelated creature (low kinship) deals physical damage and knockback, unlocking territorial defense and rival conflict."><input type="checkbox" id="creature_combat"> Non-kin conflict</label>
+        <span class="group-label">Mind</span>
+        <label class="check" title="When on, each creature's learning step uses its surprise measured against how surprised it usually is, so a lesson counts in a calm life as in a hard one, and what it learns can outweigh what it was born with. Off: the older fixed-size step."><input type="checkbox" class="mind" data-name="normalized_td"> Steady learning steps</label>
+        <label class="check" title="When on, each creature's guess of how good its situation is uses a small layer of 16 extra units, so it can learn combinations (like 'cold and wet is bad, either alone is fine'). Off: a simple weighted sum."><input type="checkbox" class="mind" data-name="nonlinear_critic"> Richer expectations</label>
+        <label class="check" title="When on, each creature has 4 slow inner units (changing over 5 to 60 seconds) that its brain senses. On top of its quick moment-to-moment tries, it tries things by nudging them, so such a try lasts seconds, and it learns which nudges paid off in which situations. Off: only the quick tries."><input type="checkbox" class="mind" data-name="slow_intent"> Slow intentions</label>
+        <label class="check" title="When on, a creature keeps up to 16 moments that surprised it with a real reward or hurt, and relives a few of them while resting, so rare lessons (a bite, a burn, a warm night) stick sooner. Off: nothing is replayed."><input type="checkbox" class="mind" data-name="rest_replay"> Replay while resting</label>
+        <label class="check" title="When on, each creature guesses how its own body (energy, thirst, warmth, health) and what it holds or wears will change, and enjoys getting better at guessing. Things it cannot learn to predict stop being interesting. Off: no curiosity."><input type="checkbox" class="mind" data-name="curiosity"> Curiosity</label>
         <label class="check" title="Think on several processor cores at once. Same world bit for bit, but the computer works harder and runs warmer. Only worth it when the speed you ask for is more than one core reaches."><input type="checkbox" id="multicore"> Multi-core</label>
         <button id="lightning" title="Strike lightning at a random spot. It only catches if the ground there is dry, or it hits a tree.">Strike lightning</button>
         <button id="save" title="Save the world now (it also saves itself every few minutes and when you quit)">Save now</button>
@@ -402,6 +408,7 @@ function showStatus() {
   if (s.wearing != null) $('wearing').checked = s.wearing;
   if (s.place_memory != null) $('place_memory').checked = s.place_memory;
   if (s.social_learning != null) $('social_learning').checked = s.social_learning;
+  if (s.mind) document.querySelectorAll('input.mind').forEach(el => { if (s.mind[el.dataset.name] != null) el.checked = s.mind[el.dataset.name]; });
   if (s.rain != null) $('rain').checked = s.rain;
   if (s.creature_combat != null) $('creature_combat').checked = s.creature_combat;
   if (s.multicore != null) {
@@ -671,6 +678,7 @@ $('fire').onchange = e => control('fire', `&on=${e.target.checked ? 1 : 0}`);
 $('wearing').onchange = e => control('wearing', `&on=${e.target.checked ? 1 : 0}`);
 $('place_memory').onchange = e => control('place_memory', `&on=${e.target.checked ? 1 : 0}`);
 $('social_learning').onchange = e => control('social_learning', `&on=${e.target.checked ? 1 : 0}`);
+document.querySelectorAll('input.mind').forEach(el => { el.onchange = e => control('mind', `&name=${el.dataset.name}&on=${e.target.checked ? 1 : 0}`); });
 $('rain').onchange = e => control('rain', `&on=${e.target.checked ? 1 : 0}`);
 $('creature_combat').onchange = e => control('creature_combat', `&on=${e.target.checked ? 1 : 0}`);
 $('lightning').onclick = () => control('lightning', '');

@@ -222,6 +222,8 @@ TEST(reward_strengthens_the_action_variations_that_paid_off) {
     // clearest credit; longer traces trade some of it for delayed rewards.
     Config cfg;
     cfg.learn_trace = 0.95f;
+    // The Stage 1 rule (test_mind covers the Stage 2 mechanisms).
+    cfg.normalized_td = cfg.nonlinear_critic = cfg.slow_intent = cfg.rest_replay = cfg.curiosity = false;
     Rng rng(5);
     Genome g;
     g.set_direct(0, in::kEnergy, 0.1f);

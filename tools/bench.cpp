@@ -34,9 +34,12 @@ namespace {
     X(place_fade_days) X(place_drift) X(social_rate) X(social_adult) X(trace_leak_match) X(explore_while_holding) \
     X(synapse_cost) X(mut_link_prob) X(mut_add_link_prob) X(mut_split_prob) X(mut_drop_link_prob) X(mut_new_link_sigma) \
     X(founder_weight_sigma) X(founder_bias_sigma) X(wolf_reseed_interval_s) X(wolf_stomach_size) X(wolf_digest_s) \
-    X(wolf_full_slow) X(wolf_full_burn) X(wolf_home_fade_days)
+    X(wolf_full_slow) X(wolf_full_burn) X(wolf_home_fade_days) \
+    X(td_norm_floor) X(td_norm_learn_max) X(td_norm_clip) X(critic_rate) X(critic_init) X(intent_rate) X(intent_explore) X(intent_fast_explore) \
+    X(intent_tau_min) X(intent_tau_max) X(replay_gain) X(replay_threshold) X(curiosity_gain) X(curiosity_max) X(curiosity_rate)
 #define VELDT_BENCH_BOOLS(X) X(shelter) X(fire) X(cooking) X(seasons) X(wolves_enabled) X(reseed) X(seed_carrying) X(occlusion) X(wearing) X(renewable_wood) X(stone_outcrops) X(place_memory) X(social_learning) \
-    X(rain) X(tubers) X(carcasses) X(trampling) X(torpor) X(knapping) X(creature_combat)
+    X(rain) X(tubers) X(carcasses) X(trampling) X(torpor) X(knapping) X(creature_combat) \
+    X(normalized_td) X(nonlinear_critic) X(slow_intent) X(rest_replay) X(curiosity)
 
 bool apply_override(Config& c, const std::string& kv) {
     const auto eq = kv.find('=');

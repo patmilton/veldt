@@ -77,6 +77,7 @@ add_executable(veldt_tests
   tests/test_places.cpp
   tests/test_overhaul.cpp
   tests/test_core23.cpp
+  tests/test_mind.cpp
 )
 target_compile_definitions(veldt_tests PRIVATE VELDT_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 target_link_libraries(veldt_tests PRIVATE veldt_core)

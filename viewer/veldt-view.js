@@ -726,6 +726,8 @@ const VV = (() => {
     if (v(98) > 0.25) push({ label: 'Holding something sharp', val: v(98), color: '#4f7a9a' });
     if (v(99) > 0.15) push({ label: 'Wet / soaked', val: v(99), color: '#2a9bb5' });
     if (v(100) > 0.15) push({ label: 'Deep rest (torpor)', val: v(100), color: '#5b72a8' });
+    // Slow intentions (v23 Stage 2): the creature's own slow inner units.
+    for (let k = 0; k < 4; k++) if (Math.abs(v(101 + k)) > 0.15) push({ label: `Slow intention ${k + 1} (${['5 s', '12 s', '26 s', '60 s'][k]})`, val: v(101 + k), color: '#2f7f9a' });
     // Remembered places (v21): left/right bearing, then closeness, per slot.
     push(bilateral(85, 86, 'Remembered home', '#4f9a7d'));
     push(bilateral(88, 89, 'Remembered meal spot', '#5f8f3a'));
@@ -989,6 +991,9 @@ const VV = (() => {
       line('learning gene ×100', avg(s.plasticity, 100), '#4f9a7d'),
       line('learned so far ×10', avg(s.learned, 10), '#6b625a'),
       ...(has(s, 'slow_neurons') ? [line('slow (memory) neurons', avg(s.slow_neurons), '#a8475f', '%', { extra: true })] : []),
+      ...(has(s, 'mean_intent') ? [line('slow intentions, strength', avg(s.mean_intent), '#2f7f9a', '%', { extra: true }),
+                                   line('moments relived a day', avg(s.replays_per_day), '#8a5fa8', '', { extra: true }),
+                                   line('curiosity reward ×1000', avg(s.curiosity), '#c9a227', '', { extra: true })] : []),
     ] : []);
 
     // ---- Tools & land
