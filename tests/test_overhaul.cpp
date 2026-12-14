@@ -200,6 +200,7 @@ TEST(stone_knapping_and_carcass_butchering_and_tubers) {
     Config cfg = quiet_arena();
     cfg.carcasses = true;
     cfg.tubers = true;
+    cfg.knapping = true;
     cfg.soil = true;
     cfg.fertility_base = 0.65f;  // rich soil for tuber digging
     cfg.water = true;
@@ -314,4 +315,15 @@ TEST(full_v22_overhaul_save_load_and_multicore_determinism) {
         c->run_ticks(180);
         CHECK(a.hash() == c->hash());
     }
+}
+
+TEST(knapping_off_leaves_struck_stones_blunt) {
+    Config cfg = quiet_arena();
+    cfg.knapping = false;
+    World w(cfg);
+    w.add_creature(acting(0.0f, true, true), {40, 80}, 0.0f, 1.0f);
+    const uint64_t s1 = w.add_object(obj::kStone, {41.15f, 80.0f});
+    w.add_object(obj::kStone, {41.7f, 80.0f});
+    w.run_ticks(300);
+    CHECK(obj_by_id(w, s1) && obj_by_id(w, s1)->sharpness < 0.25f);
 }

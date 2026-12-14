@@ -1146,14 +1146,14 @@ void World::act(Creature& c, float dt) {
                     const PhysicalProps op = object_props(o);
                     if (op.hardness >= 0.7f && op.mass >= 0.6f) {
                         if (fire_n_ && rng_.chance(cfg_.strike_spark_chance)) spark(mouth);
-                        if (h->sharpness < 0.95f && rng_.chance(0.08f * kStrikesPerSecond * dt)) {
+                        if (cfg_.knapping && h->sharpness < 0.95f && rng_.chance(0.08f * kStrikesPerSecond * dt)) {
                             const float before = h->sharpness;
                             h->sharpness = std::min(0.95f, h->sharpness + 0.18f);
                             if (before < 0.45f && h->sharpness >= 0.45f) c.brain.feel(cfg_.tool_reward * 0.6f);
                             ++win_knaps_;
                         }
                         done = tool_acted = true;
-                    } else if (o.kind == obj::kBranch && hp.sharpness >= 0.45f && o.sharpness < 0.85f) {
+                    } else if (cfg_.knapping && o.kind == obj::kBranch && hp.sharpness >= 0.45f && o.sharpness < 0.85f) {
                         if (rng_.chance(0.08f * kStrikesPerSecond * dt)) {
                             o.sharpness = std::min(0.85f, o.sharpness + 0.20f);
                             h->sharpness = std::max(0.1f, h->sharpness - 0.02f);

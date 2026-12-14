@@ -314,7 +314,7 @@ Genome Genome::mutated(Rng& rng, const Config& cfg, uint32_t& next_node) const {
         uint32_t src = 0, dst = 0;
         if (random_link(c, rng, src, dst)) c.set_link(src, dst, clamp_w(rng.normal() * cfg.mut_new_link_sigma));
     }
-    if (rng.chance(cfg.mut_split_prob) && c.n_links > 0 && c.hidden < kMaxHidden && c.n_links + 1 < kMaxLinks) {
+    if (rng.chance(cfg.mut_split_prob) && c.n_links > 0 && c.hidden < kMaxHidden && c.n_links < kMaxLinks) {
         // A new neuron in the middle of a link: in at weight 1, out at the
         // old weight, so the child acts much like the parent at first.
         const LinkGene old = c.links[static_cast<size_t>(rng.below(c.n_links))];

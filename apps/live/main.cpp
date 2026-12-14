@@ -622,13 +622,14 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
         sh.highlights_count = highlights.next_id;
     }
 
-    auto do_save = [&]() {
+    auto do_save = [&]() -> bool {
         std::string err;
         const bool ok = save_world(world, o.world_path, &err);
         std::lock_guard<std::mutex> lk(sh.mu);
         if (ok) { sh.saved_day = world.day(); sh.save_error.clear(); saved_tick = world.tick(); }
         else sh.save_error = err;
         last_save = Clock::now();
+        return ok;
     };
 
     while (!g_stop) {
@@ -778,11 +779,13 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 std::string kept_msg;
                 std::string backup_error;
                 if (keep) {
-                    do_save();
                     std::error_code ec;
                     backup = unique_backup_path(o, world.day());
-                    const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
-                    if (ec || !copied) backup_error = ec ? ec.message() : "copy failed";
+                    if (!do_save()) backup_error = "could not save the current world first";
+                    else {
+                        const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
+                        if (ec || !copied) backup_error = ec ? ec.message() : "copy failed";
+                    }
                     kept_msg = " The old one is kept as " + backup.filename().string() + ".";
                 } else {
                     char day_buf[32];
@@ -859,11 +862,13 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                         const bool keep = !world.creatures().empty();
                         std::string kept_msg, backup_error;
                         if (keep) {
-                            do_save();
                             std::error_code ec;
                             const fs::path backup = unique_backup_path(o, world.day());
-                            const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
-                            if (ec || !copied) backup_error = ec ? ec.message() : "copy failed";
+                            if (!do_save()) backup_error = "could not save the current world first";
+                            else {
+                                const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
+                                if (ec || !copied) backup_error = ec ? ec.message() : "copy failed";
+                            }
                             kept_msg = " Previous world kept as " + backup.filename().string() + ".";
                         } else {
                             kept_msg = " The previous world had died out, so it was not kept as a backup.";

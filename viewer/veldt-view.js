@@ -778,7 +778,7 @@ const VV = (() => {
     const valueHTML = b.value != null
       ? `<div class="explain">Expects ${(b.value / 100).toFixed(2)} ahead · surprise ${(b.delta / 1000) >= 0 ? '+' : ''}${(b.delta / 1000).toFixed(3)} (outlined cells hold memory over 1 s)</div>` : '';
 
-    return `<div class="brain-box"><h3>Live brain</h3>` +
+    return `<div class="brain-box"><h3>Live brain${b.links != null ? ` <span class="brain-sub">(${b.links} links)</span>` : ''}</h3>` +
       `<div class="brain-grid"><div><div class="brain-sub">Strongest senses</div>${sensesHTML}</div>` +
       `<div><div class="brain-sub">Actuators</div>${actsHTML}</div></div>` +
       `<div class="hidden-row"><span class="brain-sub" style="margin:0 6px 0 0">Hidden (${b.hidden})</span>${hiddenHTML}</div>${valueHTML}</div>`;
