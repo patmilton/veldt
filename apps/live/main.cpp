@@ -3,7 +3,7 @@
 // and starting again picks up where it left off.
 //
 //   veldt_live                         # continue out/world.veldt, or start one
-//   veldt_live --new --seed 7          # start a fresh world (keeps a backup)
+//   veldt_live --new --seed 7          # start a fresh world (keeps a unique backup, aborts if it cannot)
 //
 // Two threads: the simulation thread owns the World; the main thread serves
 // HTTP and only ever reads snapshots the simulation thread publishes.
@@ -63,7 +63,7 @@ void usage() {
     std::cout <<
         "usage: veldt_live [options]\n"
         "  --world PATH        world file to continue and autosave (default out/world.veldt)\n"
-        "  --new               start a fresh world instead (the old file is kept as .bak)\n"
+        "  --new               start a fresh world instead (the old file is kept as <world>-before-new.veldt)\n"
         "  --seed N            seed for a fresh world (default 1)\n"
         "  --control           fresh world without heredity (baseline)\n"
         "  --port N            web port on 127.0.0.1 (default 8080)\n"
@@ -183,6 +183,14 @@ fs::path unique_named_backup_path(const Options& o, const std::string& name, con
     fs::path p = world_dir(o) / (base + ".veldt");
     for (int k = 2; fs::exists(p) || p.filename() == fs::path(o.world_path).filename(); ++k)
         p = world_dir(o) / (base + "-" + std::to_string(k) + ".veldt");
+    return p;
+}
+
+// Backup for --new: <world>-before-new.veldt, -2, -3, ... (never an existing file).
+fs::path unique_new_backup_path(const Options& o) {
+    const std::string base = fs::path(o.world_path).replace_extension("").string() + "-before-new";
+    fs::path p = base + ".veldt";
+    for (int k = 2; fs::exists(p); ++k) p = base + "-" + std::to_string(k) + ".veldt";
     return p;
 }
 
@@ -768,18 +776,25 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 std::string msg;
                 fs::path backup;
                 std::string kept_msg;
+                std::string backup_error;
                 if (keep) {
                     do_save();
                     std::error_code ec;
                     backup = unique_backup_path(o, world.day());
-                    fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
-                    kept_msg = ec ? " Could not keep the old world as a backup: " + ec.message() + "."
-                                  : " The old one is kept as " + backup.filename().string() + ".";
+                    const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
+                    if (ec || !copied) backup_error = ec ? ec.message() : "copy failed";
+                    kept_msg = " The old one is kept as " + backup.filename().string() + ".";
                 } else {
                     char day_buf[32];
                     std::snprintf(day_buf, sizeof day_buf, "%.1f", static_cast<double>(old_day));
                     kept_msg = std::string(" The old world (day ") + day_buf + ") had died out, so it was not kept as a backup.";
                 }
+                if (!backup_error.empty()) {
+                    // Never replace a living world we could not keep a copy of.
+                    std::lock_guard<std::mutex> lk(sh.mu);
+                    sh.notice = "Did not start a new world: could not keep the current one as a backup (" + backup_error +
+                                "). Nothing was changed.";
+                } else {
                 Config cfg;
                 cfg.seed = std::strtoull(part[1].c_str(), nullptr, 10);
                 cfg.reseed = part[2] != "1";
@@ -825,6 +840,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.rain = world.config().rain;
                 sh.creature_combat = world.config().creature_combat;
                 ++sh.world_number;
+                }
             } else if (part[0] == "load_world" && part.size() == 2) {
                 const std::string& file = part[1];
                 std::string msg;
@@ -841,17 +857,22 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                         sh.notice = "Could not load " + file + ": " + err;
                     } else {
                         const bool keep = !world.creatures().empty();
-                        std::string kept_msg;
+                        std::string kept_msg, backup_error;
                         if (keep) {
                             do_save();
                             std::error_code ec;
                             const fs::path backup = unique_backup_path(o, world.day());
-                            fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
-                            kept_msg = ec ? " Could not keep the previous world as a backup: " + ec.message() + "."
-                                          : " Previous world kept as " + backup.filename().string() + ".";
+                            const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
+                            if (ec || !copied) backup_error = ec ? ec.message() : "copy failed";
+                            kept_msg = " Previous world kept as " + backup.filename().string() + ".";
                         } else {
                             kept_msg = " The previous world had died out, so it was not kept as a backup.";
                         }
+                        if (!backup_error.empty()) {
+                            std::lock_guard<std::mutex> lk(sh.mu);
+                            sh.notice = "Did not load " + file + ": could not keep the current world as a backup (" +
+                                        backup_error + "). Nothing was changed.";
+                        } else {
                         wopt = std::move(loaded);
                         wp = &*wopt;
                         world.set_threads(multicore ? multicore_threads() : 1);
@@ -885,6 +906,7 @@ void simulate(std::optional<World>& wopt, const Options& o, Shared& sh) {
                 sh.creature_combat = world.config().creature_combat;
                         sh.paused = false;
                         ++sh.world_number;
+                        }
                     }
                 }
             }
@@ -1216,15 +1238,25 @@ int main(int argc, char** argv) {
         world = World::load(o.world_path, &err);
         if (!world) {
             std::cerr << "could not load " << o.world_path << ": " << err << "\n"
-                      << "start a fresh world with --new (the old file will be kept as .bak)\n";
+                      << "start a fresh world with --new (the old file is kept as a backup first)\n";
             return 1;
         }
         std::printf("continuing %s from day %.1f\n", o.world_path.c_str(), static_cast<double>(world->day()));
     } else {
         if (fs::exists(o.world_path)) {
+            // Keep the old file under a name no earlier backup uses, and never
+            // go on if that copy failed: the new world will autosave over
+            // world_path.
+            const fs::path backup = unique_new_backup_path(o);
             std::error_code ec;
-            fs::copy_file(o.world_path, o.world_path + ".bak", fs::copy_options::overwrite_existing, ec);
-            if (!ec) std::printf("kept the previous world as %s.bak\n", o.world_path.c_str());
+            const bool copied = fs::copy_file(o.world_path, backup, fs::copy_options::none, ec);
+            if (ec || !copied || !fs::exists(backup)) {
+                std::cerr << "could not keep the previous world as " << backup.string() << ": "
+                          << (ec ? ec.message() : std::string("copy failed")) << "\n"
+                          << "nothing was changed; " << o.world_path << " is untouched\n";
+                return 1;
+            }
+            std::printf("kept the previous world as %s\n", backup.string().c_str());
         }
         Config cfg;
         cfg.seed = o.seed;
