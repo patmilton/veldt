@@ -320,7 +320,8 @@ Details in docs/CHANGELOG.md. Pointers:
 - **Intent senses:** `in::kIntent0..3` = slots 101–104, `kUsedInputs` 105; `sense_count(cfg)` (101 when `slow_intent` is off) bounds where founders and add-link mutations draw from.
 - **Gotcha:** halving the fast tries when intents are on (`intent_fast_explore` 0.5, as planned) cut births by half or more in 4-day checks; it is 1.0.
 - **Review fixes (`docs/v23-stage2-review.md`):** intent tries are OU walks per unit, traces per unit timescale, `intent_forget`; imitation respects `td_norm_learn_max`; curiosity passes through `learn(..., intrinsic)` and is never stored for replay.
-- **Not done:** the Stage 2 150-day gate (Patrick decides when); Stage 3 (turning the v22 extras back on one at a time).
+- **Gate 1 for Stage 2 failed** (`docs/v23-stage2-gate-review.md`): curiosity × normalized TD over-rewarded grab/drop loops and lifetime learning swamped evolution. Retuned (curiosity 0.005, `td_norm_floor` 0.1, clip 2, cap 1.5, `intent_rate` 0.03). Watch `stage2:` drops/100cd and learned over long runs.
+- **Not done:** re-running the Stage 2 150-day gate after the retune (Patrick decides when); Stage 3 (turning the v22 extras back on one at a time).
 
 ## Open ideas (not started)
 

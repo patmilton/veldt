@@ -40,16 +40,16 @@ TEST(normalized_surprise_learns_past_the_old_limit) {
     Config cfg = mind_off();
     cfg.learn_trace = 0.95f;
     cfg.normalized_td = true;
-    const auto d = rewarded_drive(cfg, 600, 0.05f);
+    const auto d = rewarded_drive(cfg, 600, 0.3f);
     CHECK(d[0] > 1.0f);  // past learn_max, the Stage 1 limit
     CHECK(std::fabs(d[1]) < d[0] * 0.4f);
-    // A reward ten times smaller is learned several times faster than under
-    // the Stage 1 rule: the step follows the surprise's own size (down to
-    // td_norm_floor).
+    // A tiny reward is not blown up (td_norm_floor): it teaches about as
+    // little as under the Stage 1 rule, so a curiosity-sized blip can never
+    // count like a meal.
     const auto small = rewarded_drive(cfg, 600, 0.005f);
     Config old = cfg;
     old.normalized_td = false;
-    CHECK(small[0] > 3.0f * rewarded_drive(old, 600, 0.005f)[0]);
+    CHECK(small[0] < 1.5f * rewarded_drive(old, 600, 0.005f)[0] + 0.02f);
 }
 
 TEST(a_quiet_life_teaches_little_even_when_normalized) {
@@ -97,7 +97,7 @@ TEST(slow_intent_holds_a_try_and_learns_which_pays) {
     cfg.slow_intent = true;
     cfg.normalized_td = true;
     double ib0 = 0.0, ib1 = 0.0;
-    for (uint64_t seed = 1; seed <= 6; ++seed) {
+    for (uint64_t seed = 101; seed <= 112; ++seed) {
         Rng rng(seed);
         Genome g;
         Brain b;
@@ -114,7 +114,7 @@ TEST(slow_intent_holds_a_try_and_learns_which_pays) {
             const auto before = b.z;
             b.intend(g, tries, true, cfg);
             changed += b.z != before;
-            if (b.z[0] > 0.0f) b.feel(0.01f);
+            if (b.z[0] > 0.0f) b.feel(0.1f);
             z3 += b.z[3] * b.z[3];
             if (t % 15 == 0) { flips += (b.z[3] > 0.0f) != (last3 > 0.0f); last3 = b.z[3]; }
         }
@@ -124,10 +124,10 @@ TEST(slow_intent_holds_a_try_and_learns_which_pays) {
         ib0 += b.ib[0];
         ib1 += b.ib[1];
     }
-    ib0 /= 6.0;
-    ib1 /= 6.0;
+    ib0 /= 12.0;
+    ib1 /= 12.0;
     CHECK(ib0 > 0.25);                        // learned to lean that way
-    CHECK(std::fabs(ib1) < 0.5 * ib0);         // an unrewarded unit does not, on average
+    CHECK(std::fabs(ib1) < 0.3 * ib0);         // an unrewarded unit drifts either way, not on average
     // The fast brain senses the units.
     World w(cfg);
     const uint64_t id = w.add_creature(Genome{}, {50, 50}, 0.0f, 1.0f);
@@ -145,11 +145,11 @@ TEST(watching_kin_does_not_cut_back_a_strong_learned_weight) {
     std::array<float, kInputs> x{};
     x[in::kBias] = 1.0f;
     b.step(g, x);
-    b.dw_b[out::kGrab] = 1.5f;
-    b.dw[0] = 1.5f;
+    b.dw_b[out::kGrab] = 1.2f;
+    b.dw[0] = 1.2f;
     b.imitate(g, out::kGrab, 0.01f, cfg);
-    CHECK(b.dw_b[out::kGrab] > 1.5f);
-    CHECK(b.dw[0] > 1.5f);
+    CHECK(b.dw_b[out::kGrab] > 1.2f);
+    CHECK(b.dw[0] > 1.2f);
 }
 
 TEST(curiosity_alone_is_never_kept_for_replay) {
@@ -160,13 +160,13 @@ TEST(curiosity_alone_is_never_kept_for_replay) {
     std::array<float, kInputs> x{};
     x[in::kBias] = 1.0f;
     for (int t = 0; t < 600; ++t) { b.step(g, x); b.learn(g, 1.0f, cfg, false, 0.0f); }
-    for (int t = 0; t < 30; ++t) { b.step(g, x); b.learn(g, 1.0f, cfg, false, t == 0 ? 0.1f : 0.0f); }  // a curiosity pulse only
+    for (int t = 0; t < 30; ++t) { b.step(g, x); b.learn(g, 1.0f, cfg, false, t == 0 ? 0.5f : 0.0f); }  // a curiosity pulse only
     int kept = 0;
     for (const auto& m : b.moments) kept += m.salience > 0.0f;
     CHECK(kept == 0);
     // After a calm while, a real reward of the same size is kept.
     for (int t = 0; t < 1200; ++t) { b.step(g, x); b.learn(g, 1.0f, cfg, false, 0.0f); }
-    b.feel(0.1f);
+    b.feel(0.5f);
     b.step(g, x);
     b.learn(g, 1.0f, cfg, false, 0.0f);
     kept = 0;

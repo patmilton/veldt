@@ -225,6 +225,20 @@ int main(int argc, char** argv) {
                     neurons > 0 ? 100.0 * flat / neurons : 0.0, neurons, big, w.wolves().size(), wk, wre, bn ? belly / bn : 0.0,
                     hn ? 100.0 * home / hn : -1.0);
     }
+    // v23 Stage 2: what the five mechanisms are doing, averaged over the run.
+    {
+        double in = 0, rp = 0, cu = 0, le = 0, pop = 0, dr = 0;
+        int k = 0;
+        for (const auto& s : st) {
+            pop += s.population;
+            dr += s.drops;
+            if (s.population <= 0) continue;
+            in += s.mean_intent; rp += s.replays_per_day; cu += s.curiosity; le += s.mean_learned; ++k;
+        }
+        const double cd = st.empty() ? 0.0 : pop / static_cast<double>(st.size()) * days;
+        std::printf("  stage2: intent %.0f%% | replays/day %.1f | curiosity x1000 %.2f | learned %.2f | drops/100cd %.1f\n",
+                    k ? 100 * in / k : 0.0, k ? rp / k : 0.0, k ? cu / k : 0.0, k ? le / k : 0.0, cd > 0 ? 100 * dr / cd : 0.0);
+    }
     // Longer-horizon brains (v16): genes at the last sample with creatures.
     for (size_t i = st.size(); i-- > 0;)
         if (st[i].population > 0) {

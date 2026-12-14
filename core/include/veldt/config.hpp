@@ -706,9 +706,9 @@ struct Config {
     // a hard one, and a learned change can grow past the evolved weight.
     bool  normalized_td = true;
     float td_norm_tau_s = 30.0f;      // how long the running size remembers
-    float td_norm_floor = 0.02f;      // smallest size divided by
-    float td_norm_clip = 3.0f;        // largest normalized surprise
-    float td_norm_learn_max = 2.0f;   // largest learned change per link (learn_max otherwise)
+    float td_norm_floor = 0.1f;       // smallest size divided by (0.02 let tiny rewards count like meals)
+    float td_norm_clip = 2.0f;        // largest normalized surprise
+    float td_norm_learn_max = 1.5f;   // largest learned change per link (learn_max otherwise)
     // A small nonlinear critic: 16 tanh units over the brain's neurons and
     // senses, added to the linear value guess, trained by the same surprise.
     bool  nonlinear_critic = true;
@@ -726,7 +726,7 @@ struct Config {
     float intent_tau_min = 5.0f;
     float intent_tau_max = 60.0f;
     float intent_explore = 1.0f;      // exploration size on the slow units
-    float intent_rate = 0.1f;         // learning rate of the drive (x plasticity)
+    float intent_rate = 0.03f;        // learning rate of the drive (x plasticity; 0.1 drifted nearly as much on unrewarded units)
     float intent_trace_s = 3.0f;      // how long an intent keeps credit
     float intent_fast_explore = 1.0f; // fast (30 Hz) exploration kept, as a share (0.5 starved fast learning)
     // Replay during rest: moments of large surprise with a real reward or
@@ -746,8 +746,8 @@ struct Config {
     bool  curiosity = true;
     float curiosity_period_s = 0.5f;
     float curiosity_rate = 0.2f;      // predictor step, divided by 1 + |inputs|^2
-    float curiosity_gain = 0.03f;     // reward per unit of progress
-    float curiosity_max = 0.03f;      // largest reward per update
+    float curiosity_gain = 0.005f;    // reward per unit of progress (a tie-breaker, far below food or pain)
+    float curiosity_max = 0.005f;     // largest reward per update
     // Learned intent drives fade by this share per slow update (about a
     // 2-minute half-life at 2 Hz), so credit that was only chance drifts back.
     float intent_forget = 0.003f;

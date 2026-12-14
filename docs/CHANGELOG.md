@@ -4,6 +4,17 @@ Chronological log of features, balance passes, and early experiments from Phase 
 
 ---
 
+## v23 Stage 2 tuning after the gate (Dec 14, still save format v23)
+
+Gemini's 150-day gate on `510279a` (`docs/v23-stage2-gate-review.md`, `reseed=0`, seeds 101/202/303/404) failed: 1/4 alive at day 150 (Stage 1: 2/4), mean 63.8 days, assay 1.5 pellets/min, thirst deaths up to 31.5%, late-run drops ~100× Stage 1, learned changes 4–6× larger. Wins: plasticity evolved up (1.40 vs 0.26), lifespans nearly doubled, shelter ratio 1.47–1.87. Likely cause: a curiosity reward of 0.03 divided by a surprise floor of 0.02 counted about half as much as a meal, and normalized steps let lifetime learning swamp evolution.
+
+- **Retuned (no new mechanism):** `curiosity_gain` and `curiosity_max` 0.03 → 0.005 (a tie-breaker), `td_norm_floor` 0.02 → 0.1 (tiny rewards are no longer blown up), `td_norm_clip` 3 → 2, `td_norm_learn_max` 2 → 1.5, `intent_rate` 0.1 → 0.03 (at 0.1 unrewarded intent units drifted nearly as far as rewarded ones, over 12 seeds).
+- **Bench:** a `stage2:` line (mean intent strength, replays per creature-day, curiosity ×1000, learned, drops per 100 creature-days) and overrides for the Stage 2 knobs.
+- **8-day check (`reseed=0`, seeds 101/202/303):** alive 121 / 28 / 200, births 839 / 454 / 945; learned 2.5–4.1 (was 7.7, Stage 1 ~3.3). Stage 1 rules: 108 / 33 / 82 (births 505 / 288 / 404). One switch at a time (before the `intent_rate` change) every switch alone mostly beat all-off; all on had the most births. Early drops are high in every setting (Stage 1 too), so an 8-day run cannot show whether the late drop spike is gone: only a long run can.
+- **Tests:** 200, updated for the new limits (a tiny reward teaches no more than under the Stage 1 rule; intent learning checked over 12 seeds on average).
+
+---
+
 ## v23 Stage 2 review fixes (Dec 14, still save format v23)
 
 Gemini's pre-gate review (`docs/v23-stage2-review.md`) found four real bugs; all fixed:
