@@ -1,4 +1,4 @@
-# Veldt handoff (Dec 13, 2026, v21, Milestone 2.6 Pass 2 done)
+# Veldt handoff (Dec 14, 2026, v22 Overhaul)
 
 Read this first if you are a new Claude picking up Veldt. Then read README.md
 (what the sim does, by feature) and ROADMAP.md (phases, done vs next).
@@ -20,13 +20,13 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
   - Childhood is in (Milestone 2.1, v15), as physics only: small newborns, cold, kin warmth, suckling/feeding by biting.
   - He's happy for you to "continue where it makes most sense".
   - Long-term: scarcer food, seeds that sprout, soil enrichment, and plants with a tiny mutating genome, so that selective breeding can emerge from physics, not farming rules.
-- **Backward compatibility:** Patrick said it is "not a dealbreaker" to break it. v14 through v20 load (v1–v13 converters were dropped by Patrick), and it's cheap to keep that up with the freeze/converter routine below.
+- **Backward compatibility:** v22 was a clean overhaul break (Patrick chose to drop pre-v22 converters and old saves; v21 code and fixtures remain on the `backup-v21` git branch). From v22 onward, `tools/freeze_structs.py` is kept ready (including `Boulder`) so future `v22 → v23` changes can preserve v22 worlds.
 
 ## Build, test, run
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 178 tests today (about 2.5 min)
+cmake --build build && ./build/veldt_tests                 # 179 tests today (about 2.5 min)
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
@@ -56,34 +56,34 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
   - `acoustics.cpp`: sound through obstacles (v18): the per-tick obstacle grid, `sound_transmission()`, `heard_loudness_at()`.
   - `fire.cpp`: fire grid (fuel, flames, derived heat), ignition (lightning, sparks), spread, burning objects and trees, cooking, fire senses, gut-seed sprouting.
   - `brain.cpp`, `genome.cpp`, `wolf.cpp`, `grazer.cpp`, `family.cpp` (.vfam saved families).
-  - `snapshot.cpp`: save/load (format v20; v19 down to v14 converted via `snapshot_v19.hpp` … `snapshot_v14.hpp`. Older files chain: v14 → v15 → v16 → v17 → v18 → v19 → v20 (`convert_v15.hpp` re-lays out 24-neuron genomes/brains into v16; `convert_v16.hpp` widens into v17's 8 outputs and 96 sense columns; `convert_v17.hpp` adds tone; v18 → v19 is a Config prefix copy; `convert_v19.hpp` adds the 10th wear output row and zeroes sense columns 81–84). v1–v13 converters were removed and remain in git history).
-- `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker.
+  - `snapshot.cpp`: save/load (clean format v22; includes `Boulder`, `trampling_` grid, storm/rain state, and v22 stats/counters. Legacy v1–v21 converters were retired at v22 and remain on `backup-v21`).
+- `apps/live/main.cpp`: HTTP server, live commands, and the highlights tracker. Refuses to start if `world.veldt` fails to load (never silently renames or overwrites a save).
 - `apps/common/encode.hpp`: JSON frames and stats series for the page.
 - `apps/headless/main.cpp`: the headless runner.
 - `viewer/`:
   - `live.html` plus `veldt-view.js`: map drawing, charts (`charts()` defs keyed by ids), and the brain inspector's sense labels.
   - `replay.html`.
 - `tools/`:
-  - `freeze_structs.py`: freezes the current structs as an old version.
+  - `freeze_structs.py`: freezes the current structs (including `Boulder`) as an old version for future format bumps.
   - `bench.cpp`: the benchmark.
   - `mac/`: the app wrapper.
 - `tests/`:
-  - `test_*.cpp` (a tiny `TEST`/`CHECK` framework in `test.hpp`).
-- `out/`: Patrick's live world and named backups. Never delete or overwrite anything here. Older files load and are saved as v20 the next time the app autosaves.
+  - `test_*.cpp` (a tiny `TEST`/`CHECK` framework in `test.hpp`, including `test_overhaul.cpp` for v22).
+- `out/`: Patrick's live world (`world.veldt`) and named backups (`seed-1-day-99.veldt`, etc.). Never delete or overwrite anything here.
 
-## Save format and versioning (current: v21)
+## Save format and versioning (current: v22)
 
-- Each save holds a header with the version and a layout fingerprint (sizes of key structs), then binary dumps of trivially copyable structs.
-- **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, StatsSample, Species, ...):
+- Each save holds a header with the version (`kVersion = 22`) and a layout fingerprint (`layout_v22()`, covering sizes of `Config`, `Creature`, `Wolf`, `StatsSample`, `Grazer`, `Object`, `Species`, `Food`, `Tree`, `Pond`, `Boulder`), then binary dumps of trivially copyable structs plus world grids (`soil_`, `fuel_`, `flame_`, `trampling_`).
+- **Before changing any saved struct** (Config, Creature, Genome, Brain, Object, Tree, Pond, Boulder, StatsSample, Species, ...):
   1. Run `python3 tools/freeze_structs.py N`, where N is the current version. This writes `core/src/snapshot_vN.hpp` and refuses to overwrite.
   2. Fix the frozen file. Replace default initializers that use namespaces (`obj::kStone`, `tree::kFruitTree`) with `0`. The script drops every line with a `(`, so a member initialized by a call (`Genome::leak = filled_leak();`) disappears and method bodies leave debris: restore the member as `std::array<float, kMaxHidden> leak{};` and delete the debris. Check with a throwaway `static_assert(sizeof(vN::T) == sizeof(T))` for every struct before changing anything.
   3. Bump `kVersion`, add `layout_vN+1()`, and make `layout_vN()` use the `vN::` types.
-  4. Write converters. When new fields go at the END of a struct, `prefix_copy(new, old, offsetof(New, first_new_field))` is enough. This works for Creature too, as long as Genome and Brain did not change size. When they do (v16 raised `kMaxHidden`), convert Creature, HallOfFameEntry and Species field by field, as `snapshot.cpp` does for v15.
+  4. Write converters. When new fields go at the END of a struct, `prefix_copy(new, old, offsetof(New, first_new_field))` is enough. This works for Creature too, as long as Genome and Brain did not change size. When they do, convert Creature, HallOfFameEntry and Species field by field (see `backup-v21:core/src/convert_v16.hpp` for reference).
   5. In `World::load`, read old versions into `vN::` vectors, then convert them.
   6. Append any new World counters to `save()`, and read them only `if (version >= N+1)`.
-  7. Add a fixture: build the previous commit in the scratchpad (`git archive HEAD | tar -x -C dir`, cmake, link a small program that runs seed 77 to day 0.6 and saves). Copy the file to `tests/data/world_vN.veldt`, then add a load-and-determinism test.
-- **Senses:** kInputs is 96 and 94 are used (`kUsedInputs`), since v21 (85 since v20). Only two spare columns are left: the next sense batch needs a kInputs widening (convert genomes and brains like `convert_v16.hpp`). Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
-- **Families:** `family.cpp` accepts genomes of the current `Genome` size, and converts v19-size (9 outputs, via `convert_v19.hpp`), v17-size (8 outputs), v16-size (7 outputs, 80 senses) and v14/v15-size (24 neurons) genomes on load. Fixtures `tests/data/family_v15.vfam`, `family_v16.vfam`, `family_v17.vfam`, `family_v19.vfam`.
+  7. Add a fixture in `tests/data/world_vN.veldt` and a load-and-determinism test.
+- **Senses:** `kInputs` is 128 and `kUsedInputs` is 101 (since v22), leaving 27 spare columns. Adding a sense in a spare slot needs no format change: bump `kUsedInputs`, then fill it in `World::sense`. Changing the meaning of an existing slot means zeroing its weights on load.
+- **Families:** `family.cpp` accepts genomes of the current v22 `Genome` size (`kInputs = 128`, `kOutputs = 10`).
 
 ### Sense map (indices)
 
@@ -112,7 +112,7 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 | 69–73 | nearest visible neighbour: held hardness, length, edibility; ate; resting |
 | 74–75 | smoke scent L/R (drifts downwind) |
 | 76 | radiant heat on the body |
-| 77 | fire glow in the field of view |
+| 77 | fire glow in left field of view (`kFireGlowLeft`, paired with 94 since v22) |
 | 78 | held object's heat (burning branch, hot stone) |
 | 79 | pitch of the loudest call heard (-1 deep, +1 shrill, 0 none), × min(1, 2 × loudness) since v18 |
 | 80 | tone of the loudest call heard (-1 smooth, +1 harsh), × min(1, 2 × loudness) (v18) |
@@ -122,7 +122,13 @@ Rebuild the app after any core or viewer change, and tell Patrick to reopen it.
 | 85–87 | remembered home: left, right, near (v21) |
 | 88–90 | remembered meal spot: left, right, near (v21) |
 | 91–93 | remembered danger: left, right, near (v21) |
-| 94–95 | spare (zero, skipped) |
+| 94 | fire glow in right field of view (`kFireGlowRight`, v22) |
+| 95–96 | felt wind direction L/R (`kWindLeft`/`kWindRight`, v22) |
+| 97 | held object's insulation (`kHeldInsulation`, v22) |
+| 98 | held object's sharpness (`kHeldSharpness`, v22) |
+| 99 | body wetness (`kWetness`, v22) |
+| 100 | torpor depth (`kTorpor`, v22) |
+| 101–127 | spare (zero, skipped) |
 
 Wolves have 20 inputs, 19 used: 15–16 are heat L/R (their instinct turns away from heat), 17–18 are creature calls heard L/R (v17; their instinct turns toward calls a little). Grazers reuse the wolf brain layout but leave 15–18 at zero.
 
@@ -142,7 +148,7 @@ There are 10 outputs: thrust, turn, bite, grab, signal, rest, reproduce, pitch (
 - The live page's `smooth()` and `lineChart` treat `null` and negative values as missing. The stats encoder emits `null` for "no sample" (near-wolf calls, shelter).
 - macOS `sed -i ''` and BSD tools differ from GNU. Multi-line edits are safer done with a small Python script that asserts each anchor occurs exactly once.
 
-## Where things stand (benchmark, docs/benchmark-2026-12-13b.md)
+## Where things stand (historical v14 benchmark)
 
 4 seeds × 60 days each: learning on/off × fire on/off × scarce food, then the new defaults.
 
@@ -204,7 +210,7 @@ Config fields (end of Config): `juvenile_size` 0.55, `juvenile_speed` 0.7, `juve
 - **Sight:** `World::sight_range(g)` and `World::vision_upkeep(g)`; `cfg.fov` is now only the converted-genome default and the page's fallback.
 - **bite_cost** 0.30; 0.55 and 0.1 migrate on load.
 - **Tests:** `tests/test_memory.cpp` (slow vs fast neurons, value predictor anticipates a delayed reward and stays bounded, fov changes sectors/range/upkeep, v15 world and family fixtures `tests/data/world_v15.veldt`, `family_v15.vfam`).
-- **Bench (docs/benchmark-2026-12-13c.md):** 0/8 reach day 60; on 7/16/37/20, off 6/36/49/15. Worse than v15's 45/29/28/8. Untested suspects: half of founders' neurons are slow (sluggish random behaviour); the value guess starts at 0 so early surprises are larger than the old baseline. Cheap next checks: founders with all-instant neurons (only mutation adds slow ones), or a lower `learn_gain` early in life.
+- **Bench (v16):** 0/8 reach day 60; on 7/16/37/20, off 6/36/49/15. Worse than v15's 45/29/28/8. Untested suspects: half of founders' neurons are slow (sluggish random behaviour); the value guess starts at 0 so early surprises are larger than the old baseline. Cheap next checks: founders with all-instant neurons (only mutation adds slow ones), or a lower `learn_gain` early in life.
 
 ## Milestone 2.3: acoustics, plus two 2.2 fixes (v17)
 
@@ -214,7 +220,7 @@ Config fields (end of Config): `juvenile_size` 0.55, `juvenile_speed` 0.7, `juve
 - **Converted brains** have zero pitch weights, so they call at mid pitch (0.5): 30 units, cost × 1.0, as before v17.
 - **Stats:** `mean_call_pitch`, `near_wolf_call_pitch`, `wolves_hearing_share` (−1 = no sample), charted on *Calls, family and mates*; frames carry `pitch100`; rings are amber/wide for deep calls and violet/tight for shrill.
 - **Tests:** `tests/test_acoustics.cpp` (value ignores noise and fades, pitch range and cost, heard pitch, wolves turn toward deep calls and miss distant shrill ones, v16 world and family fixtures).
-- **Bench (docs/benchmark-2026-12-13d.md):** reseed=0 still 0/4 reach day 60 (15/13/42/16, mean 21.5 vs v16's 20). The brain fixes didn't move founding survival; thirst and cold deaths after the founding food fades are the likelier cause.
+- **Bench (v17):** reseed=0 still 0/4 reach day 60 (15/13/42/16, mean 21.5 vs v16's 20). The brain fixes didn't move founding survival; thirst and cold deaths after the founding food fades are the likelier cause.
 
 ## Milestone 2.3b: call tone and sound through obstacles (v18)
 
@@ -260,7 +266,7 @@ Viewer and `apps/live/main.cpp` only; worlds and hashes unchanged.
 ## Review fixes & Early Hominid plan (Dec 13, Gemini)
 
 - **Review fixes (`947e8a5`, still v19, 151 tests):** `save_backup` now uses atomic `save_world()` (creates parent dir + `.tmp` rename) and strips trailing `.veldt`; `is_safe_filename()` rejects embedded NUL bytes; `POST /api/control` checks `Origin` when present; `World::set_threads()` capped to 1..64 and `Pool::run()` clamps helpers + uses an RAII waiter; `think_creatures()` reuses `par_cursor_`; added multi-hop resting wave-chain and thread-clamp tests in `tests/test_threads.cpp`.
-- **Early Hominid emergence plan (`docs/hominid-emergence-plan.md`, Milestone 2.6 in `ROADMAP.md`):** Patrick wants Veldtlings to evolve toward early-hominid behaviors (proto-behaviors around day 50–150, maturing over 200–400+ days) while staying strictly zero-scripted. Four phases: (A) `220 × 220` zoned landscape, renewable forest branches (fixing post-wildfire stick extinction), denser rocky hill stone outcrops, `insulation` property + pelts/fibers, loose-object spatial index; (B) narrow human-like body hair + second body/drape carry slot (`out::kWear`); (C) 3–4 personal path-integrated place-memory spots (no global map or A*); (D) longer lives/childhood, juvenile-weighted observational trace nudges, and multi-timescale eligibility traces.
+- **Early Hominid emergence plan (Milestone 2.6 in `ROADMAP.md`):** Patrick wants Veldtlings to evolve toward early-hominid behaviors (proto-behaviors around day 50–150, maturing over 200–400+ days) while staying strictly zero-scripted. Four phases: (A) `220 × 220` zoned landscape, renewable forest branches (fixing post-wildfire stick extinction), denser rocky hill stone outcrops, `insulation` property + pelts/fibers, loose-object spatial index; (B) narrow human-like body hair + second body/drape carry slot (`out::kWear`); (C) 3–4 personal path-integrated place-memory spots (no global map or A*); (D) longer lives/childhood, juvenile-weighted observational trace nudges, and multi-timescale eligibility traces.
 
 ## Milestone 2.6 Pass 1: object index, 220 map, materials and wearing (v20)
 
@@ -283,6 +289,17 @@ Details in docs/CHANGELOG.md. Pointers for the next Claude:
 - **Not measured yet** (Patrick asked for short tests only): whether creatures return to their home (`near_home_share` above chance), avoid bite sites, or spread grab/wear habits faster with `social_learning` on. An 8-day `reseed=0` smoke run is in the commit notes. Hidden-weight plasticity (`w_in`/`w_rec`) was left out (memory and speed).
 - Patrick's "maybe" (fewer fire/wolf deaths in tiny populations) is still not built: no clean physical version found.
 - **Playtest fixes (same v21 format):** only drapeable things are worn (`drapes()`), loose branches rot over ~30 days (`kBranchRotDays`), narrow sight cones are no cheaper than the base cone. Patrick declined natural-death pelts: pelts stay kills only.
+
+## v22 Overhaul (Dec 14, Gemini)
+
+Clean save-format break (`kVersion = 22`, `kInputs = 128`, `kUsedInputs = 101`, 179 tests, `tests/test_overhaul.cpp`). Details in `docs/CHANGELOG.md`. Key notes for future work:
+
+- **Format & safety:** Legacy v14–v21 converters and fixtures were removed (`backup-v21` keeps v21). `tools/freeze_structs.py` includes `Boulder` and is ready for `v22 → v23`. `apps/live/main.cpp` refuses to start if `world.veldt` fails to load (never renames/overwrites saves).
+- **Determinism pitfalls fixed in v22:** `World::sense()` uses `objects_near(..., sorted=true)` for meat scent sums so object-index order matches plain scans bit-for-bit; `World::act()` uses `reach + kMaxObjectRadius` so large `kCarcass` (`0.70`) objects aren't clipped; `World::imitate()` reads only non-`decide` fields (`enclosure`, `fire_heat`, `speed`, `body_temp`, start-of-tick `call_loud_`/`call_pitch_`/`call_tone_`) so 1-vs-4 threads match bit-for-bit.
+- **Tuning pass (`24ce3cd`):** Boulders are sensed in `kObjectSector` and `kHardLeft/Right`; alcoves are shallower 3-boulder ledges (`enc ≈ 0.45–0.55`) placed 20–35u from ponds; `World::spark()` lights nearby loose tinder (`kFiber`/`kBranch`) first before bone-dry grass; rebalanced tubers (`dig_rate = 0.06`, `lush & fert ≥ 0.55`, `-0.15` fertility), knapping (`0.08`), trail regrowth (`0.007`), and torpor ramp (`8 s`).
+- **First live run (`seed=1`, `reseed=0`):** Survived organically to Day 100 (`0` reseeds, 127 alive, 3 species, 329 wolves killed vs 321 wolf kills), with evolved weights on `HomeLeft/Right → Turn`, `HeldSharpness → Bite`, `Torpor → Rest`, and `WindLeft → Turn`, plus net stone accumulation inside alcoves.
+- **Built-in nudges (Patrick's choice):** v22 extended `tool_reward` to knapping (`0.6×`), carcass butchering (`1×`), and tuber digging (`1×`), and extended `World::imitate()` to sheltered/fireside rest and juvenile vocal pitch/tone. Patrick chose to keep them for now; revisit if he wants purer food/pain/thermal-only learning.
+- **Hands vs. Bite:** Patrick noted he'd eventually like to experiment with a separate `Use` vs `Bite` actuator, but intentionally left `out::kBite` (10 actuators) unchanged for now.
 
 ## Open ideas (not started)
 

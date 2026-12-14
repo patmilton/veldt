@@ -47,11 +47,11 @@ Four sequential passes to unlock complex multi-step behaviors (deliberate shelte
   - Offspring are born physically small and cold-sensitive, growing to adult size over `maturity_days`; staying near a parent or sheltered nook/hearth keeps them alive and warm, giving families a genuine evolutionary reason to anchor to a spot and invest in shelter.
   - Young-species protection so novel lineages (e.g. early tool/shelter experimenters) aren't wiped out before stabilizing.
   - Smooth the founding-food-to-first-winter transition so fresh random-brain worlds with *Allow extinction* (`reseed=0`) survive reliably past Day 60. *(Done: 15-day food fade, bite effort eased in over the curriculum. Worlds now last to day 28–45, but 0 of 4 reach day 60; see docs/HANDOFF.md.)*
-- [x] **2.2 — Longer-horizon brain hardware *(still zero hardcoding)*** *(v16: leaky neurons with evolvable time constants, TD value learning, `kMaxHidden` 40, evolvable sight cone; fresh `reseed=0` worlds still die out, see docs/benchmark-2026-12-13c.md)*
+- [x] **2.2 — Longer-horizon brain hardware *(still zero hardcoding)*** *(v16: leaky neurons with evolvable time constants, TD value learning, `kMaxHidden` 40, evolvable sight cone; see docs/CHANGELOG.md)*
   - Multi-timescale (leaky) recurrent neurons with evolvable time constants so brains can hold working memory for 10–120 s instead of overwriting state every tick.
   - A simple learned value / dopamine predictor (TD error on raw hidden state) so multi-step chains (pick up stone → crack nut; gather stones → warm night) get immediate credit assignment.
   - Higher hidden-neuron cap (e.g. `24 → 48`) and evolvable sensory cone (FOV) gene.
-- [x] **2.3 — Acoustics & communication** *(v17: call pitch actuator, pitch-dependent range and cost, heard-pitch sense, wolves hearing calls by side; plus the two 2.2 fixes: value guess ignores noise and fades gently, mostly-fast founder neurons. See docs/benchmark-2026-12-13d.md)*
+- [x] **2.3 — Acoustics & communication** *(v17: call pitch actuator, pitch-dependent range and cost, heard-pitch sense, wolves hearing calls by side; plus the two 2.2 fixes: value guess ignores noise and fades gently, mostly-fast founder neurons)*
   - Call pitch / loudness physics paired with **wolf hearing** — low loud calls travel far (reaching distant mates and kin, but alerting wolves), while high soft calls stay local.
 - [x] **2.3b — Call tone & sound through obstacles** *(v18: tone actuator and heard-tone sense, property-based occlusion by objects, wedged piles, trunks, canopies, hills and bodies with pitch-dependent diffraction, smooth fade of heard pitch/tone, no learning on silent call qualities, deep calls 58 units vs 40-unit wolf scent, callers list. See docs/CHANGELOG.md)*
 - [x] **2.3c — Shade, smooth shelter, felt relief, safe founding years** *(v19)*
@@ -78,13 +78,24 @@ Viewer-only polish before the 3D milestone (no simulation changes):
 
 ---
 
-## Milestone 2.6 — Early Hominid Hardware & Living Resources *(Pass 1 done in v20, Pass 2 in v21; see [docs/hominid-emergence-plan.md](docs/hominid-emergence-plan.md))*
+## Milestone 2.6 — Early Hominid Hardware & Living Resources *(Pass 1 done in v20, Pass 2 in v21)*
 
 Strictly biological cognitive & physical upgrades to unlock camp-anchoring, clothing, toolmaking, and cultural continuity over 50–300+ days — still zero scripted rules, menus, or pathfinders. Each major part gets an on/off toggle and clear emergence metrics:
 
 - [x] **Step 0 — Fresh-world survival diagnosis:** *(done: starvation amid food, winter halving, then fire/wolves finish tiny populations; food now keeps longer in the cold; option 3 still open)* Diagnose and fix the `reseed=0` day ~20 die-off before making winter harder with less genetic hair.
 - [x] **Pass 1 (`2.6a + 2.6b`, save `v20`) — Object speed-up, zoned `220 × 220` landscape & wearable insulation:** Build the loose-object spatial index first (bit-for-bit verified); expand fresh worlds to `220 × 220` (with proportionally scaled ponds/patches/trees/food) with rocky outcrops, renewable forest branches (fixing post-wildfire stick depletion), physical `insulation` + pelts (from kills only; raw pelts rot in ~1.5 days, cured ones last seasons) & plant fibers, narrow human-like body hair, a second body/drape carry slot (`out::kWear`), and clear 2D viewer visuals + winter-vs-summer wearing chart. Playtest before Pass 2.
 - [x] **Pass 2 (`2.6c + 2.6d`, save `v21`) — Place memory & cultural continuity:** 3 personal path-integrated spots (home/comfort initialized at birth, resource, danger — fits inside 96 inputs without widening the brain), grab/wear exploration stability + `tool_reward` tuning, juvenile-weighted social imitation nudges, multi-timescale eligibility traces, and longer lifespan tested on its own.
+
+---
+
+## Milestone 2.7 — v22 Overhaul: Alcoves, Weather, Trails, Toolmaking & Torpor *(done Dec 14, save format v22; see docs/CHANGELOG.md)*
+
+Clean overhaul (`kInputs = 128`, `kUsedInputs = 101`, 179 tests) plus `Veldt.app` Pause and Speed-slider reliability fixes:
+
+- [x] **Alcoves, firelight & hearth embers:** Commutable 3-boulder ledges (`Boulder`), night-vision firelight, slower-smouldering hearths, ember rekindling, tinder-first sparks, consistent tool/torch combat on grazers, gentle drops while resting.
+- [x] **Desire paths & weather:** Footstep trampling (faster trails + grass-fuel firebreaks), rainstorms, physical wetness & cured-pelt waterproofing, sheltered fires surviving rain, drought-shrinking ponds.
+- [x] **Toolmaking, carcasses & tubers:** Stone flaking & spear sharpening (`sharpness`), heavy butcherable carcasses (`kCarcass`), carryable meat (`kMeat`), smoke/dry curing, and diggable buried roots (`kTuber`).
+- [x] **Play, torpor, imitation & optional territorial conflict:** Juvenile play exploration (`play_explore_tau`), sheltered winter torpor, sheltered-rest & juvenile vocal-dialect imitation, and toggleable non-kin combat (`creature_combat`, off by default).
 
 ---
 
@@ -104,4 +115,4 @@ Strictly biological cognitive & physical upgrades to unlock camp-anchoring, clot
 - **Full god tools:** Drop food, stones or branches, trigger cold snap / warm front / drought, raise or lower terrain (expanding on the existing Lightning button).
 - **Deep analytics:** Trait-distribution histograms and a lineage / speciation tree view.
 - **100× headless fast-forward:** Explicit multi-core mode for 1,000-day evolutionary experiments.
-- **Stretch physics & internals:** Tool sharpness & stone-on-stone flaking, diffused bilinear scent grids, embedding `veldt_core` directly in the Swift app.
+- **Stretch physics & internals:** Separate `Use` vs `Bite` actuator experiment, diffused bilinear scent grids, embedding `veldt_core` directly in the Swift app.

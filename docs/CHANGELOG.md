@@ -1,12 +1,36 @@
 # Veldt Changelog & Development History
 
-Chronological log of features, balance passes, and early experiments from Phase 0 through Milestone 2.6 Pass 2 (newest first).
+Chronological log of features, balance passes, and early experiments from Phase 0 through the v22 Overhaul (newest first).
 
 ---
 
+## v22 Overhaul: alcoves, weather, trails, toolmaking, torpor & viewer fixes (save format v22)
+
+Clean overhaul breaking backward compatibility with pre-v22 saves (v14–v21 converters and fixtures retired; the full v21 state remains on the `backup-v21` git branch). `tools/freeze_structs.py` is kept up to date (including `Boulder`) for future v22+ migrations.
+
+- **Viewer & `Veldt.app` UI fixes (`viewer/live.html`):** Fixed flaky Pause button via diff-guarded DOM updates (`setText`/`setHTML`), fixed `#play` button width, and a monotonic `controlSeq` stale-poll guard; fixed the Speed slider with `speedDragging` pointer/mouse/touch tracking and debounced live `input`.
+- **Wider brains (`kInputs` 96 → 128, `kUsedInputs` 101):** Added bilateral fire glow (`kFireGlowLeft` 77, `kFireGlowRight` 94), felt wind direction (`kWindLeft`/`kWindRight` 95–96), held insulation (`97`), held sharpness (`98`), physical wetness (`99`), and torpor depth (`100`). 27 spare columns remain for future senses without another widening.
+- **Rocky alcoves, firelight & hearth embers:**
+  - Shallow 3-boulder hillside ledges (`Boulder`, `rock_alcoves`, `alcoves = 4`, commutable ~20–35u from ponds, `enc ≈ 0.45–0.55`) provide natural windbreak, overhead shade/rain cover, wolf-blocking terrain, and are visible in `kObjectSector` and `kHardLeft/Right` so creatures can orient toward or expand them with stones.
+  - Nearby flames and held torches lift local night darkness (`fire_light_boost` 0.85); wood in a stone/boulder hearth smoulders slower (`hearth_smoulder_factor` 0.5); hot hearth stones can rekindle dry branches or fibre laid beside them (`ember_rekindle_heat` 0.45); stone-on-stone `World::spark()` lights nearby loose tinder (`kFiber`/`kBranch`) first before bone-dry grass so campfires don't immediately ignite wildfires.
+  - Held stones, branches, sharp tools and burning torches apply consistently to grazers as well as wolves (`torch_burn_dps` 18); releasing `grab` while resting always drops gently.
+- **Desire paths (`trampling`):** Repeated footsteps wear down a trampling grid (`trample_rate` 0.025, `trample_regrow` 0.007), clearing grass fuel (natural camp firebreaks) and granting up to `+18%` speed (`trail_speed_bonus`).
+- **Rainstorms, wetness & shrinking ponds (`rain`):** Passing storms (`rain_rate` 0.6/day, `rain_duration_s` 35 s) soak exposed creatures (`wet_chill` 0.35, `wet_heat_loss` 0.8) until dried by sun, wind or fire; cured pelts shed rain; exposed ground fires damp out (`rain_fire_damp` 0.45) while fires under alcove overhangs or tree cover survive; storms refill soil moisture and droughts shrink pond radii (`drought_pond_shrink` 0.32).
+- **Toolmaking, carcasses, smoke-curing & buried tubers:**
+  - Striking stones against stones flakes sharp edges (`sharpness`, `sharp_bite_bonus` 0.9); striking sharp stones against branches sharpens spears (knap rate `0.08`).
+  - Killed wolves and grazers leave heavy butcherable carcasses (`obj::kCarcass`, `carcass_rot_days` 1.2) that can be bitten directly or butchered with hard/sharp tools into carryable meat haunches (`obj::kMeat`, `meat_chunk_energy` 55).
+  - Heat/smoke near fire dry-cures meat, fruit and tubers (`cure_days` 15) for winter stockpiling.
+  - Striking lush, fertile soil (`lush ≥ 0.55`, `fert ≥ 0.55`) with a long stick or hard stone unearths buried roots (`obj::kTuber`, `dig_rate` 0.06, `tuber_energy` 35, `tuber_cook_bonus` 0.7), draining `-0.15` soil fertility.
+- **Play, torpor, social imitation & territorial conflict:**
+  - Safe, well-fed juveniles get sustained exploration drift (`play_explore_tau` 2.0 s) so they experiment with objects and tools.
+  - Sheltered/warm resting ramps into winter torpor (`torpor`, `torpor_factor` 0.18, `torpor_ramp_s` 8 s) with low burn, slower wake-up, and dulled awareness.
+  - `World::imitate()` adds sheltered/fireside rest imitation and juvenile vocal pitch/tone dialect imitation (reading only non-`decide` fields to preserve 1-vs-4 thread determinism).
+  - Non-kin territorial biting (`creature_combat = false` by default, `combat_kinship` 0.35) is available as a live toggle.
+- **Viewer, charts & tests:** 2D rendering for boulders/overhangs, worn trails, rain, carcasses/meat/tubers, sharpness glints and torpor; new charts and *Rain* / *Territorial conflict* live checkboxes; `tests/test_overhaul.cpp` (179 tests total, bit-exact 1-vs-4 threads). First live `seed=1` (`reseed=0`) run survived organically to Day 100 (`0` reseeds, 127 alive).
+
 ## Pass 1 playtest fixes (still save format v21)
 
-From docs/playtest-2026-12-13-pass1.md; Patrick picked the first three (pelts stay kills only). Constants, no Config or format change.
+From the Dec 13 Pass 1 playtest; Patrick picked the first three (pelts stay kills only). Constants, no Config or format change.
 
 - **Only soft, limp things drape** (`drapes()`, `kDrapeHardness` 0.08 in `world.hpp`): hardness ≤ 0.08 and not edible, so pelts and fibre can be worn but stones, branches, nuts and fruit cannot. Wear with a stone in the mouth leaves it there; a stiff thing already worn in an older world slides off on the next tick. In the day-195 playtest ~85–90% of worn things had no insulation.
 - **Deadwood rots** (`kBranchRotDays` 30): loose branches lose condition at (0.6 + 0.8 × soil moisture) / 30 a day and vanish at 0, returning a little fertility. Held or flying ones don't rot. Loose branches had reached 258 against `max_branches` 150 because deadwood ignores the cap.
@@ -122,7 +146,7 @@ Driven by a 12-seed `reseed=0` check on v18: 0/12 reached day 100 (10-seed mean 
 - **Brain fixes from 2.2.** The learned value guess no longer reads the per-tick noise sense (it made the surprise signal flicker), and its weights fade gently (`learn_forget`) like the learned actor links. Random founders are now about 80% instant neurons, with the rest spread from 1 s to 30 s memories (was about half slow), so Day-0 brains aren't sluggish.
 - **Viewer:** call rings are tinted and shaped by pitch (wide, slow, amber rings for deep calls; tight, quick, violet rings for shrill ones). The *Calls, family and mates* chart adds mean call pitch, pitch of calls near wolves, and the share of wolves hearing a call. The brain inspector shows the pitch output and the heard pitch.
 - **Save format v17:** v16, v15 and v14 worlds load (genomes and brains widened to 8 outputs and 96 senses); v16 and v15 family files convert. 128 tests.
-- **Benchmark** ([benchmark-2026-12-13d.md](benchmark-2026-12-13d.md)): fresh `reseed=0` worlds still die out (days 13–42, mean 21.5 vs 20 for v16); the two brain fixes made no measurable difference to founding survival.
+- **Benchmark:** fresh `reseed=0` worlds still die out (days 13–42, mean 21.5 vs 20 for v16); the two brain fixes made no measurable difference to founding survival.
 
 ## Longer-horizon brains (Milestone 2.2, save format v16)
 
@@ -133,7 +157,7 @@ Driven by a 12-seed `reseed=0` check on v18: 0/12 reached day 100 (10-seed mean 
 - **Biting eased.** `bite_cost` 0.55 → 0.30 (the 0.75× biting speed stays); worlds still on 0.55 (or 0.1) migrate on load.
 - **Stats & viewer:** `mean_fov`, `mean_memory_s`, `slow_neuron_share` in stats; *Bodies & genes* chart adds sight cone and neuron memory; the creature card shows sight range, cone and neuron memory; the live brain inspector shows each neuron's time constant (outlined if slower than 1 s), the value guess and the current surprise. The selected creature's wedge uses its own cone and range.
 - **Save format v16:** v15 and v14 worlds load (genomes and brains re-laid out for 40 neurons); v15 family files convert on load. `veldt_bench` prints a `brains:` line.
-- **Benchmark** ([benchmark-2026-12-13c.md](benchmark-2026-12-13c.md)): fresh `reseed=0` worlds still die out (day 6–49, 0 of 8 reach day 60), worse on average than v15; cause not yet isolated.
+- **Benchmark:** fresh `reseed=0` worlds still die out (day 6–49, 0 of 8 reach day 60), worse on average than v15; cause not yet isolated.
 
 ## Childhood and young species (Milestone 2.1, save format v15)
 
@@ -168,14 +192,14 @@ Driven by a 12-seed `reseed=0` check on v18: 0/12 reached day 100 (10-seed mean 
 - **Senses (79/80 used):** Smoke scent L/R, radiant heat, fire glow in view, held-object heat; wolves sense heat L/R and shy away.
 - **Gut-dispersed fruit seeds:** Eaten fruit seeds pass through the gut (40–200 s) and sprout mutated fruit trees under a dedicated fruit-tree cap (`max_fruit_trees = 24`). Rich fruit ripens more slowly.
 - **Scarcer food:** New worlds default to `food_rate_end = 19` (was 22).
-- **Viewer & benchmarks:** Flames, ash, torches, *Fire* toggle, *Strike lightning* button, *Fire & plants* chart tab, and [benchmark-2026-12-13b.md](benchmark-2026-12-13b.md).
+- **Viewer & benchmarks:** Flames, ash, torches, *Fire* toggle, *Strike lightning* button, *Fire & plants* chart tab, and multi-seed learning/fire benchmarks.
 
 ## Shelter and watching others (save format v13)
 
 - **Windbreaks & trapped heat:** Upwind stones, branches, trees, and hills cut wind chill; nearby objects/hills closing multiple sides slow cooling and trap warmth.
 - **Harsher winters:** Colder winter nights and frost damage make cold a real selective pressure.
 - **Senses (74/80 used):** Felt temperature and felt wind where standing; nearest visible neighbour's held properties (hardness, length, edibility), eating, and resting.
-- **Benchmark:** Added `veldt_bench` and [benchmark-2026-12-13.md](benchmark-2026-12-13.md).
+- **Benchmark:** Added `veldt_bench` for multi-seed runs.
 
 ## Tools by physical property, piles and tree turnover (save format v12)
 

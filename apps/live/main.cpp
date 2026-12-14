@@ -1211,25 +1211,15 @@ int main(int argc, char** argv) {
     if (!parse(argc, argv, o)) return 0;
 
     std::optional<World> world;
-    std::string startup_notice;
     if (!o.fresh && fs::exists(o.world_path)) {
         std::string err;
         world = World::load(o.world_path, &err);
         if (!world) {
-            // Keep pre-v22 world safely aside and start fresh on v22.
-            const fs::path bak = fs::path(o.world_path).replace_extension("").string() + "-pre-v22.veldt";
-            std::error_code ec;
-            if (!fs::exists(bak)) fs::rename(o.world_path, bak, ec);
-            else fs::rename(o.world_path, o.world_path + ".old", ec);
-            Config cfg;
-            cfg.seed = o.seed;
-            cfg.heredity = !o.control;
-            world.emplace(cfg);
-            startup_notice = "Started a fresh v22 world (previous save moved aside as " + bak.filename().string() + ").";
-            std::printf("%s\n", startup_notice.c_str());
-        } else {
-            std::printf("continuing %s from day %.1f\n", o.world_path.c_str(), static_cast<double>(world->day()));
+            std::cerr << "could not load " << o.world_path << ": " << err << "\n"
+                      << "start a fresh world with --new (the old file will be kept as .bak)\n";
+            return 1;
         }
+        std::printf("continuing %s from day %.1f\n", o.world_path.c_str(), static_cast<double>(world->day()));
     } else {
         if (fs::exists(o.world_path)) {
             std::error_code ec;
@@ -1257,7 +1247,6 @@ int main(int argc, char** argv) {
     sh.social_learning = world->config().social_learning;
     sh.rain = world->config().rain;
     sh.creature_combat = world->config().creature_combat;
-    if (!startup_notice.empty()) sh.notice = startup_notice;
     sh.families_json = list_families(o);
     sh.worlds_json = list_worlds(o);
 
