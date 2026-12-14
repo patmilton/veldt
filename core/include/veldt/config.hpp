@@ -748,6 +748,9 @@ struct Config {
     float curiosity_rate = 0.2f;      // predictor step, divided by 1 + |inputs|^2
     float curiosity_gain = 0.03f;     // reward per unit of progress
     float curiosity_max = 0.03f;      // largest reward per update
+    // Learned intent drives fade by this share per slow update (about a
+    // 2-minute half-life at 2 Hz), so credit that was only chance drifts back.
+    float intent_forget = 0.003f;
 
     float dt() const { return 1.0f / ticks_per_second; }
     float ticks_per_day() const { return ticks_per_second * seconds_per_day; }

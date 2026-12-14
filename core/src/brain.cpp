@@ -108,19 +108,20 @@ const std::array<float, kOutputs>& Brain::step(const Genome& g, const std::array
     return raw;
 }
 
-float Brain::value(const Genome& g) const {
+float Brain::value(const Genome& g, bool with_critic) const {
     std::array<float, kFeatures> f;
     features_of(g, h, x, f);
-    return linear_value(f, g) + critic(f, g, nullptr);
+    return linear_value(f, g) + (with_critic ? critic(f, g, nullptr) : 0.0f);
 }
 
-void Brain::learn(const Genome& g, float health, const Config& cfg, bool resting) {
+void Brain::learn(const Genome& g, float health, const Config& cfg, bool resting, float intrinsic) {
     // Reward: what was taken in, minus twice the health lost. Moving costs
     // energy too, but that is not felt here: otherwise learners quickly
     // learn to stand still.
     const float hurt = last_health < 0.0f ? 0.0f : std::min(0.0f, health - last_health);
     last_health = health;
-    const float r = pleasure + 2.0f * hurt;
+    const float real = pleasure + 2.0f * hurt;  // food, water, children, warmth, pain
+    const float r = real + intrinsic;            // plus curiosity
     pleasure = 0.0f;
 
     if (cfg.nonlinear_critic && !critic_ready) {
@@ -225,7 +226,7 @@ void Brain::learn(const Genome& g, float health, const Config& cfg, bool resting
     // large surprise, with the state before it and the traces that led to it.
     if (cfg.rest_replay) {
         const float sal = std::fabs(d) / scale;
-        if (r != 0.0f && sal > cfg.replay_threshold) {
+        if (real != 0.0f && sal > cfg.replay_threshold) {
             int slot = 0;
             for (int k = 1; k < kReplaySlots; ++k)
                 if (moments[static_cast<size_t>(k)].salience < moments[static_cast<size_t>(slot)].salience) slot = k;
@@ -328,36 +329,46 @@ void Brain::intend(const Genome& g, const std::array<float, kIntents>& tries, bo
     if (learn) {
         const float mbar = intent_m / static_cast<float>(period);
         const float eta = cfg.intent_rate * g.plasticity * period_s;
+        const float fk = 1.0f - cfg.intent_forget;
         for (int k = 0; k < kIntents; ++k) {
             const size_t kk = static_cast<size_t>(k);
-            ib[kk] = std::clamp(ib[kk] + eta * mbar * ibe[kk], -2.0f, 2.0f);
+            ib[kk] = std::clamp((ib[kk] + eta * mbar * ibe[kk]) * fk, -2.0f, 2.0f);
             float* w = iw.data() + kk * kInputs;
             const float* t = ie.data() + kk * kInputs;
-            for (int i = 0; i < n_ctx; ++i) w[i] = std::clamp(w[i] + eta * mbar * t[i], -2.0f, 2.0f);
+            for (int i = 0; i < n_ctx; ++i) w[i] = std::clamp((w[i] + eta * mbar * t[i]) * fk, -2.0f, 2.0f);
         }
     }
     intent_m = 0.0f;
     float norm = 1.0f;
     for (int i = 0; i < n_ctx; ++i)
         if (value_feature(i)) norm += x[static_cast<size_t>(i)] * x[static_cast<size_t>(i)];
-    const float tdecay = std::exp(-period_s / std::max(0.01f, cfg.intent_trace_s));
     const float lo = std::max(0.01f, cfg.intent_tau_min), hi = std::max(lo, cfg.intent_tau_max);
+    const float amp = cfg.intent_explore * std::min(1.0f, g.plasticity);
     for (int k = 0; k < kIntents; ++k) {
         const size_t kk = static_cast<size_t>(k);
-        z_try[kk] = learn ? cfg.intent_explore * tries[kk] : 0.0f;
+        const float tau = lo * std::pow(hi / lo, static_cast<float>(k) / static_cast<float>(kIntents - 1));
+        // The try drifts on the unit's own timescale (an Ornstein-Uhlenbeck
+        // walk), so a slow unit holds one try for about tau seconds instead
+        // of averaging fresh noise away.
+        const float a_try = std::exp(-period_s / tau);
+        const float b_try = std::sqrt(std::max(0.0f, 1.0f - a_try * a_try));
+        z_try[kk] = learn ? a_try * z_try[kk] + b_try * amp * tries[kk] : 0.0f;
         float drive = ib[kk];
         const float* w = iw.data() + kk * kInputs;
         for (int i = 0; i < n_ctx; ++i)
             if (value_feature(i)) drive += w[i] * x[static_cast<size_t>(i)];
         const float target = std::tanh(drive + z_try[kk]);
-        const float tau = lo * std::pow(hi / lo, static_cast<float>(k) / static_cast<float>(kIntents - 1));
         const float keep = std::exp(-period_s / tau);
         z[kk] = keep * z[kk] + (1.0f - keep) * target;
         if (learn) {
-            ibe[kk] = tdecay * ibe[kk] + z_try[kk];
+            // Credit lasts as long as the unit's own memory (at least
+            // intent_trace_s), as a running average so slow and fast units'
+            // traces have the same size.
+            const float tdecay = std::exp(-period_s / std::max(cfg.intent_trace_s, tau)), nt = 1.0f - tdecay;
+            ibe[kk] = tdecay * ibe[kk] + nt * z_try[kk];
             float* t = ie.data() + kk * kInputs;
             for (int i = 0; i < n_ctx; ++i)
-                t[i] = tdecay * t[i] + (value_feature(i) ? z_try[kk] * x[static_cast<size_t>(i)] / norm : 0.0f);
+                t[i] = tdecay * t[i] + (value_feature(i) ? nt * z_try[kk] * x[static_cast<size_t>(i)] / norm : 0.0f);
         }
     }
 }
@@ -407,8 +418,7 @@ float Brain::wonder(const Config& cfg) {
     p_ready = 2;
     curious = std::min(cfg.curiosity_max, cfg.curiosity_gain * progress);
     if (!std::isfinite(curious)) curious = 0.0f;
-    pleasure += curious;
-    return curious;
+    return curious;  // felt through learn(), kept apart from real rewards
 }
 
 void Brain::predict(const std::array<float, kOutputs>& act, const Config& cfg) {
@@ -466,7 +476,7 @@ void Brain::imitate(const Genome& g, int o, float amount, const Config& cfg) {
         const LinkGene& l = g.links[static_cast<size_t>(k)];
         if (counts(l)) { const float v = source(l, x, h); norm += v * v; }
     }
-    const float step = amount * g.plasticity / norm, lim = cfg.learn_max;
+    const float step = amount * g.plasticity / norm, lim = cfg.normalized_td ? cfg.td_norm_learn_max : cfg.learn_max;
     for (int k = 0; k < g.n_links; ++k) {
         const LinkGene& l = g.links[static_cast<size_t>(k)];
         if (counts(l)) dw[static_cast<size_t>(k)] = std::clamp(dw[static_cast<size_t>(k)] + step * source(l, x, h), -lim, lim);

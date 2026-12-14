@@ -727,7 +727,7 @@ const VV = (() => {
     if (v(99) > 0.15) push({ label: 'Wet / soaked', val: v(99), color: '#2a9bb5' });
     if (v(100) > 0.15) push({ label: 'Deep rest (torpor)', val: v(100), color: '#5b72a8' });
     // Slow intentions (v23 Stage 2): the creature's own slow inner units.
-    for (let k = 0; k < 4; k++) if (Math.abs(v(101 + k)) > 0.15) push({ label: `Slow intention ${k + 1} (${['5 s', '12 s', '26 s', '60 s'][k]})`, val: v(101 + k), color: '#2f7f9a' });
+    for (let k = 0; k < 4; k++) if (Math.abs(v(101 + k)) > 0.15) push({ label: `Slow intention ${k + 1} (${['5 s', '12 s', '26 s', '60 s'][k]}) ${v(101 + k) > 0 ? '+' : '−'}`, val: Math.abs(v(101 + k)), color: v(101 + k) > 0 ? '#2f7f9a' : '#8a5fa8' });
     // Remembered places (v21): left/right bearing, then closeness, per slot.
     push(bilateral(85, 86, 'Remembered home', '#4f9a7d'));
     push(bilateral(88, 89, 'Remembered meal spot', '#5f8f3a'));

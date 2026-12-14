@@ -33,7 +33,7 @@ Nothing in Veldt is scripted for the main creatures. There are no `forage()`, `f
 Requires CMake 3.20+, Ninja, and a C++20 compiler (macOS Command Line Tools is enough).
 
 ```bash
-# Build and run unit tests (198 tests)
+# Build and run unit tests (200 tests)
 cmake -S . -B build -G Ninja
 cmake --build build
 ./build/veldt_tests
@@ -74,7 +74,7 @@ Builds a lightweight native `WKWebView` wrapper (via `swiftc`, no Xcode required
 | `apps/headless/` | Headless simulation runner and HTML replay generator (`veldt_headless`) |
 | `viewer/` | Live 2D canvas, interactive tabbed charts, and live brain inspector |
 | `tools/` | Multi-seed benchmark (`bench.cpp`), Mac app builder (`tools/mac/`) |
-| `tests/` | Deterministic unit test suite (`veldt_tests`, 198 tests) |
+| `tests/` | Deterministic unit test suite (`veldt_tests`, 200 tests) |
 | `docs/` | [Changelog](docs/CHANGELOG.md) and [dev handoff](docs/HANDOFF.md) |
 
 ## Further reading

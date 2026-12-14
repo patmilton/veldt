@@ -4,6 +4,18 @@ Chronological log of features, balance passes, and early experiments from Phase 
 
 ---
 
+## v23 Stage 2 review fixes (Dec 14, still save format v23)
+
+Gemini's pre-gate review (`docs/v23-stage2-review.md`) found four real bugs; all fixed:
+
+- **Slow intentions really are slow:** each unit's try now drifts as an Ornstein-Uhlenbeck walk on the unit's own timescale (was fresh noise every half second, which the 12–60 s units averaged away to ~0.05), scaled by the plasticity gene like fast tries. Credit traces last as long as the unit (at least `intent_trace_s`) as a running average, and learned drives fade by `intent_forget` 0.003 per update (new, appended to Config) so chance credit drifts back. The test now rewards what the fast brain senses (`z`), checks the 60 s unit moves and holds a direction, and averages over 6 seeds.
+- **Watching kin** (`Brain::imitate`) no longer clips learned changes to 1 when `normalized_td` allows 2.
+- **Curiosity never fills replay slots:** `wonder()` returns its reward and `learn(..., intrinsic)` adds it to the reward, but only real food, water, warmth, children or pain can be kept as a moment.
+- **Viewer:** negative slow intentions show their size with a − sign instead of a negative bar. The brain panel's value guess leaves out the critic when *Richer expectations* is off.
+- **Tests:** 200. **8-day check (seeds 101/202/303, all on):** alive 178 / 55 / 47, births 657 / 326 / 321 (before the fixes 138 / 65 / 63; all five off 108 / 33 / 82).
+
+---
+
 ## v23 Cognitive Core, Stage 2: the learning mind (Dec 14, still save format v23)
 
 Patrick's go on Dec 14. Five mechanisms from the plan, each behind its own `Config` switch (all on by default; live page *Mind* group; `veldt_bench` overrides). None names a goal or scripts an action: they only change how a brain learns from what it feels. Stage 1 saves load (missing fields take defaults).

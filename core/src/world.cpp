@@ -757,8 +757,8 @@ void World::decide(Creature& c, const std::array<float, kInputs>& x, const Draws
     // the links as they were.
     if (learn) {
         // Curiosity (Stage 2) is felt with this tick's rewards.
-        c.brain.wonder(cfg_);
-        c.brain.learn(c.genome, c.health / c.max_health, cfg_, c.act[out::kRest] > 0.5f);
+        const float curious = c.brain.wonder(cfg_);
+        c.brain.learn(c.genome, c.health / c.max_health, cfg_, c.act[out::kRest] > 0.5f, curious);
     }
     // A learner tries small random variations on what its brain says, and
     // learns from which variations turned out well (see Brain::trace).
@@ -939,7 +939,7 @@ std::optional<BrainSnapshot> World::inspect_brain(uint64_t id) const {
         snap.act = c.act;
         for (int j = 0; j < kMaxHidden; ++j) snap.memory_s[static_cast<size_t>(j)] = c.genome.memory_s(j, cfg_.ticks_per_second);
         snap.fov = c.genome.fov;
-        snap.value = std::clamp(c.brain.value(c.genome), -cfg_.value_max, cfg_.value_max);
+        snap.value = std::clamp(c.brain.value(c.genome, cfg_.nonlinear_critic), -cfg_.value_max, cfg_.value_max);
         snap.delta = c.brain.delta;
         return snap;
     }

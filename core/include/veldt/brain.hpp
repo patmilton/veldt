@@ -94,13 +94,15 @@ struct Brain {
     // the state just entered, and the actor's traces still cover only the
     // actions already taken.
     // `resting`: the creature rested last tick (replay runs then).
-    void learn(const Genome& g, float health_share, const Config& cfg, bool resting = false);
-    float value(const Genome& g) const;  // V of the current hidden state and senses
+    // `intrinsic`: curiosity reward (wonder()), felt like a reward but never
+    // kept as a moment to replay.
+    void learn(const Genome& g, float health_share, const Config& cfg, bool resting = false, float intrinsic = 0.0f);
+    float value(const Genome& g, bool with_critic = true) const;  // V of the current hidden state and senses
     // Slow intent (v23 Stage 2): advances the slow units; `tries` are fresh
     // normal draws, used on the ticks the units update.
     void intend(const Genome& g, const std::array<float, kIntents>& tries, bool learn, const Config& cfg);
     // Curiosity (v23 Stage 2): call after step() with the new senses; returns
-    // the reward for learning progress (already felt).
+    // the reward for learning progress, to pass to learn().
     float wonder(const Config& cfg);
     // Then, once the actions are known, predicts the next change.
     void predict(const std::array<float, kOutputs>& act, const Config& cfg);

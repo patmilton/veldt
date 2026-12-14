@@ -27,7 +27,7 @@ Read this first if you are a new Claude picking up Veldt. Then read README.md
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # once
-cmake --build build && ./build/veldt_tests                 # 198 tests today (about 5 min)
+cmake --build build && ./build/veldt_tests                 # 200 tests today (about 5 min)
 ./build/veldt_live --world out/world.veldt --port 8080     # live page (the app does this)
 ./build/veldt_headless --load FILE --days 1 --assay 0      # read-only smoke test (no --save)
 ./build/veldt_headless --seed 4242 --days 2 --assay 0      # fresh world (add --threads 4 for multi-core, same world)
@@ -319,6 +319,7 @@ Details in docs/CHANGELOG.md. Pointers:
 - **Where:** all in `core/src/brain.cpp` (`Brain::learn` for normalized TD, critic and storing moments; `Brain::replay`; `Brain::intend`; `Brain::wonder` + `Brain::predict` for curiosity). `World::decide` calls wonder → learn → (actions) → trace → intend → predict. `World::draw_exploration` draws the normals (keep 1- and 4-thread draws identical).
 - **Intent senses:** `in::kIntent0..3` = slots 101–104, `kUsedInputs` 105; `sense_count(cfg)` (101 when `slow_intent` is off) bounds where founders and add-link mutations draw from.
 - **Gotcha:** halving the fast tries when intents are on (`intent_fast_explore` 0.5, as planned) cut births by half or more in 4-day checks; it is 1.0.
+- **Review fixes (`docs/v23-stage2-review.md`):** intent tries are OU walks per unit, traces per unit timescale, `intent_forget`; imitation respects `td_norm_learn_max`; curiosity passes through `learn(..., intrinsic)` and is never stored for replay.
 - **Not done:** the Stage 2 150-day gate (Patrick decides when); Stage 3 (turning the v22 extras back on one at a time).
 
 ## Open ideas (not started)
